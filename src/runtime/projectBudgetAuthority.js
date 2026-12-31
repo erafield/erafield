@@ -66,7 +66,9 @@ export const prepareProjectBudgetAmendment = ({ world, game, proposal, statDefin
       if (target.established && proposal.durationDays !== old.durationDays) throw new Error("Established programmes cannot revise completed setup work.");
       plan.durationDays = proposal.durationDays;
     }
-    const accepted = acceptProjectPlanInWorld(plan, world, scope.country, statDefinition);
+    const accepted = acceptProjectPlanInWorld(plan, world, scope.country, statDefinition, {
+      militaryReform: Boolean(target.militaryReform),
+    });
     if (!accepted || !equal(termsWithoutPrice(accepted), termsWithoutPrice(old))) throw new Error("Repricing would change existing Project benefits or checkpoints. Amend only the ceiling instead.");
     if (accepted.monthlyCost !== plan.monthlyCost || accepted.durationDays !== plan.durationDays) {
       throw new Error("Native minimum requires monthly cost " + accepted.monthlyCost + " USD and " + accepted.durationDays + " days of work. Revise the financial proposal or amend only the ceiling.");

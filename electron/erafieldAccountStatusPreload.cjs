@@ -2,7 +2,18 @@
 // ipcRenderer, event objects, credentials or general request methods.
 const {contextBridge,ipcRenderer}=require("electron");
 const verifyChannel="erafield:account-status:verify",changedChannel="erafield:account-status:changed";
-if(process.isMainFrame){
+const presenceOnly = process.argv?.includes("--erafield-presence-only");
+if (process.isMainFrame && (presenceOnly || process.argv?.includes("--erafield-presence"))) {
+  // A single, bounded status channel. No generic IPC or account access.
+  contextBridge.exposeInMainWorld("erafieldDiscordPresence", Object.freeze({
+    update(body) {
+      let consent = false;
+      try { consent = localStorage.getItem("erafield_discord_presence_v1") === "1"; } catch {}
+      ipcRenderer.send("erafield:discord-presence", consent && typeof body === "string" && body.length <= 2048 ? body : null);
+    }
+  }));
+}
+if(process.isMainFrame && !presenceOnly){
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-desktop-updates")){
   contextBridge.exposeInMainWorld("erafieldDesktopUpdates",Object.freeze({
    check:()=>ipcRenderer.invoke("erafield:desktop:check-updates")

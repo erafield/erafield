@@ -18,7 +18,7 @@
 // There is no front line to draw: the front is where the troops stand and
 // where the colours of the ground meet.
 
-import { TROOP_KINDS, TROOP_STATES } from "../../runtime/fronts/constants.js";
+import { TROOP_KINDS, TROOP_STATES, TROOP_UNITS } from "../../runtime/fronts/constants.js";
 import { projectorOf } from "../../runtime/fronts/frame.js";
 
 export const TROOP_KIND_GLYPH = Object.freeze({ infantry: "I", armor: "A", artillery: "G" });
@@ -202,6 +202,23 @@ const troopAt = (stage, troop, day) => {
       ys[gone] = y;
       days[gone] = day;
       way = { xs, ys, days };
+    }
+  }
+  // The recorder can fold a short final step into a stationary sample.
+  // Align the finished counter and trail with the saved position. During
+  // a partial reveal the standing record may still belong to a future day.
+  const final = troop.standing;
+  if (ended && day >= stage.end && !stage.view.window && stage.view.status === "active" && final?.strength > 0) {
+    const delta = Math.max(Math.abs(x - final.x), Math.abs(y - final.y));
+    if (delta > 0 && delta <= 1 / TROOP_UNITS) {
+      x = final.x;
+      y = final.y;
+      if (way) {
+        // The trail can share storage with the cached replay curve.
+        way = { ...way, xs: way.xs.slice(), ys: way.ys.slice() };
+        way.xs[way.xs.length - 1] = x;
+        way.ys[way.ys.length - 1] = y;
+      }
     }
   }
   // A troop that is falling back has no way drawn at all, and one that has

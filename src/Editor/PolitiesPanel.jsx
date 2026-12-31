@@ -945,7 +945,7 @@ const PolitiesPanel = ({
             type="button"
             style={pillButton(false)}
             onClick={fillMissingStandardFlags}
-            title="Fill only missing scenario flags from Open Historia's built-in standard country flag catalog"
+            title="Fill missing flags from erafield's built-in country flag catalog"
           >
             Fill standard flags
           </button>

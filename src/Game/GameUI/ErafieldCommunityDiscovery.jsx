@@ -1,3 +1,6 @@
+import {spotlight} from "../../runtime/erafieldFeatured.js";
+import "./erafieldFeatured.css";
+import {CommunityIndicators,PublicationActions,ScenarioCuration} from "./ErafieldCommunityAdministration.jsx";
 import {useEffect,useRef,useState} from "react";
 import {PublishedCover} from "./ErafieldPublishedCover.jsx";
 import ErafieldWorkshopReviews from "./ErafieldWorkshopReviews.jsx";
@@ -10,6 +13,7 @@ import {communityLibraryStatus,communityMessage,formatCommunityBytes} from "../.
 const sorts=[["new","Recently published"],["updated","Recently updated"],["top_rated","Highest rated"],["trending","Trending"],["most_downloaded","Most downloaded"]];
 const categories=[["","All categories"],["historical","Historical"],["alternate-history","Alternate history"],["fictional","Fictional"],["modern-day","Modern day"]];
 const categoryName=x=>categories.find(([key])=>key===x)?.[1]??x;
+const visibleTag=t=>!["verified","featured"].includes(t);
 const key=x=>x.scenarioId+"/"+x.versionId;
 
 function Cover({row}){
@@ -30,20 +34,58 @@ function Rating({row}){
  return <span className="ef-discovery-rating">{row.ratingCount>0&&row.averageRating!==null?<><span aria-hidden="true">★ </span>{row.averageRating.toFixed(1)} <span className="ef-caption">({row.ratingCount.toLocaleString("en-US")} {row.ratingCount===1?"rating":"ratings"})</span></>:"Not yet rated"}</span>;
 }
 function Meta({row}){
- return <div className="ef-discovery-meta"><span>by <bdi data-no-translate>{row.creatorUsername}</bdi></span><Rating row={row}/></div>;
+ return <div className="ef-discovery-meta"><span>by <bdi data-no-translate>{row.creatorUsername}</bdi><CommunityIndicators row={row}/></span><Rating row={row}/></div>;
 }
 const libraryCopy={linked:"In your library","different-version":"Another version in your library","not-linked":"Not in your library"};
 function LibraryStatus({state,row}){
  const value=communityLibraryStatus(state,row);
  return value&&value!=="not-linked"?<p className="ef-caption ef-discovery-library-status">{libraryCopy[value]}</p>:null;
 }
-function Card({row,onSelect,feature=false,state,shellHosted=false,editorial=false,spotlight=false}){
- return <article className="ef-panel ef-discovery-card" data-spotlight={spotlight||undefined}>
+function ScenarioLabels({row,featured=row.isFeatured??Number.isInteger(row.featuredSlot)}){
+ if(!featured&&!row.isVerified)return null;
+ return <span className="ef-scenario-labels">
+  {featured&&<span className="ef-curated-tag"><span aria-hidden="true">★</span> Featured</span>}
+  {row.isVerified&&<span className="ef-verified-tag" title="This version was reviewed by erafield staff">
+   <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6">
+    <path d="M8 1 14 3.5V8Q13.7 12.6 8 15 2.3 12.6 2 8V3.5Z"/><path d="m5 7.6 2.1 2.1 4-4.1"/>
+   </svg> Verified</span>}
+ </span>;
+}
+function FeaturedWorlds({items,select,state}){
+ const worlds=spotlight(items);
+ return <section className="ef-showcase" aria-label="Featured scenarios">
+  <header><div><span className="ef-caption ef-discovery-kicker">Featured scenarios</span>
+   <h2 className="ef-heading">Explore a different history</h2></div>
+   <span className="ef-caption">Curated by the erafield team</span></header>
+  <div className="ef-showcase-grid" data-count={worlds.length}>
+   {worlds.map((row,i)=>{
+    const date=row.presentation?.startDate;
+    const description=row.description||row.presentation?.description;
+    return <article key={key(row)} className={["ef-panel","ef-pick",i===0&&"ef-lead-pick"].filter(Boolean).join(" ")}>
+     <div className="ef-pick-art"><Cover row={row}/></div>
+     <div className="ef-pick-copy">
+      <div className="ef-pick-top"><ScenarioLabels row={row} featured/><span className="ef-caption">{date?formatGameDateReadable(date):"Version "+row.ordinal}</span></div>
+      <h3 className="ef-heading" dir="auto" data-no-translate="">{row.title}</h3>
+      <div className="ef-pick-byline"><bdi data-no-translate="">{row.creatorUsername}</bdi>
+       <CommunityIndicators row={row}/>
+       {row.verifiedDownloadAccounts!=null&&<span><span aria-hidden="true">↓ </span>{row.verifiedDownloadAccounts.toLocaleString("en-US")} {row.verifiedDownloadAccounts===1?"download":"downloads"}</span>}
+       <LibraryStatus row={row} state={state}/></div>
+      {i===0&&description&&<p data-no-translate="" dir="auto">{description}</p>}
+      {i===0&&<span className="ef-button ef-pick-cta" aria-hidden="true">View scenario <span>→</span></span>}
+      <button type="button" className="ef-pick-open" aria-label={"View scenario "+row.title} onClick={()=>select(row)}/>
+     </div>
+    </article>;
+   })}
+  </div>
+ </section>;
+}
+function Card({row,onSelect,state,shellHosted=false,editorial=false}){
+ return <article className="ef-panel ef-discovery-card">
   <button type="button" className="ef-discovery-cover-button" aria-label={"View "+row.title} onClick={()=>onSelect(row)}><Cover row={row}/></button>
-  <div className="ef-discovery-card-copy">{(feature||editorial)&&<span className="ef-caption ef-discovery-kicker">{spotlight?"Spotlight":editorial?(row.categories.map(categoryName).join(" / ")||"World"):"Featured world"}</span>}
+  <div className="ef-discovery-card-copy"><ScenarioLabels row={row}/>{editorial&&<span className="ef-caption ef-discovery-kicker">{row.categories.map(categoryName).join(" / ")||"World"}</span>}
    <h3 className="ef-heading">{shellHosted?<button type="button" className="ef-discovery-title" onClick={()=>onSelect(row)}>{row.title}</button>:row.title}</h3>
-   <Meta row={row}/><WorkshopFileFacts row={row}/><LibraryStatus state={state} row={row}/>{row.presentation?.startDate&&<p className="ef-caption ef-discovery-date">{formatGameDateReadable(row.presentation.startDate)}</p>}{feature&&row.presentation?.description&&<p className="ef-discovery-excerpt">{row.presentation.description}</p>}
-   {(!shellHosted||feature||editorial)&&<button className="ef-button ef-discovery-card-action" data-variant={shellHosted&&feature&&(!editorial||spotlight)?"primary":undefined} type="button" onClick={()=>onSelect(row)}>View world <span aria-hidden="true">→</span></button>}
+   <Meta row={row}/><WorkshopFileFacts row={row}/><LibraryStatus state={state} row={row}/>{row.presentation?.startDate&&<p className="ef-caption ef-discovery-date">{formatGameDateReadable(row.presentation.startDate)}</p>}
+   {(!shellHosted||editorial)&&<button className="ef-button ef-discovery-card-action" type="button" onClick={()=>onSelect(row)}>View world <span aria-hidden="true">→</span></button>}
   </div>
  </article>;
 }
@@ -83,7 +125,7 @@ function Detail({row,locked,controller,onBack,onRefresh,onCreator,backLabel,stat
  useEffect(()=>heading.current?.focus({preventScroll:true}),[]);
  return <section className="ef-discovery-detail" aria-label="World details">
   <button type="button" className="ef-button ef-detail-back" onClick={()=>onBack(delivered.current)}>← {backLabel}</button>
-  <header><h2 className="ef-heading" tabIndex={-1} ref={heading}>{row.title}</h2><p className="ef-caption">by <bdi data-no-translate>{row.creatorUsername}</bdi> · {row.categories.map(categoryName).join(" / ")||"World"}</p></header>
+  <header><ScenarioLabels row={row}/><h2 className="ef-heading" tabIndex={-1} ref={heading}>{row.title}</h2><p className="ef-caption">by <bdi data-no-translate>{row.creatorUsername}</bdi><CommunityIndicators row={row}/> · {row.categories.map(categoryName).join(" / ")||"World"}</p></header>
   <div className="ef-discovery-detail-grid">
    <div className="ef-panel ef-discovery-detail-cover"><Cover row={row}/></div>
    <aside className="ef-panel ef-discovery-overview">
@@ -101,19 +143,32 @@ function Detail({row,locked,controller,onBack,onRefresh,onCreator,backLabel,stat
     {state.socialEnabled&&<ScenarioSocial key={key(row)} row={row} state={state} controller={controller}/>}</>}
    </aside>
   </div>
-  <div className="ef-discovery-about"><section><h3 className="ef-section-title">About this world</h3><p>{row.categories.map(categoryName).join(" / ")||"World"}</p>{row.tags.length>0&&<p className="ef-caption">{row.tags.join(" · ")}</p>}{(row.description||row.presentation?.description)?<p className="ef-discovery-description">{row.description||row.presentation.description}</p>:<p className="ef-caption">No description provided.</p>}</section><section><h3 className="ef-section-title">Creator</h3><p data-no-translate>{row.creatorUsername}</p>{(catalogueOnly||state.socialEnabled)&&<button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>onCreator(row)}>View creator profile</button>}{row.presentation?.cover&&<div className="ef-discovery-credits"><h3 className="ef-section-title">Cover credits</h3><p>{row.presentation.cover.attribution}</p><p className="ef-caption">{row.presentation.cover.source}</p><p className="ef-caption">{row.presentation.cover.license}</p></div>}</section></div>
+  <div className="ef-discovery-about"><section><h3 className="ef-section-title">About this world</h3><p>{row.categories.map(categoryName).join(" / ")||"World"}</p>{row.tags.some(visibleTag)&&<p className="ef-caption">{row.tags.filter(visibleTag).join(" · ")}</p>}{(row.description||row.presentation?.description)?<p className="ef-discovery-description">{row.description||row.presentation.description}</p>:<p className="ef-caption">No description provided.</p>}</section><section><h3 className="ef-section-title">Creator</h3><p data-no-translate>{row.creatorUsername}</p><CommunityIndicators row={row}/>{(catalogueOnly||state.socialEnabled)&&<button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>onCreator(row)}>View creator profile</button>}{row.presentation?.cover&&<div className="ef-discovery-credits"><h3 className="ef-section-title">Cover credits</h3><p>{row.presentation.cover.attribution}</p><p className="ef-caption">{row.presentation.cover.source}</p><p className="ef-caption">{row.presentation.cover.license}</p></div>}</section></div>
+  {catalogueOnly&&<ScenarioCuration key={"curate/"+key(row)} row={row} onChanged={onRefresh}/>}
+  {catalogueOnly&&<PublicationActions key={"report/"+key(row)} row={row} onRemoved={onRefresh}/>}
   {catalogueOnly&&<WorkshopVersionActivity key={key(row)} row={row} controller={accountController}/>}
   {!catalogueOnly&&state.writtenReviewsEnabled&&<ErafieldWorkshopReviews key={key(row)} row={row} state={state} controller={controller}/>}
  </section>;
 }
-export default function ErafieldCommunityDiscovery({state,controller,shellHosted=false,initialMode="browse",onDiscover,onOpenScenarios,catalogueOnly=false,accountController=null}){
+export default function ErafieldCommunityDiscovery({state,controller,shellHosted=false,initialMode="browse",showFeatured=true,onDiscover,onOpenScenarios,catalogueOnly=false,accountController=null}){
  const [q,setQ]=useState(state.workshopQuery?.q??""),[sort,setSort]=useState(state.workshopQuery?.sort??"new"),[category,setCategory]=useState(state.workshopQuery?.category??""),[selected,setSelected]=useState(null),[mode,setMode]=useState(initialMode);
  const rows=state.workshop??[],featured=state.workshop===null?[]:state.featured??[];
- const row=[...rows,...featured,...(state.creatorProfile?.items??[]),...(state.privateBlocked?[]:state.bookmarks??[])].find(x=>key(x)===selected);
+ const row=[...featured,...rows,...(state.creatorProfile?.items??[]),...(state.privateBlocked?[]:state.bookmarks??[])].find(x=>key(x)===selected);
  const locked=!!state.busy||!!state.intent||state.privateBlocked;
  const select=x=>setSelected(key(x));
- const back=()=>{setSelected(null);setMode("browse");if(initialMode==="bookmarks")onDiscover?.();};
- const openCreator=x=>{setSelected(null);setMode("creator");void controller.loadCreator(x.scenarioId,x.versionId);};
+ // Profile navigation cancels pending catalogue requests. Resume an interrupted
+ // shelf on return, without reloading successful or intentionally empty results.
+ const resumeShelf=useRef(false);
+ const back=()=>{
+  setSelected(null);setMode("browse");
+  if(initialMode==="bookmarks")onDiscover?.();
+  else if(resumeShelf.current)void controller.search(state.workshopQuery);
+  resumeShelf.current=false;
+ };
+ const openCreator=x=>{
+  if(catalogueOnly&&state.featuredPending)resumeShelf.current=true;
+  setSelected(null);setMode("creator");void controller.loadCreator(x.scenarioId,x.versionId);
+ };
  const openBookmarks=()=>{setSelected(null);setMode("bookmarks");void controller.loadBookmarks();};
  const refreshWorkshop=()=>{
   setSelected(null);setMode("browse");
@@ -129,7 +184,7 @@ export default function ErafieldCommunityDiscovery({state,controller,shellHosted
   const profile=state.creatorProfile;
   return <section className="ef-social-profile" aria-label="Creator profile">
    <div className="ef-social-actions"><button className="ef-button" type="button" onClick={back}>Back to Community</button>{profile?.items.length>0&&<button className="ef-button" type="button" disabled={!!state.busy||!!state.intent} onClick={()=>void controller.loadCreator(profile.items[0].scenarioId,profile.items[0].versionId)}>Refresh creator</button>}</div>
-   {state.busy==="creator-profile"?<p role="status">Loading creator profile...</p>:profile?<><header className="ef-panel ef-social-profile-header"><div className="ef-social-profile-icon" aria-hidden="true">{profile.creatorUsername.slice(0,2).toUpperCase()}</div><div><span className="ef-caption ef-discovery-kicker">Workshop creator</span><h2 className="ef-heading" data-no-translate>{profile.creatorUsername}</h2><p className="ef-caption">Public world collection</p></div></header>
+   {state.busy==="creator-profile"?<p role="status">Loading creator profile...</p>:profile?<><header className="ef-panel ef-social-profile-header"><div className="ef-social-profile-icon" aria-hidden="true">{profile.creatorUsername.slice(0,2).toUpperCase()}</div><div><span className="ef-caption ef-discovery-kicker">Workshop creator</span><h2 className="ef-heading" data-no-translate>{profile.creatorUsername}</h2><CommunityIndicators row={profile.items[0]}/><p className="ef-caption">Public world collection</p></div></header>
    {profile.stale?<p role="status">Engagement totals have changed. Refresh the creator profile for current figures.</p>:<div className="ef-panel ef-social-profile-metrics"><div><strong>{profile.scenarioCount.toLocaleString("en-US")}</strong><span className="ef-caption">Published worlds</span></div><div><strong>{profile.ratingCount.toLocaleString("en-US")}</strong><span className="ef-caption">Ratings received</span></div><div><strong>{profile.scenarioDownloadSignals.toLocaleString("en-US")}</strong><span className="ef-caption">Downloads</span></div></div>}
    <div className="ef-discovery-shelf-heading"><h3 className="ef-heading">Worlds</h3><span className="ef-caption">{profile.items.length} of {profile.scenarioCount} shown</span></div><div className="ef-discovery-gallery">{profile.items.map(x=><Card shellHosted={shellHosted} editorial={catalogueOnly} key={key(x)} row={x} state={state} onSelect={select}/>)}</div></>:<p>No current creator profile is available.</p>}
    {state.socialError&&<p role="alert">{communityMessage(state.socialError)}</p>}
@@ -141,11 +196,15 @@ export default function ErafieldCommunityDiscovery({state,controller,shellHosted
   {state.busy==="bookmarks"?<p role="status">Loading saved worlds...</p>:state.privateBlocked||state.bookmarks===null?<p className="ef-caption">Load your saved worlds to view your private collection.</p>:state.bookmarks.length===0?<div className="ef-panel ef-community-section"><p>You haven't saved any available worlds yet.</p><button className="ef-button" type="button" onClick={back}>Explore Workshop</button></div>:<><p className="ef-caption">Showing {state.bookmarks.length} saved {state.bookmarks.length===1?"world":"worlds"} (up to 24).</p><div className="ef-discovery-gallery">{state.bookmarks.map(x=><Card shellHosted={shellHosted} editorial={catalogueOnly} key={key(x)} row={x} state={state} onSelect={select}/>)}</div></>}
   {state.socialError&&<p role="alert">{communityMessage(state.socialError)}</p>}
  </section>;
- const showFeatured=featured.length>0&&!state.workshopQuery?.q&&!state.workshopQuery?.category;
- const featuredShelf=showFeatured&&<section aria-label="Featured worlds"><div className="ef-discovery-shelf-heading ef-featured-heading"><div><span className="ef-caption ef-discovery-kicker">Featured worlds</span>{shellHosted?<h2 className="ef-heading">Explore a different history</h2>:<h3 className="ef-section-title">Featured worlds</h3>}</div><span className="ef-caption">{catalogueOnly?"Selected from the Workshop":"Curated selections"}</span></div><div className="ef-discovery-featured" data-count={shellHosted&&!catalogueOnly?featured.length:Math.min(featured.length,3)}>{(shellHosted&&!catalogueOnly?featured:featured.slice(0,3)).map((x,i)=><Card shellHosted={shellHosted} editorial={catalogueOnly} spotlight={catalogueOnly&&i===0} key={key(x)} state={state} row={x} feature onSelect={select}/>)}</div>{(!shellHosted||catalogueOnly)&&featured.length>3&&<div className="ef-discovery-gallery ef-atlas-extra-featured">{featured.slice(3).map(x=><Card shellHosted={shellHosted} editorial={catalogueOnly} key={key(x)} state={state} row={x} feature onSelect={select}/>)}</div>}</section>;
+ const showShelf=showFeatured&&!state.workshopQuery?.q&&!state.workshopQuery?.category;
+ const featuredShelf=showShelf&&(featured.length
+  ? <FeaturedWorlds items={featured} state={state} select={select}/>
+  : state.featuredPending?<p className="ef-caption ef-picks-pending" role="status">Loading featured scenarios…</p>
+  : state.featuredError?<p role="status">Featured scenarios are unavailable. <button className="ef-button" type="button" onClick={refreshWorkshop}>Retry</button></p>
+  : catalogueOnly&&state.workshop!==null&&state.busy!=="workshop"?<p className="ef-caption">No featured scenarios right now. Browse all published worlds below.</p>:null);
  return <section aria-label="Workshop worlds" className="ef-discovery">
   {!shellHosted&&!catalogueOnly&&<header className="ef-discovery-heading"><div><h2 className="ef-heading">Explore a different history</h2><p>Discover worlds created by the erafield community.</p></div>{state.socialEnabled&&<button className="ef-button" type="button" disabled={!!state.busy||!!state.intent} onClick={openBookmarks}>Saved worlds</button>}<button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>void controller.refreshCloud()}>{state.cloud?.libraryLinks?"Refresh library":"Check your library"}</button></header>}
-  {!catalogueOnly&&featuredShelf}
+  {featuredShelf}
   <div className={catalogueOnly?"ef-atlas-browse-heading":undefined}>
   <div className="ef-discovery-shelf-heading"><div><h3 className="ef-heading">{catalogueOnly?"Browse Workshop":"Browse Community"}</h3>{catalogueOnly&&<p className="ef-caption">Find a world, a creator or a new point in history.</p>}</div>{state.workshop!==null&&<span className="ef-caption">{rows.length} {rows.length===1?"result":"results"} shown</span>}</div>
   <form className="ef-community-filters" onSubmit={e=>{e.preventDefault();if(!controller.getSnapshot().busy){setSelected(null);void controller.search({q,sort,category});}}}>
@@ -162,8 +221,6 @@ export default function ErafieldCommunityDiscovery({state,controller,shellHosted
   {state.workshopError&&<p role="alert">{communityMessage(state.workshopError)}</p>}
   {state.cloudError&&!state.privateBlocked&&<p role="status">{communityMessage(state.cloudError)}</p>}
   {state.busy==="workshop"?<p role="status">Finding worlds...</p>:state.workshop===null?<div className="ef-panel ef-community-section"><p>Find your next campaign.</p>{(!shellHosted||state.workshopError)&&<button type="button" className="ef-button" onClick={()=>void controller.search({q:"",sort:"new",category:""})}>{shellHosted?"Retry discovery":"Browse worlds"}</button>}</div>:rows.length===0?(catalogueOnly?<div className="ef-atlas-empty"><span className="ef-landing-kicker">Workshop discovery</span><h3 className="ef-heading">{state.workshopQuery?.q||state.workshopQuery?.category?"No matching worlds":"No published worlds yet"}</h3><p>{state.workshopQuery?.q||state.workshopQuery?.category?"Try another search or category.":"Check back later for new worlds."}</p><p className="ef-caption">Your local worlds remain available.</p></div>:<p className="ef-caption">No worlds match these filters.</p>):<div className="ef-discovery-gallery">{rows.map(x=><Card shellHosted={shellHosted} editorial={catalogueOnly} key={key(x)} state={state} row={x} onSelect={select}/>)}</div>}
-  {/* A late public shelf must never move a card out from under the pointer. */}
-  {catalogueOnly&&featuredShelf}
   {state.privateBlocked&&<p role="status">Sign-in access is required to install. <button type="button" className="ef-button" disabled={!!state.busy} onClick={()=>void controller.refreshCloud()}>Check account access</button></p>}
  </section>;
 }

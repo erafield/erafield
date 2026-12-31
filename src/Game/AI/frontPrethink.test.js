@@ -8,7 +8,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { PRETHINK_DAYS, PRETHINK_HORIZONS, prethinkLengths } from "./frontPrethink.js";
+import { canExtendPrethink, PRETHINK_DAYS, PRETHINK_HORIZONS, prethinkLengths } from "./frontPrethink.js";
+
+test("a costly forecast cannot launch a chain of longer speculative skips", () => {
+  assert.equal(canExtendPrethink(5, 30, 2300), false);
+  assert.equal(canExtendPrethink(14, 30, 18057), false);
+  assert.equal(canExtendPrethink(30, 90, 3000), false);
+  assert.equal(canExtendPrethink(30, 90, 90), true);
+  assert.equal(canExtendPrethink(90, 180, 400), true);
+});
 
 test("the next period is thought through to the length asked for, then on to the longer skips", () => {
   assert.deepEqual(PRETHINK_HORIZONS, [30, 90, 180]);

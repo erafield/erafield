@@ -104,7 +104,7 @@ setDebugLogContext({
     language: typeof navigator !== "undefined" ? navigator.language : "",
 });
 if (PRIVATE_BUILD) document.documentElement.dataset.efPrivate = "";
-logDebugEvent("app", PRIVATE_BUILD ? "erafield started." : "Open Historia started.");
+logDebugEvent("app", "erafield started.");
 
 // Counts the visit, and under which application (runtime/visitCount.js). Nothing
 // waits for it, and a development run counts nothing. The Android app loads no

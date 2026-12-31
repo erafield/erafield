@@ -33,7 +33,8 @@ test("private admission alone permits pinned Supabase modules and checks their e
 const review={archive:sha("synthetic archive"),payload:sha("synthetic payload")};
 const target="linux-x64",version="1.0.0";
 const manifest=()=>DESKTOP_ASSET_PATHS.map((file,i)=>({path:file,bytes:i<2?1024**3+123:100,sha256:sha(i<2?"shared map":file)}));
-const render=(assets=manifest(),overrides={})=>renderStablePosix({target,version,review,map:Buffer.from(JSON.stringify({assets})),...overrides});
+const splits={[sha("shared map")]:[sha("a"),sha("b")],[sha("abcd")]:[sha("ab"),sha("cd")]};
+const render=(assets=manifest(),overrides={})=>renderStablePosix({target,version,review,splits,map:Buffer.from(JSON.stringify({assets})),...overrides});
 
 test("renders distinct first-install stable macOS and Linux setups",()=>{
   for(const [platform,ext,machine,asar] of [
@@ -48,7 +49,9 @@ test("renders distinct first-install stable macOS and Linux setups",()=>{
     assert.match(script,/erafield-connected-stable-data/);
     assert.match(script,/A stable installation already exists/);
     assert.match(script,/mv -n "\$stage\/\$leaf" "\$base\/"/);
-    assert.doesNotMatch(script,/erafield-connected-alpha-data|erafield Beta|ELECTRON_RUN_AS_NODE|installMaps|\bcurl\b|\bwget\b|__[A-Z]+__/);
+    assert.doesNotMatch(script,/erafield-connected-alpha-data|erafield Beta|ELECTRON_RUN_AS_NODE|installMaps|\bwget\b|__[A-Z]+__/);
+    assert.match(script,/curl -q --fail --location --proto '=https' --proto-redir '=https'/);
+    assert.ok(script.includes("--continue-at -")&&script.includes("--offline"));
     assert.equal(Number(script.match(/tail -n \+(\d+)/)[1]),script.split("\n").length);
     assert.ok(script.endsWith("exit 0\n"));
   }
@@ -56,12 +59,12 @@ test("renders distinct first-install stable macOS and Linux setups",()=>{
 
 test("deduplicates offline map part checks but verifies every complete geography file",()=>{
   const entries=manifest(),map=Buffer.from(JSON.stringify({assets:entries}));
-  const script=renderStablePosix({target,version,review,map});
+  const script=renderStablePosix({target,version,review,map,splits});
   const hash=entries[0].sha256;
   for(const [part,size] of [["0000",1024**3],["0001",123]]){
     const name=`erafield-geo-${hash}-${part}.part`;
     assert.equal(script.split(`check_part ${name} ${size}`).length,2);
-    assert.equal(script.split(`"$parts/${name}"`).length,3);
+    assert.equal(script.split('"${part_files['+Number(part)+']}"').length,3);
   }
   for(const entry of entries)assert.ok(script.includes(`verify_file ${entry.path} ${entry.bytes} ${entry.sha256}`));
   assert.ok(script.includes(`geo="$cache/${sha(map)}"`));
@@ -86,12 +89,12 @@ test("rendered setup checks whole map streams before writing cache data",{
     .replace('machine=$(uname -s)-$(uname -m)',mac?"machine=Darwin-arm64":"machine=Linux-x86_64")
     .replaceAll('"/Applications/$leaf"','"$HOME/Shared/$leaf"')
     .replace(`check_part erafield-geo-${multi}-0000.part ${1024**3}`,`check_part erafield-geo-${multi}-0000.part 2`)
-    .replace('  private_dir "$data"','  exit 42');
+    .replace('  verify_parts\n  private_dir "$data"','  verify_parts\n  exit 42');
   fs.writeFileSync(path.join(tmp,"setup"),script);
   const part=(hash,index,body)=>fs.writeFileSync(path.join(tmp,`erafield-geo-${hash}-000${index}.part`),body);
   const cache=path.join(tmp,mac?"Library/Application Support":"","erafield-geography-cache");
   function run(status,message=""){
-    const r=spawnSync(bash,["./setup"],{cwd:tmp,encoding:"utf8",timeout:30000});
+    const r=spawnSync(bash,["./setup","--offline"],{cwd:tmp,encoding:"utf8",timeout:30000});
     if(r.error)throw r.error;
     assert.equal(r.status,status,r.stderr);
     assert.ok(r.stderr.includes(message),r.stderr);
@@ -100,10 +103,10 @@ test("rendered setup checks whole map streams before writing cache data",{
   run(1,"Missing or invalid:");
   assert.ok(!fs.existsSync(cache));
   part(multi,1,"ce");
-  run(1,"Invalid geography parts: erafield-geo-"+multi);
+  run(1,"Missing or invalid: erafield-geo-"+multi);
   assert.ok(!fs.existsSync(cache));
   part(multi,1,"cd");part(last,0,"x");
-  run(1,"Invalid geography parts: erafield-geo-"+last);
+  run(1,"Missing or invalid: erafield-geo-"+last);
   assert.ok(!fs.existsSync(cache));
   part(last,0,"v");
   run(42);
@@ -129,4 +132,81 @@ test("stable packaging requires an exact local Electron distribution before extr
   fs.writeFileSync(electronZip,"synthetic invalid ZIP");
   await assert.rejects(packageUnix({channel:"stable",target,temp,electronZip}),{code:"ERR_ASSERTION"});
   assert.ok(!fs.existsSync(path.join(temp,"electron")));
+});
+
+test("stable setup resumes downloads, rejects bad bytes, preserves offline media and reuses a complete cache",{
+  skip:!fs.existsSync(bash)||process.getuid?.()===0?"Needs Bash as a desktop user":false
+},t=>{
+  const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),"ef auto maps ")));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const assets=DESKTOP_ASSET_PATHS.map((file,i)=>({path:file,bytes:i?6:5,sha256:sha(i?"remote":"local")}));
+  const name=content=>"erafield-geo-"+sha(content)+"-0000.part";
+  const mac=process.platform==="darwin";
+  // Use real Bash, filesystem and digest checks. No external traffic or actual map data.
+  const fake=String.raw`
+HOME="$PWD"
+XDG_CONFIG_HOME="$HOME/.config"
+sleep(){ :; }
+curl(){
+  local out='' address=''
+  while (( $# )); do
+    case "$1" in
+      --output) shift;out="$1" ;;
+      https://*) address="$1" ;;
+    esac
+    shift
+  done
+  printf '%s %s\n' "$address" "$(wc -c < "$out" | tr -d ' ')" >> "$HOME/requests"
+  [[ "$address" == "https://github.com/erafield/erafield/releases/download/beta-v0.2.3/${name("remote")}" ]] || return 22
+  case "$(cat "$HOME/mode")" in
+    interrupted) printf rem > "$out"; return 18 ;;
+    wrong) printf forged > "$out" ;;
+    ignore) if [[ -s "$out" ]]; then return 33; fi; printf remote > "$out" ;;
+    resume) [[ "$(cat "$out")" == rem ]] || return 1; printf ote >> "$out" ;;
+    *) return 1 ;;
+  esac
+}
+`;
+  let script=render(assets,{target:mac?"darwin-arm64":target})
+    .replace("umask 077","umask 077\n"+fake)
+    .replace("machine=$(uname -s)-$(uname -m)",mac?"machine=Darwin-arm64":"machine=Linux-x86_64")
+    .replaceAll('"/Applications/$leaf"','"$HOME/Shared/$leaf"')
+    .replace('stage=$(mktemp -d "$base/.erafield-setup-XXXXXXXX")','exit 42');
+  // NTFS under Git Bash has no POSIX mode bits. The actual Windows helper
+  // has separate ACL, link and transfer tests.
+  if(process.platform==="win32")script=script.replace('$(stat -c \'%a\' "$downloads")',"700");
+  assert.ok(script.includes("curl(){")&&script.includes("exit 42"));
+  const file=(...names)=>path.join(tmp,...names);
+  const write=(name,body)=>fs.writeFileSync(file(name),body);
+  const data=mac?file("Library/Application Support"):file(".config");
+  fs.mkdirSync(data,{recursive:true});
+  write("setup",script);
+  write(name("local"),"local");write(name("remote"),"old!!!");
+  const scratch=path.join(data,"erafield-stable-map-downloads");
+  const cached=path.join(data,"erafield-geography-cache",sha(JSON.stringify({assets})));
+  const partial=path.join(scratch,name("remote")+".partial");
+  function run(mode,expected,...args){
+    write("mode",mode);
+    const r=spawnSync(bash,["./setup",...args],{cwd:tmp,encoding:"utf8",timeout:30000});
+    assert.equal(r.status,expected,r.stderr||r.error?.message);
+  }
+  run("none",1,"--offline");
+  assert.ok(!fs.existsSync(file("requests"))&&!fs.existsSync(scratch));
+  run("wrong",1);
+  assert.ok(!fs.existsSync(cached)&&!fs.existsSync(partial));
+  run("interrupted",1);
+  assert.equal(fs.readFileSync(partial,"utf8"),"rem");
+  assert.ok(!fs.existsSync(cached));
+  run("ignore",42);
+  assert.ok(fs.readFileSync(file("requests"),"utf8").includes(name("remote")+" 3\n"));
+  assert.equal(fs.readFileSync(file(name("remote")),"utf8"),"old!!!");
+  assert.deepEqual(fs.readdirSync(scratch),[]);
+  for(const [i,row] of assets.entries())assert.equal(fs.readFileSync(path.join(cached,row.path),"utf8"),i?"remote":"local");
+  fs.unlinkSync(file("requests"));
+  run("none",42);
+  assert.ok(!fs.existsSync(file("requests")));
+  fs.rmSync(cached,{recursive:true});
+  run("interrupted",1);
+  run("resume",42);
+  assert.equal(fs.readFileSync(path.join(cached,assets[1].path),"utf8"),"remote");
 });

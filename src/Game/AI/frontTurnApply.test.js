@@ -405,7 +405,7 @@ test("formations taken onto a battlefield leave the caps and the moves an event 
   const map = sheet();
   const stamp = "2024-01-01T00:00:00.000Z";
   const land = Array.from({ length: 20 }, (_, index) => ({
-    id: `land-${index}`, name: `${index + 1}th Rifle Division`, type: "infantry", ownerCode: "Aland", source: "ai", strength: 60,
+    id: `land-${index}`, name: `${index + 1}th Rifle Division`, type: "infantry", ownerCode: "Aland", source: "ai", strength: 60, frontService: {kind:"home"},
     lng: 21.2, lat: 50.2 + index * 0.08, createdAt: stamp, updatedAt: stamp,
   }));
   const fleet = Array.from({ length: MAX_UNITS_PER_POLITY + 3 }, (_, index) => ({
@@ -588,4 +588,20 @@ test("the map's regions are handed to the engine as it takes them, and the world
   const without = frontWorldReaders(world, { groups: false });
   assert.deepEqual(without.groupAreas, {});
   assert.equal(without.isGroup("The Free Company"), false);
+});
+
+test("a lifted blockade charges only its actual days, with the same daily treasury rounding", async () => {
+  const { turnBlockades, withBlockadeEconomy } = await import("./frontApply.js");
+  const opening = { country: "A", days: 12, pressure: 0.9, covered: 1, by: ["B"] };
+  const world = { blockades: [opening], countryStats: { A: { economy: { gdp: 1000000, budgetBalance: 2, gdpPerCapita: 12345 } } } };
+  const patch = (next, key, delta) => { next.countryStats[key] = { economy: { ...next.countryStats[key].economy, ...delta.economy } }; };
+  const blockadeDays = [[{ ...opening, pressure: 0.7 }], [opening], []];
+  const fronts = { sea: { days: 3, blockadeDays, blockades: [], standing: [] } };
+  const daily = blockadeDays.reduce((state, blockades) => withBlockadeEconomy(state, { sea: { days: 1, blockades } }, patch), world);
+  const end = withBlockadeEconomy(world, fronts, patch);
+  assert.deepEqual(end, daily);
+  assert.deepEqual(turnBlockades(world, fronts), []);
+  assert.equal(world.countryStats.A.economy.gdp, 1000000);
+  assert.ok(end.countryStats.A.economy.gdp < 1000000);
+  assert.equal(end.countryStats.A.economy.budgetBalance, 1.98);
 });

@@ -1,0 +1,11 @@
+/* erafield | National ground equipment */
+.ef-war-stock { margin-bottom: 1.15em; line-height: 1.35; font-variant-numeric: tabular-nums; min-width: 0; overflow-x: auto; }
+.ef-war-stock h2 { font: 600 1.35em/1.15 "Crimson Text", Georgia, serif; margin: 0; }
+.ef-war-stock > div, .ef-war-stock small { display: block; margin-top: .35em; font-size: .88em; color: var(--dim, #b9c9c6); }
+.ef-war-stock table { width: 100%; border-collapse: collapse; margin-block: .55em; font-size: .92em; }
+.ef-war-stock :is(th,td) { text-align: right; border-bottom: 1px solid var(--ef-border, #395458); padding: .36em 0 .36em .4em; }
+.ef-war-stock th:first-child { text-align: left; padding-left: 0; }
+.ef-war-stock thead th { color: var(--dim, #b9c9c6); font-weight: 500; vertical-align: bottom; }
+.ef-war-stock tbody th { font-weight: 500; }
+.ef-war-stock b { display: block; color: var(--paper, #fbf5e7); }
+.ef-war-stock b[data-short=true] { color: var(--gold, #e6ca87); }

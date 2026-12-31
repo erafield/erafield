@@ -19,11 +19,14 @@
 // The engine keeps a ledger for the run (drawn, returned, in men) and reports
 // it; the turn takes it off the countries' populations (Game/AI/frontApply.js
 // withFrontManpower). Formations of the world's own that a battlefield took in
-// (named ones) were not raised by it and are not counted either way.
+// (named ones) reserve capacity once, without a second population debit or refund.
 //
 // Only + - * / and whole-number steps: the same input gives the same ledger
 // on every machine.
 
+import { personnelOfFormation } from "./formationPersonnel.js";
+import { isCanonicalGameDate } from "../gameDates.js";
+import { POPULATION_FIGURE_MOST } from "../populationFigure.js";
 import { HOLDER_SIDE_A, HOLDER_SIDE_B, MANPOWER_SHARE, MEN_PER_FORMATION_BY_ERA, PART_COUNTER_LEAST } from "./constants.js";
 
 const fold = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -74,10 +77,13 @@ const entryOf = (run, name) => {
 export const draw = (run, name, men) => {
   if (!levies(run) || !(men > 0) || peopleOf(run, name) === 0) return;
   entryOf(run, name).drawn += men;
+  // A later front may draft after another front has already mended today.
+  run.mendLeft?.delete(fold(name));
 };
 export const giveBack = (run, name, men) => {
   if (!levies(run) || !(men > 0) || peopleOf(run, name) === 0) return;
   entryOf(run, name).returned += men;
+  run.mendLeft?.delete(fold(name));
 };
 
 // The men a country has under arms on every battlefield of the run: the
@@ -115,13 +121,108 @@ const mendedOf = (run, name) => {
   return (strength / 100) * menOf(run, name);
 };
 
+// A seeded campaign keeps its recruitment across advances. The ledger returned
+// to the caller still contains this advance alone. Each country travels on one
+// open front and can move to another when the first closes.
+const campaignLedger = (run) => run.input?.landSeed && levies(run);
+
+export const readRecruitment = (run, records) => {
+  const prior = new Map();
+  if (!campaignLedger(run) || !isCanonicalGameDate(run.input.fromDate)) return prior;
+  for (const record of records) {
+    if (record.status === "closed" || !record.field || record.asOf !== run.input.fromDate) continue;
+    const saved = record.brief?.carry?.recruitment;
+    if (!saved || saved.date !== record.asOf || saved.front !== record.name || saved.war !== record.warId) continue;
+    const members = record.sides.flat();
+    if (!Array.isArray(saved.rows) || saved.rows.length > members.length) continue;
+    for (const row of saved.rows) {
+      if (!row || !members.includes(row.name)) continue;
+      const { name, net, population } = row;
+      if (!Number.isSafeInteger(net) || !Number.isSafeInteger(population) || net < 1 || net > population || population > POPULATION_FIGURE_MOST) continue;
+      const key = fold(name);
+      const people = peopleOf(run, name);
+      if (!people || prior.has(key)) continue;
+      // A statistics sheet can already reflect the debit. An unchanged
+      // scenario figure cannot. Credit only the eligible share of the
+      // observed decline, never more than the previous net draw.
+      const debited = Math.min(net, Math.max(0, population - people));
+      prior.set(key, { net, population: people + debited, committed: net - shareOf(run, name) * debited });
+    }
+  }
+  return prior;
+};
+
+export const keepRecruitment = (run, open, manpower) => {
+  if (!campaignLedger(run)) return;
+  const entries = new Map(manpower.map((entry) => [fold(entry.name), entry]));
+  const saved = new Set();
+  for (const record of open) {
+    if (record.status === "closed" || !isCanonicalGameDate(record.asOf)) continue;
+    const rows = [];
+    for (const name of record.sides.flat()) {
+      const key = fold(name);
+      if (saved.has(key)) continue;
+      const prior = run.priorRecruitment.get(key);
+      const entry = entries.get(key);
+      const net = (prior?.net ?? 0) + (entry?.drawn ?? 0) - (entry?.returned ?? 0);
+      if (net <= 0) continue;
+      const population = Math.round(prior?.population ?? peopleOf(run, name));
+      if (net > population || population > POPULATION_FIGURE_MOST) continue;
+      rows.push({ name, net, population });
+      saved.add(key);
+    }
+    if (rows.length) record.brief.carry.recruitment = { date: record.asOf, front: record.name, war: record.warId, rows };
+  }
+};
+
 // Men currently committed or already lost during this run: never less than the
 // net men drawn plus reserves spent mending so far.
+// A standing force is represented by one map ID, including while the front
+// owns it. Its original complement already exists in the population. Never
+// recruit or refund it a second time on admission, transfer, or disband.
+const standingOf = (run, name) => {
+  if (!run.standingMen) {
+    const totals = new Map(), counted = new Set();
+    for (const unit of Array.isArray(run.input?.units) ? run.input.units : []) {
+      if (!unit?.id || counted.has(unit.id) || unit.status === "defeated" || unit.covert
+          || !["infantry", "garrison", "armor", "artillery"].includes(unit.type)) continue;
+      const owner = unit.ownerCode ?? unit.owner;
+      const country = fold(owner);
+      if (!country) continue;
+      const personnel = personnelOfFormation(unit);
+      if (!unit.frontService && !personnel) continue;
+      const strength = unit.strength ?? 100;
+      if (!Number.isFinite(strength) || strength <= 0) continue;
+      counted.add(unit.id);
+      // A paid division sent out of the home arena already belongs to its
+      // country's dated recruitment ledger. Keep that debit exactly once.
+      if (unit.frontService?.division && run.priorRecruitment?.has(country)) continue;
+      const n = (personnel ?? menOf(run, owner)) * Math.min(100, strength) / 100;
+      totals.set(country, (totals.get(country) ?? 0) + n);
+    }
+    for (const row of run.input?.nationalRosters ?? []) {
+      const key = fold(row.country);
+      totals.set(key, (totals.get(key) ?? 0) + (row.count - row.used) * row.personnel);
+    }
+    run.standingMen = totals;
+  }
+  return run.standingMen.get(fold(name)) ?? 0;
+};
+
 const committedOf = (run, name) => {
   const entry = run.manpower?.get(fold(name));
-  const netDrawn = entry ? Math.max(0, entry.drawn - entry.returned) : 0;
-  return Math.max(servingOf(run, name), netDrawn + mendedOf(run, name));
+  const delta = entry ? entry.drawn - entry.returned : 0;
+  const prior = run.priorRecruitment?.get(fold(name))?.committed ?? 0;
+  // A carry can only constrain today's ordinary allowance. A genuine
+  // return can release a previous draw, but never create extra recruits.
+  return standingOf(run, name) + Math.max(servingOf(run, name), Math.max(0, prior + delta) + mendedOf(run, name));
 };
+
+export function remainingMen(run, name) {
+  const people = levies(run) ? peopleOf(run, name) : 0;
+  if (!people) return Infinity;
+  return Math.max(0, Math.floor(shareOf(run, name) * people - committedOf(run, name)));
+}
 
 // How many formations a country can still raise: Infinity where nothing holds it.
 export const formationsLeft = (run, name) => {
@@ -169,11 +270,14 @@ export const mendBudget = (run, day) => {
   }
   return (name) => {
     const key = fold(name);
-    if (!run.mendLeft.has(key)) {
-      const people = levies(run) ? peopleOf(run, name) : 0;
-      run.mendLeft.set(key, people === 0 ? Infinity : Math.max(0, ((shareOf(run, name) * people - servingOf(run, name)) / menOf(run, name)) * 100));
-    }
-    return { left: () => run.mendLeft.get(key), spend: (points) => run.mendLeft.set(key, run.mendLeft.get(key) - points) };
+    const left = () => {
+      if (!run.mendLeft.has(key)) {
+        const people = levies(run) ? peopleOf(run, name) : 0;
+        run.mendLeft.set(key, people === 0 ? Infinity : Math.max(0, ((shareOf(run, name) * people - committedOf(run, name)) / menOf(run, name)) * 100));
+      }
+      return run.mendLeft.get(key);
+    };
+    return { left, spend: (points) => run.mendLeft.set(key, left() - points) };
   };
 };
 
@@ -191,7 +295,7 @@ export const sendHome = (run, battle, side, indexes = null) => {
 // The ledger as a run reports it: every country it charged or gave back to,
 // with what its reserves sent to make good its losses counted in.
 //   [{ name, drawn, returned }] in whole men
-export const manpowerReport = (run) => {
+export const manpowerReport = (run, exact = false) => {
   const totals = new Map();
   const add = (name, field, men) => {
     const key = fold(name);
@@ -213,5 +317,6 @@ export const manpowerReport = (run) => {
       }
     }
   }
+  if (exact) return [...totals.values()];
   return [...totals.values()].map((entry) => ({ name: entry.name, drawn: Math.round(entry.drawn), returned: Math.round(entry.returned) })).filter((entry) => entry.drawn > 0 || entry.returned > 0);
 };

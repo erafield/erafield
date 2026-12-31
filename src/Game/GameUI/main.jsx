@@ -15,13 +15,15 @@ import { enterGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { holdSeatsLeftBehind } from "../../runtime/seatsLeftBehind.js";
 import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { brushedMetalUrl } from "./brushedMetal.js";
+import "./warLaunch.css";
+import { getUnitById, getUnitOwnerCode } from "../Map/unitsController.js";
+import { campaignTarget } from "../Map/campaignUnitCounters.js";
 import { fightingIn, playerFrontsKey } from "./warRoomData.js";
 import { presenceFor, useDiscordPresence } from "../../runtime/discordPresence.js";
 import { musicSceneOf, noteGameDrawn, reopensDrawnGame, setMusicScene } from "../../runtime/ambientMusic.js";
 import { followScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { useScenarioLanguagePack } from "../../runtime/useScenarioLanguagePack.js";
-import { useWarRoom } from "../Map/warRoomStore.js";
+import { mayLeaveWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { DISCORD_URL, GITHUB_URL, REDDIT_URL } from "../../runtime/communityLinks.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { DateWidget } from "./time";
@@ -34,7 +36,7 @@ import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
-import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, WAR_ROOM_BUTTON_REM, useDockGeometry, rightHudGeometry } from "./hudDock.js";
+import { DOCK_BOTTOM_REM, DOCK_BUTTON_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, WAR_ROOM_BUTTON_REM, useDockGeometry, rightHudGeometry } from "./hudDock.js";
 import { showEveryTroop } from "../Map/troopDetail.js";
 import { dismissRegionPopup } from "../Selection/Regions.jsx";
 import { dismissUnitPopup } from "../Selection/Units.jsx";
@@ -128,6 +130,7 @@ const LazyCountryPanel = lazy(() =>
 // The war room (warRoom.jsx): nothing of it loads until there is a war and the
 // player opens it.
 // A war's after-action report, put before the player once a battlefield of theirs closes (afterAction.jsx).
+const LazyWarDispatch = lazy(() => import("./WarAtlasDispatch.jsx"));
 const LazyAfterActionReports = lazy(() =>
   import("./afterAction.jsx").then((module) => ({ default: module.AfterActionReports })),
 );
@@ -272,22 +275,13 @@ const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
   </button>
 );
 
-// The war room's button: a disc of red metal brushed in circles
-// (brushedMetal.js), with crossed swords cut into it. It is on screen only
-// while the player's troops are on a battlefield, and stands beside the
-// launcher dock where Search otherwise is (Search moves over: hudDock.js). On
-// a phone there is no room beside the dock, so it stands above it.
+// Keep the campaign launcher beside Search. The crossed
+// blades identify the battlefield without obscuring the map.
 const WarRoomIcon = () => (
-  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {/* Cut into the metal: a pale lip under each stroke, the dark of the cut over it. */}
-    <g stroke="rgba(255,214,214,0.5)" strokeWidth="2.1" transform="translate(0.45 0.6)">
-      <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
-      <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
-    </g>
-    <g stroke="rgba(34,4,6,0.88)" strokeWidth="2.1">
-      <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
-      <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
-    </g>
+  <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14.4 12.3 20 6.7 21 3l-3.7 1L12 9.3M9.6 11.7 5.5 15.8l2.7 2.7 4.1-4.1" />
+    <path d="M3 3l3.7 1 11.8 11.8-2.7 2.7L4 6.7 3 3ZM4 14.3 9.7 20M6.9 17.1 3 21M14.3 20l5.7-5.7M17.1 17.1 21 21" />
   </svg>
 );
 
@@ -303,25 +297,14 @@ const WarRoomButton = ({ open, isMobile, onToggle }) => {
     aria-label="War room"
     aria-pressed={open}
     data-oh-war-room-button=""
+    className="ef-war-launch"
     onClick={onToggle}
     style={{
-      ...baseStyle,
       // While the war room is open the dock it stood beside is out of sight, so
       // it goes to the corner of the screen, inside the frame round the map.
       left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : dock.besideDockLeft} + ${SAFE_LEFT})`,
-      bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
+      bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BUTTON_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
       height: buttonSize, width: buttonSize,
-      borderRadius: "50%",
-      cursor: "pointer",
-      backdropFilter: "none",
-      backgroundColor: "#a8181e",
-      backgroundImage: `url(${brushedMetalUrl(160)})`,
-      backgroundSize: "cover",
-      border: "1px solid rgba(0,0,0,0.6)",
-      boxShadow: open
-        ? "0 0 0 2px rgba(255,255,255,0.85), 0 3px 12px rgba(0,0,0,0.55)"
-        : "0 3px 12px rgba(0,0,0,0.55)",
-      transition: "left 0.3s ease, bottom 0.3s ease, box-shadow 0.15s ease",
       // Under an open Actions, Projects or Diplomacy panel (9998), as the
       // advisor's button is: on a phone it stands where their foot is, over the
       // Submit button ("it covers the submit action button in the action tab",
@@ -376,7 +359,12 @@ const Main = ({
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
   const [isCountryOpen, setIsCountryOpen] = useState(false);
+  const [warWidth, setWarWidth] = useState(null);
   const [isWarRoomOpen, setIsWarRoomOpen] = useState(false);
+  const dispatchUnit = useRef(null);
+  useEffect(() => { if (!isWarRoomOpen) dispatchUnit.current = null; }, [isWarRoomOpen]);
+  const dispatchReport = useRef(null);
+  useEffect(() => { if (!isWarRoomOpen) dispatchReport.current = null; }, [isWarRoomOpen]);
   const [shouldLoadWarRoom, setShouldLoadWarRoom] = useState(false);
   const [advisorWidth, setAdvisorWidth] = useState(readAdvisorWidth);
   // A starter message queued for the advisor's input box — set when something
@@ -752,19 +740,18 @@ const Main = ({
   // The country badge opens the drawer; on a phone, where the badge is hidden,
   // the country name in the date widget does.
   const toggleCountry = () => {
+    if (isWarRoomOpen && !mayLeaveWarRoom()) return;
     setIsWarRoomOpen(false);
     setIsAdvisorOpen(false);
     setIsCountryOpen((open) => !open);
   };
-  // The war room's button is there while the player's troops are on a
-  // battlefield where a war is being fought or is frozen by a ceasefire, or
-  // are built up on a border in peace (warRoomData.js), and fronts are
-  // switched on for this game.
+  // The country can prepare at home before its first war.
   useActiveFeatures();
   // Nobody is playing a game that has not been opened: no country, so no war.
   const playerCountry = gameEntered ? activeGame?.country || "" : "";
   const warFronts = useRuntimeState("world", (world) => playerFrontsKey(world?.battlefields, playerCountry, world?.wars), playerCountry);
   const hasFronts = Boolean(warFronts) && activeWars().battlefields;
+  const canOpenWarRoom = Boolean(playerCountry) && activeWars().battlefields;
   // (Forces built up in peace are no war: the music does not go to war for them.)
   const atWar = hasFronts && fightingIn(warFronts);
   // For the music, at war is wider than the war room's button: the player's
@@ -802,11 +789,38 @@ const Main = ({
   useEffect(() => { setMusicScene(musicScene); }, [musicScene]);
   const closeWarRoomPanel = useCallback(() => setIsWarRoomOpen(false), []);
   const toggleWarRoom = () => {
+    if (isWarRoomOpen && !mayLeaveWarRoom()) return;
     setShouldLoadWarRoom(true);
     setIsAdvisorOpen(false);
     setIsCountryOpen(false);
     setIsWarRoomOpen((open) => !open);
   };
+  useEffect(() => {
+    if (!activeGame?.id || !canOpenWarRoom || isWarRoomOpen || showGameLoading || mainMenuOpen
+      || isSettingsOpen || hasNoGames || !liveGameDate || playedCountry !== playerCountry) return;
+    const inspect = event => {
+      const unit = getUnitById(event.detail?.id);
+      if (!unit || getUnitOwnerCode(unit) !== playedCountry || unit.covert || unit.status === "defeated") return;
+      event.preventDefault();
+      dispatchUnit.current = { id:unit.id, gameId:activeGame.id, epoch:playerActorEpoch, country:playedCountry, date:liveGameDate };
+      toggleWarRoom();
+    };
+    window.addEventListener("oh:open-service-unit", inspect);
+    return () => window.removeEventListener("oh:open-service-unit", inspect);
+  });
+  useEffect(() => {
+    if (!activeGame?.id || !hasFronts || !canOpenWarRoom || isWarRoomOpen || showGameLoading || mainMenuOpen
+      || isSettingsOpen || hasNoGames || !liveGameDate || playedCountry !== playerCountry) return;
+    const inspect = event => {
+      const name = campaignTarget(event.detail, warFronts, playedCountry);
+      if (!name) return;
+      event.preventDefault();
+      dispatchReport.current = { name, gameId: activeGame.id, epoch: playerActorEpoch, country: playedCountry, date: liveGameDate };
+      toggleWarRoom();
+    };
+    window.addEventListener("oh:open-campaign-front", inspect);
+    return () => window.removeEventListener("oh:open-campaign-front", inspect);
+  });
   const advisorDockStyle = useMemo(() => (isMobile
     ? { right: `calc(0.5rem + ${SAFE_RIGHT})`, transform: "none", transition: `transform ${ADVISOR_SLIDE}` }
     : {
@@ -834,7 +848,7 @@ const Main = ({
   useBackToClose(Boolean(activeBottomPanel), () => setActiveBottomPanel(null));
   useBackToClose(isAdvisorOpen, () => setIsAdvisorOpen(false));
   useBackToClose(isCountryOpen, () => setIsCountryOpen(false));
-  useBackToClose(isWarRoomOpen, () => setIsWarRoomOpen(false));
+  useBackToClose(isWarRoomOpen, () => { if (mayLeaveWarRoom()) setIsWarRoomOpen(false); });
   useBackToClose(isCheatsOpen, () => setIsCheatsOpen(false));
   useBackToClose(isDebugConsoleOpen, closeDebugConsole);
   useBackToClose(isInteractiveOpen, () => setIsInteractiveOpen(false));
@@ -932,7 +946,7 @@ const Main = ({
               active={isCountryOpen}
               onToggle={toggleCountry}
             />
-            <Search mapRef={mapRef} besideWarRoom={hasFronts} />
+            <Search mapRef={mapRef} besideWarRoom={canOpenWarRoom} />
             <ForcesPanel
               key={activeGame?.id}
               mapRef={mapRef}
@@ -945,6 +959,7 @@ const Main = ({
               isMobile={isMobile}
               dockStyle={advisorDockStyle}
               onToggle={() => {
+                if (isWarRoomOpen && !mayLeaveWarRoom()) return;
                 setIsWarRoomOpen(false);
                 setIsCountryOpen(false);
                 setIsAdvisorOpen((open) => !open);
@@ -953,7 +968,15 @@ const Main = ({
           </>
         )}
       </div>
-      {(hasFronts || isWarRoomOpen) && (
+      {eventsOpen && atWar && !warRoomShown && !isMobile && !mainMenuOpen && !showGameLoading && !isSettingsOpen && (
+        <Suspense fallback={null}>
+          <LazyWarDispatch country={playedCountry} date={liveGameDate} openReport={report => {
+            dispatchReport.current = { ...report, gameId: activeGame?.id, epoch: playerActorEpoch };
+            toggleWarRoom();
+          }}/>
+        </Suspense>
+      )}
+      {(canOpenWarRoom || isWarRoomOpen) && (!warRoomShown || isMobile) && (
         <WarRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />
       )}
       <Suspense fallback={null}>
@@ -962,11 +985,17 @@ const Main = ({
       <Suspense fallback={null}>
         {shouldLoadWarRoom && (
           <LazyWarRoomPanel
+            dispatchReport={dispatchReport}
+            dispatchUnit={dispatchUnit}
             open={warRoomShown}
             onClose={closeWarRoomPanel}
-            width={advisorCssWidth}
-            onResize={handleAdvisorResize}
-            onResizeEnd={handleAdvisorResizeEnd}
+            onAdvance={() => {
+              if (!mayLeaveWarRoom()) return;
+              closeWarRoomPanel();
+              setActiveBottomPanel("skip");
+            }}
+            width={warWidth == null ? "clamp(340px, min(34vh, 19.5vw), 470px)" : warWidth + "px"}
+            onResize={(px) => setWarWidth(clampAdvisorWidth(px))}
           />
         )}
       </Suspense>

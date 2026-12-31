@@ -9,21 +9,58 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+#if STABLE_SETUP_MAPS
+using System.IO.MemoryMappedFiles;
+#else
 using System.Web.Script.Serialization;
+#endif
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Globalization;
 
 internal static partial class VerifyInstall {
     sealed class DownloadException:Exception {}
+    static Entry[] needed;
+    static Entry[] Needed {get{return needed??Parts;}}
+    internal static long MapBytes {get{return Needed.Sum(p=>p.Bytes);}}
+#if STABLE_SETUP_MAPS
+    static readonly string Downloads=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"erafield-stable-map-downloads");
+    static readonly HashSet<string> RemoteParts=new HashSet<string>(StringComparer.Ordinal);
+    static bool offline;
+    // The setup host and verifier run from the same per-install NSIS directory.
+    // The optional four-byte display channel is never used for verification.
+    static MemoryMappedViewAccessor OpenProgress(){
+        try{
+            string folder=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory).Name;
+            using(var shared=MemoryMappedFile.OpenExisting(@"Local\erafield.maps."+folder,MemoryMappedFileRights.ReadWrite))
+                return shared.CreateViewAccessor(0,4);
+        }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+    }
+    static void StableParts(string folder){
+        RemoteParts.Clear();
+        foreach(var part in Parts){
+            try{CheckFile(folder,part);}
+            catch(IOException){RemoteParts.Add(part.Rel);}
+            catch(UnauthorizedAccessException){RemoteParts.Add(part.Rel);}
+        }
+        needed=Parts.Where(p=>RemoteParts.Contains(p.Rel)).ToArray();
+        if(needed.Length==0)return;
+        Require(!offline,"Missing verified offline maps");
+        using(var view=OpenProgress()){
+            int previous=-1;
+            FetchMaps(CancellationToken.None,null,delegate(long done,long total){
+                int percent=(int)(done*100/total);
+                if(view!=null&&percent!=previous)view.Write(0,percent+1);
+                previous=percent;
+            });
+        }
+    }
+#else
     static readonly string Downloads=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"erafield-beta-map-downloads");
     // Only the files whose full, pinned digest matched can be reused. Keep
     // downloads separate from maps and never write into a legacy profile.
     static readonly Dictionary<string,string> Reusable=new Dictionary<string,string>();
     static bool replaceCache;
-    static Entry[] needed;
-    static Entry[] Needed {get{return needed??Parts;}}
-    internal static long MapBytes {get{return Needed.Sum(p=>p.Bytes);}}
     static void PlanMaps(){
         Reusable.Clear();replaceCache=false;
         if(!Absent(GeoCache))CheckCacheRoot();
@@ -56,6 +93,7 @@ internal static partial class VerifyInstall {
             return true;
         }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
     }
+#endif
     static void Valid(bool ok){if(!ok)throw new DownloadException();}
     internal static bool Storage(Uri u){
         return u!=null&&u.IsAbsoluteUri&&u.Scheme=="https"&&u.IsDefaultPort&&u.UserInfo==""&&
@@ -87,15 +125,20 @@ internal static partial class VerifyInstall {
         return f;
     }
     sealed class MapSession {
-        const string Releases="https://api.github.com/repos/erafield/erafield/releases/";
-        const string Login="https://github.com/login/";
         readonly HttpClient http;
         readonly CancellationToken cancel;
-        readonly Action<string> code;
         readonly Action<long,long> report;
+#if !STABLE_SETUP_MAPS
+        const string Releases="https://api.github.com/repos/erafield/erafield/releases/";
+        const string Login="https://github.com/login/";
+        readonly Action<string> code;
         string token;
+#endif
         public MapSession(HttpClient client,CancellationToken stop,Action<string> device,Action<long,long> progress){
-            http=client;cancel=stop;code=device;report=progress;
+            http=client;cancel=stop;report=progress;
+#if !STABLE_SETUP_MAPS
+            code=device;
+#endif
         }
         HttpResponseMessage Send(string url,string form=null,bool binary=false,long start=0,bool storage=false){
             using(var req=new HttpRequestMessage(form==null?HttpMethod.Get:HttpMethod.Post,url)){
@@ -103,12 +146,15 @@ internal static partial class VerifyInstall {
                 req.Headers.Accept.ParseAdd(binary?"application/octet-stream":"application/json");
                 req.Headers.AcceptEncoding.ParseAdd("identity");
                 if(start>0)req.Headers.Range=new RangeHeaderValue(start,null);
+#if !STABLE_SETUP_MAPS
                 if(form!=null)req.Content=new StringContent("client_id="+Client+"&"+form,System.Text.Encoding.UTF8,"application/x-www-form-urlencoded");
                 if(token!=null&&!storage&&url.StartsWith(Releases,StringComparison.Ordinal))
                     req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+#endif
                 return http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,cancel).GetAwaiter().GetResult();
             }
         }
+#if !STABLE_SETUP_MAPS
         Dictionary<string,object> Json(HttpResponseMessage r,int bound){
             using(r){
                 Valid(r.StatusCode==HttpStatusCode.OK);
@@ -167,17 +213,18 @@ internal static partial class VerifyInstall {
             }
             return ids;
         }
-        HttpResponseMessage Asset(long id,long start){
-            var r=Send(Releases+"assets/"+id.ToString(CultureInfo.InvariantCulture),null,true,start);
+#endif
+        HttpResponseMessage Asset(string url,long start){
+            var r=Send(url,null,true,start);
             if(r.StatusCode!=HttpStatusCode.Redirect)return r;
             var u=r.Headers.Location;r.Dispose();Valid(Storage(u));
             return Send(u.AbsoluteUri,null,true,start,true);
         }
-        void Transfer(Entry p,long id,FileStream file,long done){
+        void Transfer(Entry p,string url,FileStream file,long done){
             var start=file.Length;
             report(done+start,MapBytes);
             if(start<p.Bytes){
-                using(var r=Asset(id,start))
+                using(var r=Asset(url,start))
                 using(var ct=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
                     if(start>0&&r.StatusCode==HttpStatusCode.OK&&RangeMatches(r,0,p.Bytes)){
                         file.SetLength(0);file.Position=0;start=0;
@@ -204,7 +251,9 @@ internal static partial class VerifyInstall {
             }
         }
         public string Fetch(string dir){
+#if !STABLE_SETUP_MAPS
             Dictionary<string,long> ids=null;
+#endif
             long done=0;
             foreach(var p in Needed){
                 cancel.ThrowIfCancellationRequested();
@@ -221,8 +270,13 @@ internal static partial class VerifyInstall {
                     }
                 }
                 if(Absent(file)){
+#if STABLE_SETUP_MAPS
+                    string url="https://github.com/erafield/erafield/releases/download/"+MapTag+"/"+p.Rel;
+#else
                     if(ids==null)ids=Locate();
-                    using(var output=OpenPartial(file+".partial",p.Bytes))Transfer(p,ids[p.Rel],output,done);
+                    string url=Releases+"assets/"+ids[p.Rel].ToString(CultureInfo.InvariantCulture);
+#endif
+                    using(var output=OpenPartial(file+".partial",p.Bytes))Transfer(p,url,output,done);
                     File.Move(file+".partial",file);
                 }
                 done+=p.Bytes;report(done,MapBytes);
@@ -246,7 +300,10 @@ internal static partial class VerifyInstall {
             var mapDisk=new DriveInfo(Path.GetPathRoot(GeoCache));
             long installed=Geography.Sum(p=>p.Bytes);
             var gameDisk=new DriveInfo(Path.GetPathRoot(Target));
-            long game=New.Sum(e=>e.Bytes)+Uninstaller.Bytes;
+            long game=New.Sum(e=>e.Bytes);
+#if !STABLE_SETUP_MAPS
+            game+=Uninstaller.Bytes;
+#endif
             if(disk.AvailableFreeSpace<extra+(Same(disk.Name,mapDisk.Name)?installed:0)+(Same(disk.Name,gameDisk.Name)?game:0)||
                 mapDisk.AvailableFreeSpace<installed+(Same(mapDisk.Name,gameDisk.Name)?game:0)||gameDisk.AvailableFreeSpace<game)
                 throw new IOException("Not enough disk space",unchecked((int)0x80070070));

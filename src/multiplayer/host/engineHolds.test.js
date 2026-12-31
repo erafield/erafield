@@ -72,7 +72,7 @@ test("a round never writes the players' boards lent: the skip lends them at its 
   assert.doesNotMatch(engine, /lendBoards|returnBoards|seatBoards\.js"/, "the engine writes no lending");
   assert.doesNotMatch(resolve, /mutateWorldState/);
   const jump = gameplay.slice(gameplay.indexOf("export const simulateTimelineJump = async"));
-  assert.match(jump, /^[\s\S]{0,2500}?const bundle = withBoardsLent\(await readGameStateBundle\(\{ force: true \}\)\);/, "lent at the skip's read, in its own copy");
+  assert.match(jump, /^[\s\S]{0,2500}?const bundle = withBoardsLent\(await readGameStateBundle\(\{ force: true, strictHistory \}\)\);/, "lent at the skip's read, in its own copy");
   const apply = gameplay.slice(gameplay.indexOf("const applySimulationResult = async"), gameplay.indexOf("const readSeenGameStateBundle = async"));
   const home = apply.indexOf("nextWorld = withBoardsHome(nextWorld, { before: baseWorld, game: baseGame });");
   const snapshot = apply.indexOf("world: withBoardsHome(baseWorld, { before: baseWorld, game: baseGame }),");
@@ -102,8 +102,12 @@ test("a shared round never lands as a canned turn, and takes the game's lock at 
 
 test("the engine names every country a person plays to the round's espionage, with each one's own candidates", () => {
   // Each against the polities the skip named for that person (spiesOnPlayers.js), or the ledgers' rivals.
-  assert.match(gameplay, /const espionageCandidatesFor = \(person\) => espionageCandidatesAgainst\(canonicalEspionagePolity\(person\), namedAgainst\(person\)\);/);
-  assert.match(gameplay, /playerPolity: normalizeString\(baseGame\.country\),\n\s*candidates: espionageCandidates,[\s\S]{0,400}?playerPolities: humanCountriesOf\(baseGame\),\n\s*candidatesFor: espionageCandidatesFor,/);
+  const services = gameplay.slice(gameplay.indexOf("const spyServicesForTurn ="), gameplay.indexOf("const watchForFronts ="));
+  assert.match(services, /const spiedPeople = humanCountriesOf\(baseGame\);/);
+  assert.match(services, /const espionageCandidatesFor = \(person\) => espionageCandidatesAgainst\(canonicalEspionagePolity\(person\), namedAgainst\(person\)\);/);
+  assert.match(services, /playerPolity: normalizeString\(baseGame\.country\),\s*candidates: espionageCandidates,\s*playerPolities: spiedPeople,\s*candidatesFor: espionageCandidatesFor\s*};/);
+  // The round passes the same player list and candidate selector to the resolver.
+  assert.match(gameplay, /const \{ canonicalEspionagePolity, \.\.\.services \} = spyServicesForTurn\(worldWithImpacts, baseGame, result\);[\s\S]{0,400}?resolveEspionage\(worldWithImpacts, \{\s*\.\.\.services,/);
 });
 
 // A host whose map's checksum could not be read hosted all the same, and its guests drew whatever their libraries held

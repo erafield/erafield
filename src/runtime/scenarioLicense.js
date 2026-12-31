@@ -24,18 +24,18 @@
 export const SCENARIO_LICENSE_ID = "CC-BY-4.0";
 export const SCENARIO_LICENSE_NAME = "Creative Commons Attribution 4.0 International";
 export const SCENARIO_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
-// The entry a zipped scenario or suggestion carries. Plain text, which the hub
-// keeps (it rebuilds every zip from checked entries) and every import ignores.
+// A new export names its tool without claiming authorship of imported material.
+// Workshop re-shares retain the original notice separately in the native store.
 export const SCENARIO_LICENSE_FILE = "LICENSE.txt";
 
-export const SCENARIO_LICENSE_NOTICE = "Scenarios made in Open Historia that are posted or shared in any way are released under the Creative Commons Attribution 4.0 International licence (CC BY 4.0).";
+export const SCENARIO_LICENSE_NOTICE = "Exported from erafield. Scenarios created here that are posted or shared in any way are released under the Creative Commons Attribution 4.0 International licence (CC BY 4.0).";
 
 export const SCENARIO_LICENSE_TEXT = [
   "LICENCE",
   "",
-  "This scenario was made with Open Historia (https://openhistoria.com).",
+  "Exported from erafield (https://erafield.net).",
   "",
-  "Every scenario made in Open Historia that is posted or shared in any way is",
+  "Every scenario created in erafield that is posted or shared in any way is",
   "released under the Creative Commons Attribution 4.0 International licence",
   "(CC BY 4.0):",
   "",

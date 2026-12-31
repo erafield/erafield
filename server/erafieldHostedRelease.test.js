@@ -9,19 +9,30 @@ import {waitForDesktop} from "../scripts/desktop/launch.mjs";
 import {hostedCscHash,hostedCompilerPath,provisionCompiler,checkHostedCompiler} from "../scripts/desktop/compiler.mjs";
 import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
+import {addRuntimeDependencies,reviewRuntimeDependencies} from "../scripts/desktop/runtime-dependencies.mjs";
 import {review,gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
+import {desktopPlan} from "../scripts/desktop/electron.mjs";
 import {workshopPlan,workshopPins,closureSha256} from "../scripts/desktop/workshop-pins.mjs";
 const ref="refs/heads/beta",sha="b".repeat(40);
 const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
 const bytes=Buffer.from(JSON.stringify({schema:"erafield-desktop/1",channel:"beta",version:"0.1.4",repository:game,commit:sha,
  installers:{"linux-x64":{},"darwin-arm64":{},"win32-x64":{}}}));
-test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or retry fails",()=>{
+test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or unverified retry fails",()=>{
  const env={GITHUB_REPOSITORY:game,GITHUB_REPOSITORY_ID:"1481630439",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
-  GITHUB_RUN_ATTEMPT:"1",RUNNER_ENVIRONMENT:"github-hosted",GITHUB_SHA:sha};
- const repo={id:1481630439,full_name:game,private:true,archived:false};
+  GITHUB_RUN_ATTEMPT:"1",RUNNER_ENVIRONMENT:"github-hosted",GITHUB_SHA:sha,ERAFIELD_BETA_VISIBILITY:"private"};
+ const repo={id:1481630439,full_name:game,private:true,visibility:"private",archived:false,fork:false};
  const renamed="erafield/erafield-internal";
  const changed={...env,GITHUB_REPOSITORY:renamed,GITHUB_WORKFLOW_REF:workflow.replace(game,renamed)};
  gate(changed,{...repo,full_name:renamed},sha);
+ const publicJob={...env,ERAFIELD_BETA_VISIBILITY:"public"};
+ const publicRepo={...repo,private:false,visibility:"public"};
+ gate(publicJob,publicRepo,sha);
+ assert.throws(()=>gate({...changed,ERAFIELD_BETA_VISIBILITY:"public"},{...publicRepo,full_name:renamed},sha));
+ assert.throws(()=>gate(publicJob,repo,sha));
+ assert.throws(()=>gate(env,publicRepo,sha));
+ for(const delta of [{visibility:"internal"},{private:true},{archived:true},{fork:true},{id:1},{full_name:"other/erafield"}])
+  assert.throws(()=>gate(publicJob,{...publicRepo,...delta},sha));
+ for(const key of Object.keys(publicJob))assert.throws(()=>gate({...publicJob,[key]:"wrong"},publicRepo,sha),key);
  assert.throws(()=>gate(changed,repo,sha));
  assert.throws(()=>gate({...changed,GITHUB_WORKFLOW_REF:workflow},{...repo,full_name:renamed},sha));
  for(const actor of ["owner","other-admin","maintainer"])gate({...env,GITHUB_ACTOR:actor},repo,sha);
@@ -41,6 +52,11 @@ test("the signer accepts one exact document from an authenticated beta job and r
   return msg+"."+sign("sha256",Buffer.from(msg),privateKey).toString("base64url");
  }
  await authorize(jwt(),bytes,k,1000);
+ const publicClaims={repository_visibility:"public"};
+ await authorize(jwt(publicClaims),bytes,k,1000);
+ for(const change of [{repository_id:"1"},{repository:"other/erafield"},{ref:"refs/heads/main"},
+  {event_name:"pull_request"},{run_attempt:"2"},{repository_visibility:"internal"},{workflow_sha:"d".repeat(40)}])
+  await assert.rejects(authorize(jwt({...publicClaims,...change}),bytes,k,1000));
  const repository="erafield/erafield-internal",workflow_ref=workflow.replace(game,repository);
  await authorize(jwt({repository,workflow_ref}),bytes,k,1000);
  for(const bad of [{repository},{workflow_ref},{repository,workflow_ref,repository_visibility:"public"},
@@ -48,12 +64,20 @@ test("the signer accepts one exact document from an authenticated beta job and r
  // Exercise the same admission digest as the reviewed desktop plan. The
  // separately deployed signer deliberately keeps its own independent pin.
  const approved=workshopPlan({image:[],archiveInventory:[]}).admissionSha256;
- const checkPlan=async admissionSha256=>{
+ const checkPlan=async (admissionSha256,visibility="private")=>{
   const plan=Buffer.from(JSON.stringify({schema:"erafield-windows-build/2",admissionSha256,
    identity:{channel:"beta",platform:"desktop",sourceState:"clean",sourceCommit:sha,build:claims.run_id,gameVersion:"0.1.7"}}));
-  await authorize(jwt({aud:"erafield-beta:"+hash(plan)}),plan,k,1000);
+  await authorize(jwt({aud:"erafield-beta:"+hash(plan),repository_visibility:visibility}),plan,k,1000);
  };
  await checkPlan(approved);
+ await checkPlan(approved,"public");
+ await assert.rejects(checkPlan(hash("unreviewed admission"),"public"),e=>e.check==="admission");
+ const identity={channel:"beta",platform:"desktop",sourceState:"clean",sourceCommit:sha,build:claims.run_id,gameVersion:"0.3.1"};
+ const manifest=Buffer.from(JSON.stringify({schema:"erafield-release-delivery/2",channel:"beta",web:null,
+  sourceCommit:sha,gameVersion:identity.gameVersion,desktop:{identity}}));
+ const auth={...publicClaims,aud:"erafield-beta:"+hash(manifest)};
+ await authorize(jwt(auth),manifest,k,1000);
+ await assert.rejects(authorize(jwt({...auth,run_id:"456"}),manifest,k,1000));
  await assert.rejects(checkPlan(hash("unreviewed admission")),e=>e.check==="admission");
  for(const key of Object.keys(claims))await assert.rejects(authorize(jwt({[key]:"invalid"}),bytes,k,1000),key);
  await assert.rejects(authorize(jwt(),bytes,k,1300));
@@ -61,7 +85,7 @@ test("the signer accepts one exact document from an authenticated beta job and r
  await assert.rejects(authorize(jwt({},"none"),bytes,k,1000));
  await assert.rejects(authorize(jwt(),bytes,async()=>[],1000));
  const now=Math.floor(Date.now()/1000);
- const issue=jwt({nbf:now-5,iat:now-5,exp:now+60});
+ const issue=jwt({...publicClaims,nbf:now-5,iat:now-5,exp:now+60});
  const signer=generateKeyPairSync("ed25519");
  const env={BETA_SIGNING_KEY:signer.privateKey.export({format:"der",type:"pkcs8"}).toString("base64")};
  const request=data=>new Request("https://sign.example/sign",{method:"POST",body:data,
@@ -108,7 +132,7 @@ test("the signer accepts one exact document from an authenticated beta job and r
 });
 test("signer client verifies the pinned Ed25519 key before accepting metadata",async()=>{
  const {privateKey,publicKey}=generateKeyPairSync("ed25519");
- const env={ERAFIELD_SIGNER_URL:"https://sign.example/sign",ACTIONS_ID_TOKEN_REQUEST_URL:"https://a.actions.githubusercontent.com/test",
+ const env={GITHUB_RUN_ATTEMPT:"1",ERAFIELD_SIGNER_URL:"https://sign.example/sign",ACTIONS_ID_TOKEN_REQUEST_URL:"https://a.actions.githubusercontent.com/test",
   ACTIONS_ID_TOKEN_REQUEST_TOKEN:"fixture"};
  const request=async(url,params)=>{
   assert.equal(params.redirect,"error");
@@ -126,9 +150,15 @@ test("signer client verifies the pinned Ed25519 key before accepting metadata",a
 });
 test("only metadata jobs can request identity. Only deliberate publication jobs have write access",()=>{
  const yaml=createRequire(import.meta.url)("js-yaml");
- const {jobs,on,permissions}=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-release.yml",import.meta.url),"utf8"));
+ const {jobs,on,permissions,env}=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-release.yml",import.meta.url),"utf8"));
  assert.deepEqual(Object.keys(on),["workflow_dispatch"]);assert.equal(on.workflow_dispatch.inputs.publish.default,false);
  assert.equal(permissions.contents,"read");
+ assert.equal(env.ERAFIELD_BETA_VISIBILITY,"${{ github.event.repository.visibility }}");
+ assert.ok(jobs.test.if.includes("github.event_name == 'workflow_dispatch' && (github.run_attempt == 1 || github.event.repository.visibility == 'public')"));
+ assert.deepEqual(jobs.publish.needs,["test","verify"]);
+ assert.match(jobs.publish.if,/inputs\.route == 'all-platforms'/);
+ assert.match(jobs.publish.if,/needs\.verify\.result == 'success'/);
+ assert.match(jobs["windows-draft"].if,/github\.event\.repository\.private == true/);
  for(const [name,j] of Object.entries(jobs)){
   assert.equal(j.permissions?.["id-token"]==="write",["authorize","verify"].includes(name));
   assert.equal(j.permissions?.contents==="write",["publish","windows-draft"].includes(name));
@@ -228,15 +258,23 @@ test("plan review rejects stale Workshop runtime, launch and admission bytes",()
   admissionSha256:hash("old admission"),archiveInventory:[old(launch)],evidence:{runtimeSha256:sha,geographyRightsSha256:sha}};
  const state={windows:[{id:1},{id:2}]};
  const expected={commit:sha,build:"321",version:"0.1.7",tree:sha};
- const pinned=workshopPlan(base),encode=x=>Buffer.from(JSON.stringify(x,null,2)+"\n");
+ const pinned=desktopPlan(base),encode=x=>Buffer.from(JSON.stringify(x,null,2)+"\n");
+ addRuntimeDependencies(process.cwd(),(path,bytes)=>pinned.archiveInventory.push({path,bytes:bytes.length,sha256:hash(bytes)}));
+ const runtimeSha256=reviewRuntimeDependencies(pinned.archiveInventory,base.archiveInventory);
  const p={...pinned,schema:"erafield-windows-build/2",identity:{schemaVersion:1,gameVersion:expected.version,channel:"beta",stage:"beta",platform:"desktop",
   build:expected.build,sourceState:"clean",sourceCommit:sha,baseCommit:sha},sourceTree:sha,cscSha256:hostedCscHash,
   predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),
-  evidence:{...base.evidence,packagingReviewSha256:hash(encode(pinned.archiveInventory)),profileCompatibilitySha256:hash(encode(state.windows))}};
+  evidence:{...base.evidence,runtimeSha256,packagingReviewSha256:hash(encode(pinned.archiveInventory)),profileCompatibilitySha256:hash(encode(state.windows))}};
  const accept=candidate=>review(encode(candidate),base,state,expected);
  assert.doesNotThrow(()=>accept(p));
+ assert.throws(()=>accept({...p,evidence:{...p.evidence,runtimeSha256:sha}}));
+ const stale=p.archiveInventory.map(r=>r.path==="node_modules/proxy-addr/index.js"?old(r.path):r);
+ assert.throws(()=>accept({...p,archiveInventory:stale,
+  evidence:{...p.evidence,packagingReviewSha256:hash(encode(stale))}}),/Unreviewed desktop dependency/);
  assert.throws(()=>accept({...p,admissionSha256:base.admissionSha256}));
- for(const row of p.image.slice(1)){
+ const staleElectron=p.electronDistribution.map(row=>row.path==="electron.exe"?old(row.path):row);
+ assert.throws(()=>accept({...p,electronDistribution:staleElectron}));
+ for(const row of p.image.filter(r=>r.path!=="resources/app.asar")){
   assert.throws(()=>accept({...p,image:p.image.map(x=>x===row?old(x.path):x)}),row.path);
  }
  assert.throws(()=>accept({...p,archiveInventory:base.archiveInventory,

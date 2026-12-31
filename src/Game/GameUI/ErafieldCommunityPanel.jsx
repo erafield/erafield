@@ -1,3 +1,4 @@
+import {CommunityAccess,CommunityLinks,CommunityDesk} from "./ErafieldCommunityAdministration.jsx";
 import FlagStudio from "./FlagStudio.jsx";
 import { GAME_LOADING_LOGO_URL } from "../../runtime/erafieldVersion.js";
 import DisclosureChevron from "./DisclosureChevron.jsx";
@@ -138,22 +139,27 @@ function ClosedCommunityPanel({onOpenScenarios,onOpenGames,onCreateScenario,crea
   const account=useSyncExternalStore(accountController?.subscribe??noAccountSubscribe,accountController?.getSnapshot??noAccountSnapshot,accountController?.getSnapshot??noAccountSnapshot);
   const ordinary=!!ordinaryWorkshopBridge(),publishing=ordinary||hasNativeOutboundContent();
   const verified=account?.phase==="verified"&&account.assurance?.emailVerified===true&&account.assurance?.profileComplete===true;
-  return <section className="ef-community ef-community-destination" data-shell-hosted="" data-atlas-landing="" aria-label="erafield Community">
+  return <CommunityAccess controller={accountController}><section className="ef-community ef-community-destination" data-shell-hosted="" data-atlas-landing="" aria-label="erafield Community">
     {!headingProvided&&<header className="ef-hub-mobile-heading"><h2 className="ef-heading">Community</h2><p>Discover and share worlds with other players.</p></header>}
     <nav className="ef-hub-nav ef-atlas-hub-nav" aria-label="Community sections">
-      {[["discover","Discover"],["saved","Saved worlds"],["flags","Flags"],["create","My Workshop"]].map(([key,label])=><button type="button" aria-pressed={section===key} key={key} onClick={()=>setSection(key)}>{label}</button>)}
+      {[["discover","Featured"],["browse","Browse"],["saved","Saved worlds"],["flags","Flags"],["create","My Workshop"]].map(([key,label])=><button type="button" aria-pressed={section===key} key={key} onClick={()=>setSection(key)}>{label}</button>)}
+      <CommunityLinks section={section} select={setSection}/>
       <button type="button" className="ef-button ef-hub-creator" disabled={createDisabled} onClick={onCreateScenario??onOpenScenarios}>{onCreateScenario?"+ Create a world":"Open Worlds"}</button>
     </nav>
     <WorkshopUncertainty controller={accountController}/>
-    {section==="discover"?<><ErafieldPublicCatalogue accountController={accountController} onOpenScenarios={onOpenScenarios}/>{!CONNECTED_WEB&&capability.mode==="unavailable"&&!hasNativeLibraryContent()&&<p className="ef-caption ef-atlas-availability">Online downloads aren't available yet.</p>}</>:
+    {section==="discover"||section==="browse"?<><ErafieldPublicCatalogue key={section} showFeatured={section==="discover"} accountController={accountController} onOpenScenarios={onOpenScenarios}/>{!CONNECTED_WEB&&capability.mode==="unavailable"&&!hasNativeLibraryContent()&&<p className="ef-caption ef-atlas-availability">Online downloads aren't available yet.</p>}</>:
+    section==="profile"||section==="staff"?<CommunityDesk section={section} onBack={()=>setSection("discover")}/>:
     section==="flags"?<FlagStudio verified={verified} username={verified?account.assurance.username:null}/>:
     section==="saved"?<SavedScenarioCollection controller={accountController} onDiscover={()=>setSection("discover")}/>:
     <section className="ef-atlas-workshop" data-ordinary-workshop={ordinary?true:undefined}><header className="ef-discovery-shelf-heading"><div><h2 className="ef-heading">My Workshop</h2><p>Publish a world or manage your existing listings.</p></div><button type="button" className="ef-button" onClick={onOpenScenarios}>Open Worlds</button></header>{!publishing&&<div className="ef-atlas-empty"><h3 className="ef-heading">Publishing isn't available yet</h3><p>Your local worlds remain available.</p></div>}{ordinary?<OrdinaryWorkshopStudio controller={accountController} localScenarios={localScenarios}/>:<><CreatorPublicationManager controller={accountController}/>{publishing&&<ErafieldNativeOutbound controller={accountController} localScenarios={localScenarios} localGames={localGames}/>}</>}<button type="button" className="ef-button" onClick={onOpenGames}>Open Games</button></section>}
-  </section>;
+  </section></CommunityAccess>;
 }
 
 // The ordinary menu passes no private-operation controller. Only the explicit disposable test
 // composition can exercise the interactive view; the normal server stays closed.
+import { useEditorPresence } from "../../runtime/discordPresence.js";
+
 export default function ErafieldCommunityPanel({qaController=null,accountController=null,onOpenScenarios,onOpenGames,onCreateScenario,createDisabled=false,initialTab,shellHosted=false,headingProvided=false,localScenarios=[],localGames=[]}) {
+  useEditorPresence("community");
   return qaController&&!accountController ? <ErafieldCommunityWorkbench controller={qaController} {...{onOpenScenarios,onOpenGames,initialTab,shellHosted,headingProvided,localScenarios}} /> : <ClosedCommunityPanel {...{onOpenScenarios,onOpenGames,onCreateScenario,createDisabled,localScenarios,localGames,headingProvided}} accountController={qaController?null:accountController} />;
 }

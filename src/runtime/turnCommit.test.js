@@ -131,3 +131,16 @@ test("marked campaign Undo stops at its actor boundary including the lean restor
   assert.match(restorePointProblem(points,{round:5,game,index:1}),/before changing countries/);
   assert.equal(undoableTurns([point(4)],{round:5,game}),0);
 });
+
+
+test("a direct deeper Undo cannot bypass an intervening shared round, campaign mismatch, or gap",()=>{
+  assert.equal(restorePointProblem([point(5,{shared:true}),point(4)],{round:6,index:1}),SHARED_ROUND_NOTE);
+  assert.equal(restorePointProblem([point(5,{campaignId:"other"}),point(4,{campaignId:"here"})],{round:6,index:1,campaignId:"here"}),NO_RESTORE_POINT_NOTE);
+  assert.equal(restorePointProblem([point(4),point(4)],{round:6,index:1}),NO_RESTORE_POINT_NOTE);
+});
+test("a deeper Undo cannot bypass an intervening different actor revision",()=>{
+  const game={country:"France",round:5,gameDate:"1914-09-01",playerControl:{version:1,revision:2,formerCountries:["Spain"]}};
+  const newer=point(4,{actor:{country:"France",revision:1}});
+  const older=point(3,{actor:{country:"France",revision:2}});
+  assert.match(restorePointProblem([newer,older],{round:5,index:1,game}),/before changing countries/);
+});

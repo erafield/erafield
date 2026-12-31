@@ -12,7 +12,7 @@ import {verifyTrustedRuntime} from "../../electron/erafieldConnectedRuntimeVerif
 import {desktopIdentity,previousStable} from "./build-identity.mjs";
 import {basePlan} from "../desktop/policy.mjs";
 import {prepareWorkshopRuntime} from "../desktop/workshop-runtime.mjs";
-import {workshopPlan} from "../desktop/workshop-pins.mjs";
+import {desktopPlan,provisionWindowsElectron,downloadElectron} from "../desktop/electron.mjs";
 import {hostedCscHash,provisionCompiler} from "../desktop/compiler.mjs";
 import {assembleAndBuildReviewedWindows,verifyWorkshopEvidence} from "../erafield-build-windows-release.mjs";
 import {verifyPayloadArchive} from "../erafield-payload-archive.mjs";
@@ -102,7 +102,7 @@ async function build({temp,base,proposal,inputs,admissionRoot,context,expected,t
     await provisionCompiler(temp);
     const output=join(temp,"setup");
     const receipt=await assembleAndBuildReviewedWindows({channel:"stable",reviewedCommit,planFile,signatureFile,keyFile,
-      electronRoot:join(base,"electron"),approvedArchive,admissionRoot,nsisRoot:join(base,"nsis"),output});
+      electronRoot:provisionWindowsElectron(temp),approvedArchive,admissionRoot,nsisRoot:join(base,"nsis"),output});
     fs.mkdirSync(product);
     for(const name of [receipt.installer.path,"windows-builder-receipt.json"])
       copy(join(output,"compiled",name),join(product,name));
@@ -111,10 +111,7 @@ async function build({temp,base,proposal,inputs,admissionRoot,context,expected,t
     copy(signatureFile,join(inputs,"plan.sig"));
     copy(approvedArchive,join(inputs,"app.asar"));
     const zip=join(temp,"electron.zip");
-    assert(!fs.existsSync(zip));
-    // packageUnix verifies the target-specific SHA-256 before extraction.
-    execFileSync("curl",["-fsSL","--proto","=https","--proto-redir","=https","--retry","3","-o",zip,
-      "https://github.com/electron/electron/releases/download/v44.1.1/electron-v44.1.1-"+target+".zip"],{stdio:"inherit"});
+    downloadElectron(target,zip);
     execFileSync(process.execPath,["scripts/erafield-stable-unix.mjs",target,reviewedCommit,inputs,keyFile,zip,product],{stdio:"inherit"});
   }
 }
@@ -140,7 +137,7 @@ async function main(mode){
   directory(base);
   const baseBytes=small(join(base,"plan.json"),maxPlan);
   assert.equal(digest(baseBytes),basePlan,"Unexpected desktop foundation");
-  const historic=JSON.parse(baseBytes),reviewed=workshopPlan(historic);
+  const historic=JSON.parse(baseBytes),reviewed=desktopPlan(historic);
   const predecessor=previousStable(JSON.parse(small(join(temp,"prior/state.json"),maxPlan)),identity);
   const context={reviewed,identity,sourceTree,predecessor};
   const {launch,admissionRoot}=prepareAdmission(base,inputs,historic,reviewed);

@@ -400,7 +400,7 @@ export const buildNatGeoDarkStyle = (sourceStyle, {
 
   return {
     ...sourceStyle,
-    name: "OpenHistoria National Geographic Dark",
+    name: "National Geographic Dark",
     sprite: sourceStyle.sprite ? absolutize(sourceStyle.sprite, NATGEO_VECTOR_STYLE_URL) : sourceStyle.sprite,
     glyphs: sourceStyle.glyphs ? absolutize(sourceStyle.glyphs, NATGEO_VECTOR_STYLE_URL) : sourceStyle.glyphs,
     sources,

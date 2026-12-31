@@ -14,6 +14,7 @@
 // (AI/frontPrethink.js has the rest thought through once it is done).
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { WarIcon } from "./WarAtlasKit.jsx";
 import { warRoomRehearse } from "../AI/gameplayLazy.js";
 import { scheduleFrontsPrethink, stopFrontsPrethink } from "../AI/frontPrethink.js";
 import { setWarRoom } from "../Map/warRoomStore.js";
@@ -71,7 +72,7 @@ const StrengthLine = ({ pair, ours, style }) => {
 
 //   record     the battlefield shown, as it stands; side, the player's side of it
 //   gameDate   the date the game stands at; locked, nothing can be done now
-export const RehearsalTray = ({ record, side, gameDate, locked }) => {
+export const RehearsalTray = ({ record, side, gameDate, locked, atlas, preview, issue }) => {
   const [state, setState] = useState({ status: "idle" });
   const controllerRef = useRef(null);
   const name = record?.name ?? "";
@@ -94,7 +95,7 @@ export const RehearsalTray = ({ record, side, gameDate, locked }) => {
     setState({ status: "running" });
     setWarRoom({ rehearsalShade: null });
     try {
-      const found = await warRoomRehearse({ days: REHEARSAL_DAYS, signal: controller.signal });
+      const found = await warRoomRehearse({ days: REHEARSAL_DAYS, signal: controller.signal, preview });
       if (controller.signal.aborted) return;
       const after = asArray(found?.battlefields).find((entry) => foldBattlefieldName(entry?.name) === foldBattlefieldName(name));
       if (!found || !after) {
@@ -107,7 +108,7 @@ export const RehearsalTray = ({ record, side, gameDate, locked }) => {
       // (The rest of the next period is thought through now, with these days already in hand.)
       scheduleFrontsPrethink();
     } catch (error) {
-      if (error?.name === "AbortError") return;
+      if (controller.signal.aborted || error?.name === "AbortError") return;
       setState({ status: "failed", message: String(error?.message || error) });
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
@@ -127,8 +128,16 @@ export const RehearsalTray = ({ record, side, gameDate, locked }) => {
   const stale = state.status === "done" && state.key !== key;
   return (
     <div data-oh-war-room-rehearsal={state.status} style={{ ...trayStyle(false), marginTop: "0.4rem", padding: "0.45rem 0.5rem" }}>
+      {atlas && <div className="ewa-actions">
+        <button type="button" onClick={state.status === "running" ? cancel : rehearse} disabled={locked && state.status !== "running"}>
+          <WarIcon name="eye" size="1.25em"/>{state.status === "running" ? "Cancel rehearsal" : state.status === "done" ? "Rehearse again" : "Rehearse"}
+        </button>
+        {issue}
+      </div>}
+      {state.status !== "done" && (preview || atlas) && state.status === "running" && <p role="status">Rehearsing the next seven days...</p>}
       {state.status !== "done" && (
         <>
+          {!atlas && <>
           <div style={softText}>See where the front would be in a week if time passed with your orders as they stand. Their staff thinks as it will, and the weather is the weather that will come.</div>
           <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.6rem", marginTop: "0.35rem" }}>
             <button type="button" className="oh-tap" disabled={locked || state.status === "running"} onClick={rehearse} style={keyStyle(false, locked || state.status === "running")}>
@@ -137,6 +146,7 @@ export const RehearsalTray = ({ record, side, gameDate, locked }) => {
             {state.status === "running" && <button type="button" onClick={cancel} style={linkStyle}>Cancel</button>}
           </div>
           {state.status === "running" && <div style={{ ...softText, marginTop: "0.3rem" }}>The other side's staff is thinking its moves through. The map stays yours meanwhile.</div>}
+          </>}
           {state.status === "nothing" && <div style={{ ...softText, marginTop: "0.3rem" }}>Nothing would be fought here in the week ahead.</div>}
           {state.status === "failed" && <div role="alert" style={{ color: "#ffb4a8", fontSize: "0.72rem", marginTop: "0.3rem" }}><span data-no-translate>{state.message}</span></div>}
         </>
@@ -144,7 +154,7 @@ export const RehearsalTray = ({ record, side, gameDate, locked }) => {
       {state.status === "done" && summary && (
         <>
           <div style={{ color: BONE, fontSize: "0.8rem", fontWeight: 700 }}>
-            By {formatGameDateReadable(state.toDate) || state.toDate}, with your orders as they stand
+            By {formatGameDateReadable(state.toDate) || state.toDate}, {preview ? "if you issue these routes" : "with your orders as they stand"}
           </div>
           <div style={{ ...softText, marginTop: "0.2rem" }}>
             {summary.gainedKm2 === 0 && summary.lostKm2 === 0
@@ -161,7 +171,7 @@ export const RehearsalTray = ({ record, side, gameDate, locked }) => {
           <div style={{ ...softText, marginTop: "0.25rem" }}>The story of the next turn can still change this: other countries act, and so do you.</div>
           {stale && <div style={{ color: AMBER, fontSize: "0.72rem", marginTop: "0.2rem" }}>Your orders have changed since: rehearse again to see what they would do.</div>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.3rem" }}>
-            <button type="button" disabled={locked} onClick={rehearse} style={linkStyle}>Rehearse again</button>
+            {!atlas && <button type="button" disabled={locked} onClick={rehearse} style={linkStyle}>Rehearse again</button>}
             <button type="button" onClick={clear} style={linkStyle}>Clear</button>
           </div>
         </>

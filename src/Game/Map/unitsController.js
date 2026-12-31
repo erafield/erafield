@@ -8,10 +8,8 @@
 // pub/sub lets the map layer, the selection popup and the Forces panel
 // re-render on change.
 //
-// Player deploy is purely local (you place your own pieces) and queues a
-// machine-readable order (as an action) so the AI confirms or rejects it on the
-// next time-jump; anything else a player wants from a formation is stated as
-// intent (requestUnitOrders) and carried out by the engine and the AI.
+// War Fronts admits recruits, wings and fleets through their native services.
+// Pending map requests are retained for scenarios that disable War Fronts.
 
 import {
   readWorldState,
@@ -27,6 +25,9 @@ import {
   UNIT_TYPES,
   UNIT_STATUSES,
 } from "../../runtime/gameState.js";
+import { diffGameDays } from "../../runtime/gameDates.js";
+import { wingTrainingUntil } from "../../runtime/fronts/airReadiness.js";
+import { fittingUntilDate } from "../../runtime/naval/fleetRegistry.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { wrapLng } from "../../runtime/unitMotion.js";
 import { normalizeUnitTypes, unitTypeOf, mayFieldUnitType } from "../../runtime/unitTypes.js";
@@ -123,6 +124,13 @@ export const getPendingUnitOrders = () => ordersOverride ?? pendingOrders;
 export const getUnitOrder = (unitId) =>
   (ordersOverride ?? pendingOrders).find((order) => order.unitId === unitId) ?? null;
 export const getPlayerCode = () => playerCode;
+export const unitReadyOn = (unit,date=gameDate) => {
+  if (!activeWars().battlefields) return null;
+  if (unit?.type==="air") return wingTrainingUntil(unit,date);
+  const until=unit?.frontService?.readyOn;
+  if (until && (diffGameDays(date,until)??1)>0) return until;
+  return unit?.type==="naval" ? fittingUntilDate(unit,date) : null;
+};
 const matchesUnitActor = (unit, actor, resolve) => {
   const owner = ownerIdentityKey(resolve(unit?.ownerCode));
   return Boolean(owner) && owner === ownerIdentityKey(resolve(actor));
@@ -136,6 +144,7 @@ export const partitionUnitOwnership = (rows, actor, resolve) => {
 export const getUnitOwnershipView = () => partitionUnitOwnership(actorGame && worldAdopted ? getUnits() : [], playerCode, resolveUnitOwner);
 export const getUnitOwnerCode = unit => resolveUnitOwner(unit?.ownerCode);
 export const getUnitOwnerKey = unit => ownerIdentityKey(getUnitOwnerCode(unit));
+export const warRoomManaged = unit => activeWars().battlefields && Boolean(unit?.committedTo || unit?.frontService?.kind === "wing");
 export const pendingPlayerFormation = unit => unit?.status==="pending" && unit?.source==="player";
 // Capture the exact admitted row and its campaign/actor clock; no writer can
 // reinterpret a selected ID against a later campaign or historical reveal.
@@ -145,10 +154,10 @@ export const unitAdminReadOnly = () => !actorGame || !worldAdopted || unitsOverr
 // touch is not a semantic edit and must not make legacy formations uneditable.
 const unitSnapshot = unit => JSON.stringify(Object.fromEntries(Object.keys(unit??{}).filter(key=>key!=="createdAt"&&key!=="updatedAt").sort().map(key=>[key,unit[key]])));
 export const captureUnitAdminTarget = unit => {
-  if (unitAdminReadOnly() || pendingPlayerFormation(unit) || !unit?.id || units.filter(row=>row.id===unit.id).length!==1 || unitSnapshot(units.find(row=>row.id===unit.id))!==unitSnapshot(unit)) return null;
+  if (unitAdminReadOnly() || warRoomManaged(unit) || pendingPlayerFormation(unit) || !unit?.id || units.filter(row=>row.id===unit.id).length!==1 || unitSnapshot(units.find(row=>row.id===unit.id))!==unitSnapshot(unit)) return null;
   try {return {id:unit.id,context:unitAdminContextKey(),snapshot:unitSnapshot(unit),writeOptions:currentActorOptions()};} catch {return null;}
 };
-export const unitAdminTargetCurrent = target => Boolean(target && !unitAdminReadOnly() && target.context===unitAdminContextKey() && units.filter(row=>row.id===target.id).length===1 && !pendingPlayerFormation(units.find(row=>row.id===target.id)) && unitSnapshot(units.find(row=>row.id===target.id))===target.snapshot);
+export const unitAdminTargetCurrent = target => Boolean(target && !unitAdminReadOnly() && target.context===unitAdminContextKey() && units.filter(row=>row.id===target.id).length===1 && !warRoomManaged(units.find(row=>row.id===target.id)) && !pendingPlayerFormation(units.find(row=>row.id===target.id)) && unitSnapshot(units.find(row=>row.id===target.id))===target.snapshot);
 // The scenario's allowed deployable troop types, or null when unrestricted.
 // The scenario's allowed types, less what its wars are fought without (the Wars feature: no air units, no navies).
 // null when every type is allowed.
@@ -485,10 +494,13 @@ export const updateUnitAdmin = async (unitId, patch = {}, target = null) => {
     const matches=list.filter(unit=>unit.id===id);
     if(matches.length!==1 || (target && unitSnapshot(matches[0])!==target.snapshot)) throw new Error("The selected formation changed or disappeared. Reload the inspector.");
     const live=matches[0];
+    if (warRoomManaged(live)) throw new Error("Manage this formation in the War Room.");
     // Pending player deployment and its Action are a paired intent. Editing the
     // formation alone would change or bypass the request that is still queued.
     if(pendingPlayerFormation(live) || (patch.status==="pending" && live.status!=="pending")) throw new Error("Pending deployments must be resolved through their queued order.");
     const nextType=patch.type??live.type,nextCustom=patch.unitType??live.unitType??"";
+    if (activeWars().battlefields && nextType!==live.type && [nextType,live.type].some(t=>t==="naval"||t==="air"))
+      throw new Error("Create a formation in the correct service instead.");
     if(nextType!==live.type || nextCustom!==(live.unitType??"")){
       const allowed=world.allowedUnitTypes, featureAllowed=effectiveAllowedUnitTypes();
       if((Array.isArray(allowed)&&allowed.length&&!allowed.includes(nextType)) || (Array.isArray(featureAllowed)&&!featureAllowed.includes(nextType))) throw new Error(UNIT_TYPE_NOT_ALLOWED);
@@ -646,16 +658,16 @@ export const revertUnitOrder = async revert => {
   } catch(error) {console.error("Failed to revert unit order:",error);return false;}
 };
 
-// Resolves to { ok: true } once the unit and its Deploy request are both
-// saved, else to { ok: false, error } with neither left behind.
+// Only report success after the selected service has persisted the deployment.
 // Null when a turn is running and nothing was placed.
 // A type the scenario does not allow (world.allowedUnitTypes) is refused,
 // placing nothing: the Forces panel only offers those, and this holds the rule
 // for every other caller too (the advisor's one-click deployments).
 export const deployUnit = async ({ type, strength, name, composition, lng, lat }) => {
-  // In a shared game the host raises the formation and queues its Deploy
-  // request, for this player and by the same rules (multiplayer/host/forces.js);
-  // both come back in the next view.
+  // Canonicalize first so e.g. "Infantry" cannot bypass service selection.
+  type=String(type??"").trim().toLowerCase();
+  if (!UNIT_TYPES.includes(type)) return {ok:false,error:UNIT_TYPE_NOT_ALLOWED};
+  // The host applies its own campaign rules in shared games.
   if (inSharedGame()) {
     const answer = await requestFromHost("deploy", {
       type: String(type ?? "").trim().toLowerCase(),
@@ -669,8 +681,45 @@ export const deployUnit = async ({ type, strength, name, composition, lng, lat }
   }
   if (unitsLocked()) return null;
   if (!playerCode) await bootstrap();
-  if (!isDeployableType(type, effectiveAllowedUnitTypes())) return { ok: false, error: UNIT_TYPE_NOT_ALLOWED };
-  // Deploy as PENDING (rendered translucent): the player states an intent, and the
+  const allowed=effectiveAllowedUnitTypes();
+  if (allowed && !allowed.includes(type)) return { ok: false, error: UNIT_TYPE_NOT_ALLOWED };
+  const native=activeWars().battlefields;
+  if (native && (type==="naval" || type==="air")) {
+    if (!actorGame || !playerCode || unitsOverride !== null || isSharedMultiplayerSession()) return {ok:false,error:ORDER_NOT_SAVED};
+    const epoch=campaignEpoch;
+    try {
+      const expected=currentActorOptions(), expectedDate=actorGame.gameDate||actorGame.startDate;
+      const [{sendCommission},{warRoomChart},{frontWorldReaders}]=await Promise.all([
+        import("../../runtime/warRoomWrites.js"),import("../AI/gameplayLazy.js"),import("../AI/frontTurn.js")
+      ]);
+      await sendCommission({id:(type==="air"?"wing-":"fleet-")+crypto.randomUUID(),type,name,composition,lng,lat},{
+        ...expected,expectedDate,readChart:warRoomChart,strengthOf:(world,country)=>frontWorldReaders(world).strengthOf(country),
+        turnRunning:()=>epoch!==campaignEpoch || isSimulationBusy() || Boolean(unitsOverride) || isSharedMultiplayerSession()
+      });
+      return type==="air"?{ok:true,training:true}:{ok:true,fitting:true};
+    } catch (error) {return {ok:false,error:error?.message||ORDER_NOT_SAVED};}
+  }
+  // A local army uses the same training, funding and location rules as the
+  // War Room. Never queue a second text action for this deployment.
+  if (native) {
+    if (!actorGame || !playerCode || unitsOverride !== null || isSharedMultiplayerSession()) return {ok:false,error:ORDER_NOT_SAVED};
+    const epoch=campaignEpoch;
+    try {
+      const expected=currentActorOptions(), expectedDate=actorGame.gameDate||actorGame.startDate;
+      const [{sendRecruitment},{raiseDivision},{divisionName}] = await Promise.all([
+        import("../../runtime/warRoomWrites.js"),import("../AI/gameplayLazy.js"),import("../../runtime/fronts/recruitment.js")
+      ]);
+      if(epoch!==campaignEpoch || !Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lng)>180 || Math.abs(lat)>90)
+        return {ok:false,error:ORDER_NOT_SAVED};
+      const chosen=divisionName(name);
+      await sendRecruitment({base:type,specialty:"line",support:"none",count:1,names:chosen?[chosen]:[],point:[lng,lat]},{
+        ...expected,expectedDate,raise:raiseDivision,
+        turnRunning:()=>epoch!==campaignEpoch || isSimulationBusy() || Boolean(unitsOverride) || isSharedMultiplayerSession()
+      });
+      return {ok:true,training:true};
+    } catch (error) {return {ok:false,error:error?.message||ORDER_NOT_SAVED};}
+  }
+  // War Fronts disabled. Deploy as PENDING (rendered translucent): the player states an intent, and the
   // AI confirms, relocates or rejects it on the next time-jump.
   // Built outside the commit so the queued order can reference its id.
   const unit = normalizeUnitEntry({
@@ -696,7 +745,7 @@ export const deployUnit = async ({ type, strength, name, composition, lng, lat }
     `lat ${unit.lat.toFixed(2)}, lng ${unit.lng.toFixed(2)}. Currently pending — confirm it into the order of battle, ` +
     `reposition it, or reject it as the front and logistics allow.`;
   const saved = await commitWithActions(({actions,world,game})=>{
-    if (!ownsUnit(unit,game,world)) throw new Error("Deployment actor changed.");
+    if (activeWars().battlefields || !ownsUnit(unit,game,world)) throw new Error("Deployment actor changed.");
     if (!isDeployableType(unit.type,world.allowedUnitTypes)) throw new Error(UNIT_TYPE_NOT_ALLOWED);
     return {actions:[...actions,orderAction(text,{unitId:unit.id,remove:true})],world:{...world,units:[...world.units,unit]}};
   });
@@ -727,7 +776,9 @@ export const unitOrderRoom = (unitId) => {
   const unit = getUnitById(unitId);
   return unit && inSharedGame() ? Math.max(0, ORDER_MAX_CHARS - unitOrderWording(unit, "").length) : null;
 };
+const WAR_ROOM_ONLY = "Use the War Room to command this formation.";
 export const requestUnitOrders = async (unitId, text) => {
+  if (activeWars().battlefields) return {ok:false,error:WAR_ROOM_ONLY};
   const request = String(text ?? "").trim();
   const unit = getUnitById(unitId);
   if (!unit || !request) return { ok: false, error: ORDER_NOT_SAVED };
@@ -763,6 +814,7 @@ export const requestUnitOrders = async (unitId, text) => {
 // runs, nothing is changed and the error says so).
 // i18n-ignore: the order as the model reads it.
 export const disbandUnit = async (unitId) => {
+  if (activeWars().battlefields) return {ok:false,error:WAR_ROOM_ONLY};
   const unit = getUnitById(unitId);
   if (!unit) return { ok: false, error: ORDER_NOT_SAVED };
   // In a shared game the host stands it down (multiplayer/host/forces.js).
@@ -773,7 +825,7 @@ export const disbandUnit = async (unitId) => {
   if (unitsLocked()) return { ok: false, error: TURN_RUNNING_NOTE };
   const saved = await commitWithActions(({actions,world,game})=>{
     const live=world.units.find(u=>u.id===unit.id);
-    if (!live || !ownsUnit(live,game,world)) return null;
+    if (activeWars().battlefields || !live || !ownsUnit(live,game,world)) return null;
     const nextActions=live.status==="pending"
       ? actions.filter(action=>!(action?.unitRevert?.remove&&action.unitRevert.unitId===live.id&&(action.status??"planned")==="planned"))
       : [...actions,orderAction("Disband order: "+live.name+" ("+live.type+", owner "+live.ownerCode+") is decommissioned and stood down.",{unitId:live.id,restore:live})];

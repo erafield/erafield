@@ -219,6 +219,8 @@ export const createDiscordPresence = ({
   pid = process.pid,
   log = () => {},
   staleMs = PRESENCE_STALE_MS,
+  makeActivity = activityFor,
+  allowInvites = true,
 } = {}) => {
   const active = Boolean(enabled && String(applicationId || "").trim());
   let desired = null;
@@ -279,7 +281,7 @@ export const createDiscordPresence = ({
   // Discord will take, the latest winning.
   const push = () => {
     if (!socket) return;
-    const activity = activityFor(desired, { startedAt });
+    const activity = makeActivity(desired, { startedAt });
     const text = JSON.stringify(activity);
     if (text === lastSent) return;
     const wait = lastSentAt + MIN_UPDATE_MS - now();
@@ -338,7 +340,7 @@ export const createDiscordPresence = ({
         finish(true);
       } else if (op === OP_FRAME && payload?.evt === "ERROR") {
         log("warn", `Discord refused the presence: ${payload?.data?.message || "no reason given"}.`);
-      } else if (op === OP_FRAME && candidate === socket) {
+      } else if (allowInvites && op === OP_FRAME && candidate === socket) {
         onDispatch(payload);
       }
     }));
@@ -363,20 +365,27 @@ export const createDiscordPresence = ({
     connecting = true;
     try {
       for (const path of paths()) {
+        if (stopped || !desired) return;
         let candidate;
         try {
           candidate = await connect(path);
         } catch {
           continue;
         }
-        if (stopped) {
+        if (stopped || !desired) {
           candidate.destroy();
           return;
         }
         if (await handshake(candidate)) {
+          // A window can close or withdraw consent while Discord is answering.
+          if (stopped || !desired || candidate.destroyed) {
+            candidate.destroy();
+            scheduleRetry();
+            return;
+          }
           socket = candidate;
           log("info", "Connected to Discord.");
-          subscribe();
+          if (allowInvites) subscribe();
           push();
           return;
         }
@@ -441,6 +450,7 @@ export const createDiscordPresence = ({
       return send(accept ? "SEND_ACTIVITY_JOIN_INVITE" : "CLOSE_ACTIVITY_REQUEST", { user_id: id });
     },
     stop() {
+      if (socket && !allowInvites) send("SET_ACTIVITY", { pid, activity: null });
       stopped = true;
       desired = null;
       retryTimer = clear(retryTimer);

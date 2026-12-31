@@ -1,0 +1,5 @@
+.ef-passage-inputs { display:flex; flex-wrap:wrap; gap:.625rem; align-items:end; margin-block:1rem .5rem; }
+.ef-passage-inputs label { flex:1 1 6rem; display:grid; gap:.25rem; font-size:.875em; min-width:0; }
+.ef-passage-inputs label:first-child { flex-basis:10rem; }
+.ef-passage-inputs input { box-sizing:border-box; width:100%; min-width:0; }
+.ef-passage-inputs button { flex:0 0 auto; }

@@ -2,6 +2,12 @@
 // Run: node --test src/multiplayer/host/forces.test.js
 
 import test from "node:test";
+import { setActiveFeatures } from "../../runtime/gameFeatures.js";
+
+// The pending/confirm flow exists only in scenarios with War Fronts off.
+// See formationIntake.test.js for native commissioning and migration.
+test.before(() => setActiveFeatures({fronts:{battlefields:false}},null));
+test.after(() => setActiveFeatures(null,null));
 import assert from "node:assert/strict";
 
 import { MAX_UNITS_PER_PLAYER, deployFor, deployPlaceRefusal, disbandFor, revertOrderFor } from "./forces.js";

@@ -73,7 +73,7 @@ export const WORLD_LANGUAGES = Object.freeze(LANGUAGES.map((entry) => entry.code
 
 export const DEFAULT_SETTINGS = Object.freeze({
   v: 1,
-  name: "Open Historia game",
+  name: "erafield game",
   seats: 8,
   roundMinutes: 20,
   readyThreshold: 2 / 3,

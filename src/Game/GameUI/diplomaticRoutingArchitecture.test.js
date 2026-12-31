@@ -33,7 +33,8 @@ test("group diplomacy has one canonical action-batch path with no sequential fal
 test("one-on-one diplomacy selects the sole AI counterpart natively", () => {
   const chat = read("./chat.jsx");
   assert.match(chat, /const counterpart = countries\.find\(\(country\) => !isPlayerCountry\(country\)\);/);
-  assert.match(chat, /await fetchLeaderResponse\(counterpart, text\);/);
+  assert.match(chat, /await fetchLeaderResponse\(counterpart, text, proposal\);/);
+  assert.match(chat, /await fetchLeaderResponse\(retry.country, retry.playerMessage, retry.proposal\);/);
   assert.doesNotMatch(chat, /runJsonTask\(["']nextSpeaker["']/);
 });
 

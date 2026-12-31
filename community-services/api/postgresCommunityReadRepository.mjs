@@ -5,6 +5,7 @@ const workshop=`scenario_id AS "scenarioId",version_id AS "versionId",owner_id A
  first_published_at AS "firstPublishedAt",updated_at AS "updatedAt",
  rating_count::text AS "ratingCount",average_rating::text AS "averageRating",weighted_rating::text AS "weightedRating",
  verified_download_accounts::text AS "verifiedDownloadAccounts",trending_download_accounts::text AS "trendingDownloadAccounts",categories,tags`;
+export const editorialColumns=',is_featured AS "isFeatured",is_verified AS "isVerified"';
 const flags=`flag_id AS "flagId",owner_id AS "creatorId",creator_username AS "creatorUsername",
  subject_id AS "subjectId",subject_key AS "subjectKey",subject_name AS "subjectName",subject_kind AS "subjectKind",
  title,classification,flag_type AS "flagType",government_key AS "governmentKey",valid_from_year AS "validFromYear",
@@ -29,14 +30,14 @@ export function createPostgresCommunityReadRepository(db,{requireDependencyBindi
  if(!db||typeof db.query!=='function')throw Error('INVALID_DATABASE_ADAPTER');
  const query=async(sql,args)=>(await db.query(sql,args)).rows;
  return Object.freeze({
-  async searchWorkshop(sort,q,category,tag,limit){
-   return (await query('SELECT '+columns+' FROM erafield_private.'+searchSource+'($1,$2,$3,$4,$5)',[sort,q,category,tag,limit])).map(normalize);
+  async searchWorkshop(sort,q,category,tag,limit,editorial=false){
+   return (await query('SELECT '+columns+(editorial?editorialColumns:'')+' FROM erafield_private.'+searchSource+'($1,$2,$3,$4,$5)',[sort,q,category,tag,limit])).map(normalize);
   },
   async listBookmarks(accountId,limit){
    return (await query('SELECT '+workshop+' FROM erafield_private.'+bookmarkSource+'($1,$2)',[accountId,limit])).map(normalize);
   },
-  async listFeatured(){
-   return (await query('SELECT '+columns+',featured_slot AS "featuredSlot",featured_starts_at AS "featuredStartsAt",featured_ends_at AS "featuredEndsAt" FROM erafield_private.'+featuredSource+' ORDER BY featured_slot',[])).map(normalize);
+  async listFeatured(editorial=false){
+   return (await query('SELECT '+columns+(editorial?editorialColumns:'')+',featured_slot AS "featuredSlot",featured_starts_at AS "featuredStartsAt",featured_ends_at AS "featuredEndsAt" FROM erafield_private.'+featuredSource+' ORDER BY featured_slot',[])).map(normalize);
   },
   searchFlags(q,subject,classification,limit,filter=null){
    if(filter){

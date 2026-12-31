@@ -1,3 +1,4 @@
+import {CommunityIndicators,PublicationActions} from "./ErafieldCommunityAdministration.jsx";
 import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useEffect,useRef,useState} from "react";
 import {communityFlagImages} from "../../runtime/communityFlagImages.js";
@@ -29,7 +30,7 @@ function Tile({row,blocked,chosen,select}){
    {img?<img src={img} alt=""/>:<small className="fs-image-state">{failed?"Image unavailable":"Loading flag..."}</small>}
    <span data-no-translate="">{chosen?"✓ ":""}{row.title}</span>
   </button>
-  <small data-no-translate="">{row.creatorUsername}</small>
+  <small data-no-translate="">{row.creatorUsername}</small><CommunityIndicators row={row}/>
   {row.packId&&<small>{row.size} {row.size===1?"flag":"flags"}</small>}
   {failed&&<button type="button" onClick={()=>retry(n=>n+1)}>Retry image</button>}
  </article>;
@@ -80,9 +81,10 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
   submission.current=null;navigate();say(pack?"Pack unpublished. The individual flags remain available.":"Pack published.");
  }
  async function download(signal){
-  const flags=[],seen=new Set();
+  const flags=[],seen=new Set(),pages=[];
   for(let n=0;n<Math.ceil(pack.size/12);n++){
    const items=await catalogue({pack:pack.packId},n,signal);
+   pages.push(items);
    for(const row of items){
     if(seen.has(row.flagId)||row.creatorId!==pack.creatorId)throw Error("This pack changed. Please reopen it.");
     seen.add(row.flagId);
@@ -95,9 +97,18 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
   }
   if(flags.length!==pack.size)throw Error("This pack changed. Please reopen it.");
   const snapshot=await makePack(pack.title,flags);
+  // A member or pack may have been withdrawn during a long download.
+  // Recheck the ordered public manifest before writing any local record.
+  for(let n=0;n<pages.length;n++)await checkMembers(pages[n],n,signal);
   signal.throwIfAborted();
   const summary=await writePack(snapshot);
   if(!signal.aborted)onStored(summary);
+ }
+ async function checkMembers(expected,n,signal){
+  const current=await catalogue({pack:pack.packId},n,signal);
+  if(current.length!==expected.length||current.some((x,i)=>x.flagId!==expected[i].flagId||
+    x.creatorId!==pack.creatorId||x.assetSha256!==expected[i].assetSha256))
+   throw Error("This pack changed. Please reopen it.");
  }
  function select(row,img){
   if(creating){
@@ -105,13 +116,17 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
    else if(chosen.length<packLimit)choose([...chosen,row]);
    else warn("Choose up to 128 flags.");
   }else if(!pack)navigate(row);
-  else if(onPick)onPick(img,row.title);
-  else inspect({...row,img});
+  else void run(async signal=>{
+   await checkMembers(rows,page,signal);
+   signal.throwIfAborted();
+   if(onPick)onPick(img,row.title);
+   else inspect({...row,img});
+  });
  }
  return <section className="fs-pack">
   <div className="fs-actions">
    {(creating||pack)&&<button type="button" disabled={blocked} onClick={()=>navigate()}>All community packs</button>}
-   {pack?<><h3 data-no-translate="">{pack.title}</h3><span data-no-translate="">{pack.creatorUsername}</span>
+   {pack?<><h3 data-no-translate="">{pack.title}</h3><span data-no-translate="">{pack.creatorUsername}</span><CommunityIndicators row={pack}/>
     <button type="button" className="fs-primary" disabled={blocked||loading||!rows.length} onClick={()=>run(download)}>Save pack</button>
     {manage&&username===pack.creatorUsername&&<button type="button" disabled={blocked} onClick={()=>run(submit)}>Unpublish pack</button>}
    </>:<>
@@ -123,6 +138,7 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
     {manage&&!creating&&<button className="fs-primary" type="button" disabled={blocked} onClick={()=>navigate(null,true)}>Create public pack</button>}
    </>}
   </div>
+  {pack&&!preview&&<PublicationActions key={pack.packId} row={pack} onRemoved={()=>navigate()}/>}
   {creating&&<div className="fs-tools">
    <p>Choose your published flags in order. The first flag becomes the cover.</p>
    <div className="fs-actions">
@@ -138,6 +154,8 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
   {preview&&<article className="fs-detail">
    <button type="button" onClick={()=>inspect(null)}>Back to pack</button>
    <h3 data-no-translate="">{preview.title}</h3>
+   <span data-no-translate="">{preview.creatorUsername}</span><CommunityIndicators row={preview}/>
+   <PublicationActions key={preview.flagId} row={preview} onRemoved={()=>navigate()}/>
    <img alt={preview.title} src={preview.img} style={{height:"min(36vh,20rem)"}}/>
    <p data-no-translate="">{preview.context?.description}</p>
    <small data-no-translate="">{preview.attribution} · {preview.licenseReference}</small>

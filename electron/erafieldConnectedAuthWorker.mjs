@@ -83,11 +83,12 @@ async function initialize(){
 // unchecked login never writes a vault; checked login after old opt-out may
 // lose persistence but cannot gain authority.
 const chosenAccepted=new Set(["signed_in_unverified","signed_in_session_only","profile_required","profile_unconfirmed"]);
-async function chosen(a,method,args,remember,marker=null){
+async function chosen(a,method,args,remember,marker=null,authenticator=undefined){
+ if(authenticator!==undefined&&(ordinaryWorkshopPort===null||method!=="signInChosen"))return laneUnavailable();
  if(!owns()||!started||starting||typeof remember!=="boolean")return laneUnavailable();
  const before=pref.read();if(before.phase==="unavailable")return laneUnavailable();
  if(marker&&socialCancelled(marker))return {phase:"cancelled"};
- const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker)):a[method](...args,remember));
+ const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker)):a[method](...args,remember,...(authenticator===undefined?[]:[authenticator])));
  if(!chosenAccepted.has(result?.phase)&&!(remember===false&&result?.phase==="storage_unavailable"))return result;
  if(closing||!owns()||!pref.write(remember))return {phase:"outcome_unknown"};
  return result;
@@ -151,7 +152,7 @@ async function runOperation(id,method,args){
   try{return await chosen(a,"signInSocialChosen",[args[0]],method==="signInSocialChosen"?args[1]:false,marker);}
   finally{activeSocial=null;denyBrowser();}
  }
- if(method==="signInChosen"||method==="signIn")return await chosen(a,"signInChosen",args.slice(0,3),method==="signInChosen"?args[3]:false);
+ if(method==="signInChosen"||method==="signIn")return await chosen(a,"signInChosen",args.slice(0,3),method==="signInChosen"?args[3]:false,null,args[4]);
  if(method==="rememberSession"||method==="forgetRememberedSession"){
   if(pref.read().phase==="unavailable")return {phase:"storage_unavailable"};
   const r=await a[method]();
@@ -180,7 +181,7 @@ async function boot(){
  catalogue=createNativePublicCatalogueTransport();
  const options={publishableKey,createClient,assertCustody:owns,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,staffModeration:false,sessionVault:vault,socialProviders:flags.socialProviders,openBrowser,recoveryEnabled:flags.recoveryEnabled,diagnosticSink:diag.emit};
  if(ordinaryWorkshopPort!==null){
-  runtime=await createConnectedContentRuntime({...options,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true,portableSaves:flags.portableSaves===true});
+  runtime=await createConnectedContentRuntime({...options,passwordAuthenticator:true,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true,portableSaves:flags.portableSaves===true});
   ordinaryControl=serveOrdinaryWorkshop({port:ordinaryWorkshopPort,ownerEpoch,content:runtime.content,getAccountState:runtime.accountRuntime.sessionClient.getState,assertCustody:()=>!closing&&owns(),canList:()=>started&&!starting&&(!exclusiveOperation||["workshopAction","workshopReviews"].includes(exclusiveOperation.method)),canWrite:()=>started&&!starting&&!exclusiveOperation,waitForWrite:waitForWorkshopWrite});
  }else if(workshopInstall===null)runtime=createConnectedAccountRuntime(options);
  else{

@@ -131,7 +131,7 @@ test("the skip's code reads the mode where it gives the cap, the rounds and the 
   const gameplay = source("./gameplay.js");
   // A skip reads the mode of whoever's key pays for it (skipRules): this device's, or a shared round's payer's.
   assert.match(gameplay, /const skipRules = \(\) => carriedSkipRules\(\) \?\? \{\n\s*unlimited: unlimitedRequests\(\),/);
-  assert.match(gameplay, /const \{ unlimited \} = skipRules\(\);\n(?:[^\n]*\n){1,3}?\s*const pieces = [^\n]+\n\s*const budget = createJumpBudget\(\{ cap: jumpRequestCap\(\{ segments: pieces, unlimited \}\), only: SKIP_SPENDERS \}\);/);
+  assert.match(gameplay, /const \{ unlimited \} = skipRules\(\);\n(?:[^\n]*\n){1,3}?\s*const pieces = [^\n]+\n\s*const budget = createJumpBudget\(\{\s*cap: jumpRequestCap\(\{ segments: pieces, unlimited \}\) \+ historyChecks,\s*only: historyChecks \? \[\.\.\.SKIP_SPENDERS, HISTORY_SPENDER\] : SKIP_SPENDERS,\s*\}\);/);
   assert.match(gameplay, /\? Math\.min\(carriedRoundCount\(lookupCarry\) \+ budget\.free, lookupRoundLimit\(\{ unlimited: skipRules\(\)\.unlimited \}\)\)/);
   assert.match(gameplay, /const activeLookupDirective = \(unlimited = unlimitedRequests\(\)\) => \(unlimited\n\s*\? lookupDirective\(\{ rounds: lookupRoundLimit\(\{ unlimited: true \}\) \}\)\n\s*: LOOKUP_DIRECTIVE\);/);
   assert.match(gameplay, /blocks\.push\(activeLookupDirective\(skipRules\(\)\.unlimited\)\);/);

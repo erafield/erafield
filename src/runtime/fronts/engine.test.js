@@ -223,6 +223,7 @@ test("a ceasefire freezes a battlefield, and the war resuming thaws it", () => {
   ];
   const input = (days) => frontInput(world, { days, moments: moments.filter((moment) => moment.day <= days), strengthOf: (name) => (name === "Aland" ? 6 : 2) });
   const atThree = runFronts(input(3)).battlefields[0];
+  assert.deepEqual(atThree.troops, runFronts(input(2)).battlefields[0].troops, "no fighting on the first morning of a truce");
   const atSeven = runFronts(input(6)).battlefields[0];
   const atTen = runFronts(input(10)).battlefields[0];
   assert.equal(atThree.status, "frozen");

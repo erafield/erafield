@@ -1,11 +1,13 @@
+import {fixtureVersion,stableTestRoot} from "../scripts/stable/release-test-root.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import fs from "node:fs";
 import yaml from "js-yaml";
 import os from "node:os";
 import path from "node:path";
-import {dispatch,latest,checkLanding,priorState,assembleWebMaps} from "../scripts/stable/inputs.mjs";
-import {checkSmoke,checkLegacyDraft} from "../scripts/stable/delivery.mjs";
+import {dispatch,latest,checkLanding,priorState,assembleWebMaps,requireUnsignedWindows} from "../scripts/stable/inputs.mjs";
+import {checkSmoke,checkLegacyDraft,stableInstallNotes} from "../scripts/stable/delivery.mjs";
+import {requireStableAccess,verifySiteSource} from "../scripts/stable/site-access.mjs";
 import {verifyHead} from "../scripts/erafield-stable-release.mjs";
 import {hash,encode} from "../scripts/desktop/policy.mjs";
 import {readGameVersion} from "../scripts/erafield-version.mjs";
@@ -56,12 +58,81 @@ test("stable release runs the complete build and test path on every dispatch and
   assert.match(jobs.release.if,/^inputs\.publish &&/);
   assert.equal(jobs.website.needs,"release");
   assert.match(jobs.website.with.manifest_sha256,/needs\.release\.outputs\.manifest_sha256/);
-  for(const s of steps("windows").filter(s=>s.uses?.startsWith("azure/")))assert.equal(s.if,"needs.resolve.outputs.version != '1.0.0'");
+  assert.equal(config.env.ERAFIELD_WINDOWS_PUBLISHER,"unsigned");
+  assert.deepEqual(jobs.windows.permissions,{contents:"read"});
+  assert.doesNotMatch(JSON.stringify(jobs.windows),/azure\/|id-token|AZURE_|1\.0\.0|secrets\./i);
+  const inspect=steps("windows").find(s=>s.run?.includes("Get-AuthenticodeSignature"));
+  assert(!inspect.if);
+  assert.match(inspect.run,/Get-FileHash/);
+  assert.match(inspect.run,/NotSigned/);
+  assert.deepEqual(Object.keys(jobs).filter(j=>jobs[j].permissions?.["id-token"]==="write"),["approve","sign"]);
 });
 
-test("the landing page cannot offer stale releases",()=>{
+test("a stable publication cannot silently pair public installers with protected play",()=>{
+  for(const [visibility,access] of [["private","protected"],["public","public"]]){
+    assert.equal(requireStableAccess(visibility,access),access);
+    for(const bad of ["public","protected",undefined,""].filter(x=>x!==access))
+      assert.throws(()=>requireStableAccess(visibility,bad));
+  }
+  assert.throws(()=>requireStableAccess(undefined,"public"));
+  const policy=steps("site_preflight").find(s=>s.id==="policy");
+  assert.equal(policy.if,"inputs.publish");
+  assert.match(policy.run,/node scripts\/stable\/site-access\.mjs preflight/);
+  assert.match(policy.run,/node scripts\/erafield-play-probe\.mjs --policy/);
+  assert.match(policy.run,/play_access=\$ERAFIELD_PLAY_ACCESS/);
+  assert.match(jobs.site_preflight.outputs.play_access,/steps\.policy\.outputs\.play_access/);
+  assert.match(steps("release").find(s=>s.id==="review").env.SITE_PLAY_ACCESS,/needs\.site_preflight\.outputs\.play_access/);
+  const website=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-deploy-website.yml",import.meta.url),"utf8"));
+  const deploy=website.jobs.deploy.steps;
+  const i=deploy.findIndex(s=>s.run==="node scripts/stable/site-access.mjs deploy");
+  assert(i>0&&deploy[i+1].run.includes("wrangler pages deploy"));
+  assert.deepEqual(Object.keys(deploy[i].env),["GH_TOKEN"]);
+  assert.match(deploy[i].env.GH_TOKEN,/github\.token/);
+});
+
+test("website rechecks current main and the audience without publishing from beta or a stale run",async()=>{
+  for(const visibility of ["private","public"]){
+    const env={GITHUB_SHA:sourceCommit,REVIEWED_COMMIT:sourceCommit,RELEASE_COMMIT:sourceCommit,
+      GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:"1481630439",GITHUB_REF:"refs/heads/main",
+      GITHUB_EVENT_NAME:"workflow_dispatch",MODE:"stable-release",ERAFIELD_REPOSITORY_VISIBILITY:visibility,
+      ERAFIELD_PLAY_ACCESS:visibility==="private"?"protected":"public",GH_TOKEN:"test-only"};
+    const meta={id:1481630439,full_name:repo,default_branch:"main",archived:false,visibility,private:visibility==="private"};
+    const api=(change={},sha=sourceCommit)=>async(url,params)=>{
+      assert.equal(params.redirect,"error");
+      assert.equal(params.headers.Authorization,"Bearer test-only");
+      const base="https://api.github.com/repos/"+repo;
+      if(url===base)return Response.json({...meta,...change});
+      assert.equal(url,base+"/branches/main");
+      return Response.json({commit:{sha}});
+    };
+    await verifySiteSource(env,api());
+    await verifySiteSource({...env,MODE:"website-update",RELEASE_COMMIT:"",ERAFIELD_PLAY_ACCESS:"protected"},api());
+    for(const [key,value] of Object.entries({GITHUB_REPOSITORY:"fork/erafield",GITHUB_REPOSITORY_ID:"1",
+      GITHUB_REF:"refs/heads/beta",GITHUB_EVENT_NAME:"push",REVIEWED_COMMIT:"",RELEASE_COMMIT:"",GH_TOKEN:"",
+      MODE:"beta",ERAFIELD_PLAY_ACCESS:visibility==="public"?"protected":"public"}))
+      await assert.rejects(verifySiteSource({...env,[key]:value},api()));
+    for(const change of [{id:1},{full_name:"fork/erafield"},{default_branch:"beta"},{archived:true},
+      {visibility:"internal"},{private:!meta.private}])await assert.rejects(verifySiteSource(env,api(change)));
+    await assert.rejects(verifySiteSource(env,api({},"b".repeat(40))),/newer revision/);
+    await assert.rejects(verifySiteSource(env,async()=>new Response(null,{status:403})),/Cannot recheck/);
+  }
+});
+
+test("beta fixtures follow a single canonical stable heading and reject stale links",()=>{
+  const header="<h3>Stable 1.2.3</h3>";
+  const dialog='<dialog aria-label="download" id="downloads">'+header+"<h3>Beta 0.3.1</h3></dialog>";
+  assert.equal(fixtureVersion(dialog),"1.2.3");
+  for(const bad of ["",dialog+dialog,dialog.replace(header,header+header),dialog.replace(" id="," data-id="),
+      ...["0.3.1","01.2.3","1.02.3","1.2","1.2.3-beta.1","1.2.3 "].map(s=>dialog.replace("1.2.3",s))])
+    assert.throws(()=>fixtureVersion(bad));
   const html=fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url),"utf8");
-  const {gameVersion}=readGameVersion();
+  const stale=html.replace(/<h3>Stable [^<]+<\/h3>/,"<h3>Stable 999.0.0</h3>");
+  assert.throws(()=>checkLanding(stale,fixtureVersion(stale)),/installer links/);
+});
+
+test("the landing page cannot offer stale releases",t=>{
+  const html=fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url),"utf8");
+  const {gameVersion}=readGameVersion(stableTestRoot(t));
   checkLanding(html,gameVersion);
   assert.throws(()=>checkLanding(html.replace("-setup.run","-setup.wrong"),gameVersion));
   assert.throws(()=>checkLanding(html,"999.0.0"));
@@ -80,6 +151,15 @@ test("all three native reports bind every acceptance check to the signed plan an
     assert.throws(()=>checkSmoke(ok,config));
     assert.equal(checkSmoke({...ok,upgrade:true},config).upgrade,true);
   }
+});
+
+test("unsigned Windows mode is explicit and refuses publisher downgrade",()=>{
+  const policy={ERAFIELD_WINDOWS_PUBLISHER:"unsigned"};
+  requireUnsignedWindows(policy);
+  requireUnsignedWindows(policy,{evidence:{windowsPublisher:"unsigned"}});
+  for(const invalid of [{},{ERAFIELD_WINDOWS_PUBLISHER:"signpath"},{...policy,ERAFIELD_STABLE_CERT_SHA256:"f".repeat(64)}])
+    assert.throws(()=>requireUnsignedWindows(invalid));
+  assert.throws(()=>requireUnsignedWindows(policy,{evidence:{installerSignatureSha256:"a".repeat(64)}}),/downgrade/);
 });
 
 test("upgrade inputs come from the newest ordinary release and its signed inventory",()=>{
@@ -126,4 +206,24 @@ test("web geography rejoins split parts in order, preserves shared inputs and re
     assert.deepEqual(fs.readdirSync(maps),[]);
     for(const f of files)assert.equal(fs.readFileSync(path.join(root,"cache",f.path),"utf8"),"startmiddleend");
   }
+});
+
+test("stable release notes lead with final installer URLs and retain map and publisher guidance",()=>{
+  const html=fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url),"utf8");
+  const files=["run","command","exe"].map(ext=>"erafield-stable-1.2.3-setup."+ext);
+  const manifest={gameVersion:"1.2.3",web:{identity:{build:"42",sourceCommit:"e".repeat(40)}}};
+  const notes=stableInstallNotes(manifest,files,html);
+  assert.ok(notes.includes("Setup downloads missing maps")&&notes.includes("/OFFLINE")&&notes.includes("--offline"));
+  assert.ok(html.includes("Optional offline installation")&&!html.includes("First install? Get the nine map files"));
+  assert.ok(html.includes("(stable.hidden ? beta : stable).querySelector")&&html.includes(" : 'Windows installer';"));
+  assert.ok(notes.startsWith("## Download erafield"));
+  assert.match(notes,/Windows installer \(\.exe\)/);
+  const links=[...notes.matchAll(/\]\(([^)]+)\)/g)].map(m=>m[1]);
+  assert.deepEqual(links.slice(0,3),[...files].reverse().map(file=>
+    "https://github.com/erafield/erafield/releases/download/v1.2.3/"+file));
+  assert.equal(links.filter(link=>link.endsWith(".part")).length,9);
+  assert.ok(notes.includes("The Windows 1.2.3 installer is unsigned.")&&notes.includes("not notarized"));
+  assert.throws(()=>stableInstallNotes(manifest,files.slice(0,2),html),/Missing or duplicate installer/);
+  assert.throws(()=>stableInstallNotes(manifest,[...files,files[2]],html),/Missing or duplicate installer/);
+  assert.throws(()=>stableInstallNotes(manifest,files,html.replace("erafield-geo-","wrong-")),/map files/);
 });

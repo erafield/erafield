@@ -118,9 +118,18 @@ export const dayPressure = ({ stations = [], blockaders = [], reach = 0, km, sea
       continue;
     }
     let weight = 0;
-    for (const fleet of blockaders) if (km(lng, lat, fleet.lng, fleet.lat) <= reach) weight += fleet.weight;
-    if (weight > 0) covered += 1;
-    closed += Math.min(1, weight / BLOCKADE_CLOSES);
+    let secured = 0;
+    for (const fleet of blockaders) {
+      if (km(lng, lat, fleet.lng, fleet.lat) > reach) continue;
+      weight += fleet.weight;
+      secured += fleet.weight * (Number.isFinite(fleet.control) ? within(fleet.control, 0, 1) : 1);
+    }
+    if (weight > 0) {
+      covered += 1;
+      // Fleet firepower sets an upper limit, as before. Regional control
+      // caps the closed share without counting the same escorts twice.
+      closed += Math.min(secured / weight, weight / BLOCKADE_CLOSES);
+    }
   }
   if (covered > 0) closed += icedCount;
   return { pressure: (seaShare * closed) / stations.length, covered: covered / stations.length };

@@ -18,11 +18,13 @@
 //
 // No React here, so node can test it. The tab is in stats.jsx.
 
+import { isNativeMilitaryStat } from "./campaignStatDisplay.js";
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { militaryPower } from "../../runtime/militaryPower.js";
+import { publicMilitaryWorld, datedMilitaryLookup } from "../../runtime/militaryOverview.js";
 import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
@@ -34,7 +36,7 @@ export const RANKING_METRICS = Object.freeze([
   { key: "population", label: "Population", kind: "number", sheet: true },
   { key: "gdp", label: "Economy", kind: "money", sheet: true },
   { key: "gdpPerCapita", label: "Wealth per person", kind: "money each", sheet: true },
-  { key: "military", label: "Military power", kind: "weight", sheet: false },
+  { key: "military", label: "Military potential", kind: "weight", sheet: false },
   { key: "regions", label: "Land held", kind: "count", sheet: false },
   { key: "stability", label: "Stability", kind: "index", sheet: true },
   { key: "reputation", label: "Reputation", kind: "index", sheet: true },
@@ -53,6 +55,10 @@ const finite = (value) => {
   return Number.isFinite(read) ? read : null;
 };
 
+// Use explicit points so this national estimate cannot be read as a troop count.
+export const formatMilitaryPotential = (value, language) => Number.isFinite(value)
+  ? `${value.toLocaleString(language, { maximumFractionDigits: 1 })} pts` : "—";
+
 // The figures a game can be ranked by.
 //   definition   the scenario's sheet (runtime/statsSheet.js): { custom, sections }
 //   rows         its values flattened (flattenStatSheetRows), for a sheet of its own
@@ -62,7 +68,7 @@ export const rankingMetricsFor = ({ definition = null, rows = [], world = null }
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
   if (!definition?.custom) return standing;
   const own = (Array.isArray(rows) ? rows : [])
-    .filter((row) => clean(row?.key) && clean(row?.label) && row.kind!=="composition")
+    .filter((row) => clean(row?.key) && clean(row?.label) && row.kind !== "composition" && !isNativeMilitaryStat(row))
     .map((row) => ({ key: `${CUSTOM_PREFIX}${row.key}`, label: clean(row.label), kind: row.kind === "index" || row.kind === "percentage" ? "index" : "number", sheet: true, stat: row }));
   return [...own, ...standing.filter((metric) => EVERY_SCENARIO.includes(metric.key))];
 };
@@ -123,7 +129,7 @@ export const rankingValue = (metric, world, key, context = {}) => {
     case "military": {
       // Its weight in a land war through its own figures; at the figures every country has, the weight itself. (Its
       // people's and its figures', never the land it holds: none where its people are not known yet.)
-      const power = militaryPower(world, key, { middle: context.middle ?? 0, lookup: context.military ?? null });
+      const power = militaryPower(context.publicWorld ?? publicMilitaryWorld(world), key, { middle: context.middle ?? 0, lookup: context.military ?? null });
       return power === null ? null : Math.round(power * 10) / 10;
     }
     case "reputation": {
@@ -155,8 +161,8 @@ export const rankingValue = (metric, world, key, context = {}) => {
 
 // The figure the tab opens on: the first a few countries have, so that a game
 // in which nobody has been assessed yet does not open on an empty list.
-export const openingMetric = ({ world = {}, countries = [], metrics = [], catalog = [] } = {}) => {
-  const ranked = (metric) => buildRanking({ world, countries, metric, catalog }).rows.length;
+export const openingMetric = ({ world = {}, countries = [], metrics = [], catalog = [], date, startDate } = {}) => {
+  const ranked = (metric) => buildRanking({ world, countries, metric, catalog, date, startDate }).rows.length;
   return metrics.find((metric) => ranked(metric) >= 3) ?? metrics.find((metric) => ranked(metric) > 0) ?? metrics[0] ?? null;
 };
 
@@ -169,11 +175,15 @@ export const openingMetric = ({ world = {}, countries = [], metrics = [], catalo
 //   rows       [{ key, label, value, rank }] best first; countries level on the figure share a rank
 //   unranked   how many countries the game has no such figure for
 //   most       the largest figure, for a bar
-export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [] } = {}) => {
+export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [], date, startDate } = {}) => {
+  // Use the same public potential as the country panel for every entry, including the player.
+  const publicWorld = metric?.key === "military" ? publicMilitaryWorld(world) : null;
   const context = {
     regions: regionCountsOf(catalog, world),
     middle: middleFundingPerHead(record(world?.countryStats)),
-    military: metric?.key === "military" || ["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric) ? militaryLookup(world) : null,
+    publicWorld,
+    military: publicWorld ? datedMilitaryLookup(publicWorld, date, startDate)
+      : isNativeMilitaryStat(metric?.stat) ? militaryLookup(world) : null,
   };
   const seen = new Set();
   const ranked = [];

@@ -58,6 +58,21 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const asArray = (value) => (Array.isArray(value) ? value : []);
 const wholeRound = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.trunc(Number(value)) : 0);
 
+// A start's note may open with the war's own name — "Title: The Winter War;
+// Soviet demands on the Karelian isthmus" — and the rest is its cause. Without
+// it every war the model opened was called "A–B War" and the model's own name
+// for it was lost. The name ends at a ";", or at a "~" or "|" (the record's own
+// separator, or the one a model reaches for): "Title: Franco-Italian War~Dispute
+// over…" was kept whole as the war's name (a real-key test, 2026-10-28).
+const WAR_TITLE_NOTE_RE = /^title\s*:\s*([^;~|]+?)\s*(?:[;~|]\s*([\s\S]*))?$/i;
+export const splitWarStartNote = (note) => {
+  const text = String(note ?? "").trim();
+  const match = text.match(WAR_TITLE_NOTE_RE);
+  return match
+    ? { title: String(match[1] ?? "").trim(), cause: String(match[2] ?? "").trim() }
+    : { title: "", cause: text };
+};
+
 // A polity as a war names it: the country a code stands for ("FRA"), else the
 // name as written. Exact: only case and spacing are forgiven, never another
 // spelling (feedback: polity names are exact).
@@ -228,6 +243,7 @@ const byStanding = (a, b) =>
 // The ids of wars that something else in the world names: what keeps an ended
 // war in the ledger beyond MAX_ENDED_WARS. Peace offers, treaties, reparations,
 // calls to arms, battlefields, transports and sea battles are each a war's, by id.
+export const MAX_FORCES_WAR_LOG_WARS = 24;
 const WAR_ID_HOLDERS = Object.freeze(["peaceOffers", "peaceTreaties", "reparations", "callsToArms", "battlefields", "transports", "seaBattles"]);
 export const referencedWarIds = (world) => {
   const ids = new Set();
@@ -236,6 +252,14 @@ export const referencedWarIds = (world) => {
     for (const row of asArray(world[key])) {
       const id = cleanWarId(row?.warId);
       if (id) ids.add(id);
+    }
+  }
+  // Report keys are canonical war IDs, not battlefield labels. The
+  // report store remains bounded; only its retained records protect wars.
+  const log = world.forcesWarLog;
+  if (log && typeof log === "object" && !Array.isArray(log)) {
+    for (const [id, entry] of Object.entries(log).filter(([id, entry]) => cleanWarId(id) && entry && typeof entry === "object" && !Array.isArray(entry)).slice(-MAX_FORCES_WAR_LOG_WARS)) {
+      if (asArray(entry.sides?.[0]).length && asArray(entry.sides?.[1]).length) ids.add(cleanWarId(id));
     }
   }
   return ids;

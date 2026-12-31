@@ -3,6 +3,7 @@ import { UNIT_STATUSES, UNIT_POSTURES, normalizeUnitEntry, pruneSatisfiedUnitOrd
 import { adminFormationOwners, adminFormationPosition, adminFormationTypes } from "./adminFormation.js";
 import { actorOwnerResolver } from "./playerControlOwnership.js";
 import { ownerIdentityKey } from "./ownerNames.js";
+import { postingFor } from "./formationRoster.js";
 import { recordGmChange } from "./gmChanges.js";
 
 const check=(ok,message)=>{if(!ok)throw Error(message);};
@@ -50,12 +51,17 @@ export function prepareFormationChanges({world,game,actions,rows,wars,draft,id,a
         check(matches.length===1&&same(matches[0],previous),"A selected formation changed or disappeared. Reload and review again.");
         const unit=matches[0];
         check(unit.status!=="pending","Resolve the pending deployment first.");
+        check(!wars.battlefields || !unit.frontService?.post || op==="disband" || op==="strength" || op==="reinforce" ||
+            (op==="edit" && Object.keys(patch).every(k=>["name","note"].includes(k))),"Recall this formation before changing its posting.");
         check(!unit.committedTo,"A battlefield controls this formation. Wait until it is released.");
+        check(!wars.battlefields || unit.frontService?.kind!=="wing","Manage this wing in the War Room.");
         const standing=initial.filter(o=>o.unitId===unit.id);
         check(standing.length<=1,"Multiple standing orders reference this formation. Resolve the conflict first.");
         const order=standing[0]??null;
         let next={...unit},position=null;
         if(op==="edit")Object.assign(next,patch);
+        if (wars.battlefields && next.type!==unit.type && [next.type,unit.type].some(t=>t==="naval" || t==="air"))
+            throw new Error("Create a formation in the correct service instead.");
         if(op==="strength"||op==="reinforce")next.strength=op==="strength"?draft.strength:100;
         if(op==="transfer"){
             check(!unit.raisedForWar&&!unit.storyVessel,"A temporary war or story formation cannot change owners.");
@@ -80,6 +86,10 @@ export function prepareFormationChanges({world,game,actions,rows,wars,draft,id,a
             position=adminFormationPosition(rows,next.lng,next.lat);
             check(next.type==="air"||(next.type==="naval")===(position.medium==="water"),"Choose compatible terrain for this formation.");
             next.regionId=position.regionId;
+        }
+        if(wars.battlefields && !next.covert && !next.storyVessel && (position || op==="transfer")){
+            const holder=position ?? adminFormationPosition(rows,next.lng,next.lat);
+            next.frontService=postingFor(next,holder.controller,game.gameDate||game.startDate);
         }
         const cancel=op==="transfer"||op==="disband"||((op==="edit"||op==="move")&&draft.cancelOrder===true);
         if(order&&cancel){

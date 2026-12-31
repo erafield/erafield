@@ -754,7 +754,7 @@ export const projectStatTargetIssue = (plan, definitionInput) => {
 
 // Only relevant current scenario rows, with one writable path per native
 // authority. This is context for an existing planning request, not a new task.
-export const describeProjectStatTargets = (definitionInput) => {
+export const describeProjectStatTargets = (definitionInput, ownerSheet = undefined) => {
   const definition = normalizeStatSheetDefinition(definitionInput, { fallbackStandard: false });
   if (!definition.custom) return "";
   return definition.sections.flatMap(section => section.stats).map(row => {
@@ -762,9 +762,27 @@ export const describeProjectStatTargets = (definitionInput) => {
     if (!row.nativeMetric) return `customStats.${row.key} = ${row.label} (${row.kind}; additive units)`
       + `, ${row.decimals} decimal places${Number.isFinite(row.minimum) ? `, min ${row.minimum}` : ""}${Number.isFinite(row.maximum) ? `, max ${row.maximum}` : ""}${row.description ? `: ${row.description}` : ""}`;
     const path = projectNativePath(row.nativeMetric);
+    if (path === READINESS_PROJECT_STAT && ownerSheet !== undefined && !Number.isFinite(statValueOf(ownerSheet, path))) {
+      return row.label + ": unassessed for this country, no direct Project effect";
+    }
     return `${row.label}: ${statMeasure(path) ? path + (row.nativeMetric === "gdpGrowthMonthly" ? " (annual percentage points; monthly display only)" : "") : "read-only; no direct Project effect"}`;
   }).join("; ");
 };
+
+// The adviser and the board's planner use the same national figures as
+// admission. Neither a neutral combat default nor a temporary modifier
+// establishes a base value for a lasting gain. Zero is a valid assessment.
+export const militaryProjectTargets = sheet => MILITARY_FIGURES.filter(key =>
+  Number.isFinite(statValueOf(sheet, "military." + key)));
+
+// Distinguish an unavailable measure from an invalid plan without using
+// diagnostic text to decide whether to mutate the board.
+export class ProjectBaselineError extends Error {
+  constructor(stat) {
+    super("Project benefit " + stat + " requires an assessed target baseline.");
+    this.stat = stat;
+  }
+}
 
 // A plan held to its owner's means: its monthly cost at most
 // COST_SHARE_OF_BUDGET_MOST of the owner's budget, and each custom figure it
@@ -801,7 +819,7 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
       const measure = statMeasure(effect.stat);
       const baseline = statValueOf(targetSheet(effect), effect.stat);
       if (!Number.isFinite(baseline) || (["percentGdp", "percentPopulation"].includes(measure) && baseline <= 0)) {
-        throw new Error(`Project benefit ${effect.stat} requires an assessed target baseline.`);
+        throw new ProjectBaselineError(effect.stat);
       }
     }
   }
@@ -893,7 +911,9 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     // The cost floor is measured at maximum productive capacity, so faster
     // funding/work cannot buy the same completion for less than its base
     // commitment. A legitimate boost is still an event-authorized change.
-    const units = worth.once * PLAN_WORTH_BUDGET_MONTHS;
+    // One dedicated reform removes one authored condition. Its benefit
+    // is outside plan.effects so an untrusted proposal cannot grant it.
+    const units = (worth.once + (options.militaryReform ? 1 : 0)) * PLAN_WORTH_BUDGET_MONTHS;
     const minimumDays = Math.ceil(units * CAPACITY_MOST * DAYS_PER_MONTH / COST_SHARE_OF_BUDGET_MOST);
     let days = Math.max(bounded.durationDays, minimumDays);
     if (days > DURATION_MOST) throw new Error("Project benefits exceed the maximum funded duration.");
@@ -951,7 +971,7 @@ export const acceptProjectPlanForOwner = (plan, sheet, options = {}) =>
 
 // Shared preview and acceptance context. Legacy plans retain their old
 // owner lookup; versioned plans resolve every target before pricing.
-export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null) => {
+export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null, { militaryReform = false } = {}) => {
   const readSheet = projectPlanHasReadiness(plan) ? projectStatSheetOf : sheetOf;
   const resolveRelationOwner = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
   const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION || statDefinition || projectPlanHasReadiness(plan)
@@ -960,7 +980,7 @@ export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = nu
   const canonical = resolveOwner(owner) || owner;
   return acceptProjectPlanForOwner(plan, canonical ? readSheet(world, canonical) : null, {
     owner: canonical, resolveOwner, resolveRelationOwner, sheetFor: country => readSheet(world, resolveOwner(country) || country),
-    statDefinition, fundingMode: projectFundingMode(world),
+    statDefinition, fundingMode: projectFundingMode(world), militaryReform,
   });
 };
 

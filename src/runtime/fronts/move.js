@@ -55,6 +55,7 @@
 // The first two keep the order it was taken off as `resume`, and it goes on
 // with that when it has done.
 
+import { takeLoss } from "./casualties.js";
 import { hashSeed } from "../unitMotion.js";
 import {
   ADRIFT_DAYS,
@@ -126,12 +127,12 @@ import {
   TURN_SIN,
   WAY_LEAST,
 } from "./constants.js";
-import { drawIn, liveOrder } from "./closing.js";
+import { drawIn, liveOrder, onPersonalHold } from "./closing.js";
 import { eachNear, squaresOf } from "./combat.js";
 import { awayOf, cellAt, cellsOf, distanceFrom, downhill, heldRound, measure, nearestOf, outwardOf } from "./ground.js";
 import { describePoint, inSector } from "./sectors.js";
 import { KIND_ARTILLERY, STATE_ADVANCING, controlRadius, isLive, reachCells, standOff, stands } from "./troops.js";
-import { aimOut, leftOnLeg } from "./way.js";
+import { aimOut, holdAtFrontage, leftOnLeg } from "./way.js";
 import { OWN_GROUND_PACE, marchKmOf, marchOn } from "./march.js";
 
 const toward = [0, 0];
@@ -269,7 +270,7 @@ const hold = (battle, side, troop, day, date, attackers) => {
   if (troop.adrift >= ADRIFT_DAYS && !troop.pocket) {
     const at = describePoint(arena, troop.x, troop.y);
     if (at) battle.log.push({ d: date, k: "overrun", s: side, at });
-    troop.strength = 0;
+    takeLoss(battle, side, troop, 0);
     return;
   }
 
@@ -332,7 +333,7 @@ const hold = (battle, side, troop, day, date, attackers) => {
     if (troop.stranded >= STRANDED_DAYS) {
       const at = describePoint(arena, troop.x, troop.y);
       if (at) battle.log.push({ d: date, k: "overrun", s: side, at });
-      troop.strength = 0;
+      takeLoss(battle, side, troop, 0);
       return;
     }
   } else troop.stranded = 0;
@@ -384,6 +385,9 @@ const hold = (battle, side, troop, day, date, attackers) => {
     turnTo(troop, backX, backY);
     return;
   }
+  // A personal Hold may still be driven back or outflanked. Do not
+  // volunteer it to move along the line or keep up with an advance.
+  if (onPersonalHold(battle, troop)) return;
   if (away >= depth * SLIDE_BAND[0] && away <= depth * SLIDE_BAND[1]) {
     // Fighting some way off along its own ground: it slides toward it, and
     // never turns back on itself to do so.
@@ -428,7 +432,7 @@ const hold = (battle, side, troop, day, date, attackers) => {
     troop.hx = goX;
     troop.hy = goY;
     troop.slid = true;
-  } else if (!troop.order && away > depth * COME_UP_FROM && day - troop.gave >= GAVE_GROUND_REST_DAYS) {
+  } else if (!liveOrder(troop) && away > depth * COME_UP_FROM && day - troop.gave >= GAVE_GROUND_REST_DAYS) {
     // A line that has gone on without it: it comes up, to within its depth.
     // (Not back into ground it would only have to give up again.)
     if (!downhill(field, toOther, troop.x, troop.y, toward)) return;
@@ -505,7 +509,7 @@ const steer = (battle, run, side, index, troop, order, day, date, squares, weigh
     if (gap <= order.ring / km) {
       if (entry.unit && gap < reachCells(kmAt, troop.y)) {
         // Upon it: it is worn, and it does not get away while they are.
-        entry.unit.strength = Math.max(0, entry.unit.strength - ASSAULT_WEAR);
+        takeLoss(battle, other, entry.unit, Math.max(0, entry.unit.strength - ASSAULT_WEAR));
         entry.unit.pinned = day;
       }
       troop.plant = true;
@@ -540,6 +544,21 @@ const steer = (battle, run, side, index, troop, order, day, date, squares, weigh
   } else if (order.kind === "pursue") {
     if (downhill(field, battle.toSide[other], troop.x, troop.y, toward)) [ax, ay] = toward;
     ranked = true;
+  } else if (order.frontage) {
+    // An individually assigned lane ends at its own point. Steering for
+    // a loose column would exchange lanes or miss a short objective.
+    const { ox, oy } = order.legs[order.leg];
+    const dx = ox - troop.x, dy = oy - troop.y, gap = Math.sqrt(dx * dx + dy * dy);
+    if (gap <= 0.01) {
+      order.done = true;
+      holdAtFrontage(battle, troop, order.standing);
+      return;
+    }
+    troop.hx = troop.axisX = troop.gx = dx / gap;
+    troop.hy = troop.axisY = troop.gy = dy / gap;
+    troop.stepping = true;
+    troop.lane = order;
+    return;
   } else {
     // Along its leg, to the line across the leg's end: the whole group crosses
     // a line, nobody is sent to a point.
@@ -631,10 +650,11 @@ const steer = (battle, run, side, index, troop, order, day, date, squares, weigh
   let driftX = 0;
   let driftY = 0;
   if (drifting > 0) {
-    const block = Math.floor(day / DRIFT_DAYS);
+    const elapsed = (battle.elapsed ?? 0) + day;
+    const block = Math.floor(elapsed / DRIFT_DAYS);
     const from = hashSeed([battle.seed, battle.name, "drift", side, index, block].join("|")) % 16;
     const to = hashSeed([battle.seed, battle.name, "drift", side, index, block + 1].join("|")) % 16;
-    const part = (day - block * DRIFT_DAYS) / DRIFT_DAYS;
+    const part = (elapsed - block * DRIFT_DAYS) / DRIFT_DAYS;
     driftX = COMPASS_16[from * 2] + (COMPASS_16[to * 2] - COMPASS_16[from * 2]) * part;
     driftY = COMPASS_16[from * 2 + 1] + (COMPASS_16[to * 2 + 1] - COMPASS_16[from * 2 + 1]) * part;
   }
@@ -735,11 +755,19 @@ export const moveDay = (battle, run, day) => {
   const walked = [HOLDER_SIDE_A, HOLDER_SIDE_B].map((side) => battle.troops[side].filter((troop) => isLive(troop) && troop.state === STATE_ADVANCING));
   for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) {
     const other = 1 - side;
+    // Remove expired instructions before choosing reserves for pockets.
+    // A reloaded battle has already discarded these orders.
+    for (const troop of battle.troops[side]) {
+      const current = liveOrder(troop);
+      if (current?.standing && (!battle.orders.includes(current.standing)
+        || (current.kind === "way" && current.standing.age >= ATTACK_LAPSE_DAYS))) troop.order = null;
+    }
     if (!run.braked) drawIn(battle, side, day);
     // (Troops that WITHDRAW are not followed up: they are leaving, and the ground stays as it is unless the other side is ordered forward.)
     const falling = battle.views[other].filter((view) => view.word === "fall back");
     battle.troops[side].forEach((troop, index) => {
       troop.stepping = false;
+      troop.lane = null;
       troop.reducing = false;
       troop.plant = false;
       troop.paceFactor = 1;
@@ -747,12 +775,7 @@ export const moveDay = (battle, run, day) => {
       // It faces the other side's ground until it has somewhere to go.
       if (troop.hx === 0 && troop.hy === 0 && !downhill(field, toSide[other], troop.x, troop.y, toward)) toward[0] = side === HOLDER_SIDE_A ? 1 : -1;
       if (troop.hx === 0 && troop.hy === 0) [troop.hx, troop.hy] = toward;
-      // An order that has been replaced, or has stood its time, is over.
       let order = liveOrder(troop);
-      if (order && order.standing && (!battle.orders.includes(order.standing) || (order.kind === "way" && order.standing.age >= ATTACK_LAPSE_DAYS))) {
-        troop.order = null;
-        order = null;
-      }
       // Cut off, and its own side's ground not far: it tries to break out to
       // it. (Not from a place under siege: a garrison holds.)
       // (Nor one that is leaving the battlefield: it goes on leaving, and is taken off where it can go no further.)
@@ -784,7 +807,7 @@ export const moveDay = (battle, run, day) => {
         if (stands(field, side, troop.x, troop.y)) return;
         troop.dug = false;
         troop.dig = 0;
-        troop.strength = Math.max(0, troop.strength - THROWN_OUT_LOSS);
+        takeLoss(battle, side, troop, Math.max(0, troop.strength - THROWN_OUT_LOSS));
         if (!isLive(troop)) return;
       }
       // Called up inside its country and still on its way to the line (march.js): it marches on, unless it was
@@ -794,7 +817,7 @@ export const moveDay = (battle, run, day) => {
         else if (marchOn(battle, side, troop, battle.marchKm)) return;
       }
       // With no order of its own, and the other side falling back in front of it: it goes after it.
-      if (!order && !troop.pocket && falling.length > 0) {
+      if (!order && !troop.pocket && falling.length > 0 && !onPersonalHold(battle, troop)) {
         const view = falling.find((entry) => inSector(entry.sector, troop.x, troop.y, kmAt));
         if (view) {
           order = { kind: "pursue", standing: view.order, since: day, day };

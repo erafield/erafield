@@ -440,3 +440,105 @@ test("later reports on the secondary front do not move its scripted start date",
   assert.equal(second.id,result.candidate.events[1].warId);
   assert.ok(second.sourceEventIds.includes(result.candidate.events[0].id));
 });
+
+const entry = {type:"join_war", actor:"France", ally:"Germany", opponent:"Denmark"};
+const tomorrow = "1914-03-22";
+const warCards = () => [
+  {id:"first",date,title:"War",description:"The war begins.",scriptedBeat:"opening",warId:"echo"},
+  {id:"second",date:tomorrow,title:"Entry",description:"The war widens.",scriptedBeat:"entry"},
+];
+const echoStart = {id:"echo",op:"start",actors:["Germany"],opponents:["Denmark"],eventIds:["first"]};
+
+test("a declaration does not admit an extra belligerent on its own card when the turn ends that day", () => {
+  const opening = pipeline([beat("opening",[declaration])],{
+    events:warCards().slice(0,1),
+    warUpdates:[echoStart,{id:"echo",op:"join-a",actors:["France"],opponents:[],eventIds:["first"]}],
+  });
+  assert.deepEqual(opening.world.wars[0].sideA,["Germany"]);
+  const next = pipeline([beat("entry",[entry],{date:tomorrow})],{base:opening.world});
+  assert.equal(next.world.wars.length,1);
+  assert.deepEqual(next.world.wars[0].sideA,["Germany","France"]);
+});
+
+test("a generated coalition join cannot preempt a separate declaration against the same opponents", () => {
+  const opening = beat("opening",[declaration]);
+  const later = beat("entry",[{...declaration,actor:"France"}],{date:tomorrow});
+  for (const op of ["join", "join-a", "join-b"]) {
+    const {world:final,candidate} = pipeline([opening,later], {
+      events:[...warCards(), {id:"support",date,title:"Support",description:"Reinforcements arrive.",warId:"echo"}],
+      warUpdates:[echoStart,{id:"echo",op,actors:["France","Belgium"],opponents:["Denmark"],eventIds:["support"]}],
+    });
+    const first = final.wars.find(w => w.startedDate === date);
+    assert.deepEqual(first.sideA,["Germany","Belgium"]);
+    assert.deepEqual(final.wars.find(w => w.startedDate === tomorrow).sideA,["France"]);
+    assert.equal(candidate.warUpdates.filter(row=>row.actors.includes("France")).length,1);
+  }
+});
+
+test("a scripted entry joins the original war on its own date even with a competing AI declaration and early join", () => {
+  const beats = [beat("opening",[declaration]),beat("entry",[entry],{date:tomorrow})];
+  const {world:final,bound,candidate} = pipeline(beats,{
+    events:warCards(),
+    warUpdates:[echoStart,{id:"other",op:"start",actors:["France"],opponents:["Denmark"],eventIds:["second"]},
+      {id:"echo",op:"join-a",actors:["France"],opponents:[],eventIds:["first"]}],
+  });
+  assert.equal(final.wars.length,1);
+  assert.deepEqual(final.wars[0].sideA,["Germany","France"]);
+  assert.equal(final.wars[0].startedDate,date);
+  assert.equal(candidate.events[0].warId,candidate.events[1].warId);
+  assert.deepEqual(candidate.warUpdates.map(row=>[row.op,row.eventIds]),[["start",["first"]],["join-a",["second"]]]);
+  const opening = applyWarUpdates({world,updates:candidate.warUpdates.slice(0,1),events:candidate.events,stopDate:date});
+  assert.deepEqual(opening.wars[0].sideA,["Germany"]);
+  verifyNativeScriptedCoverage(beats,bound);
+  assert.throws(()=>verifyNativeScriptedCoverage(beats,[bound[0],{...bound[1],authoredMembers:[]}]), /exact native/);
+  candidate.warUpdates[1].op="join-b";
+  assert.throws(()=>verifyNativeScriptedRecords(bound,candidate,world),/was changed/);
+  final.wars[0].sideA.pop();
+  assert.throws(()=>verifyNativeScriptedOutcomes(bound,final,candidate.events),/did not join/);
+});
+
+test("selected entry supports side B after reload, without suppressing a legitimate second front", () => {
+  const live = JSON.parse(JSON.stringify(pipeline([beat("opening",[declaration])]).world));
+  const choice = beat("choice",[],{date:tomorrow,outcomes:[
+    {id:"no",text:"Stay out."},{id:"yes",text:"Intervene.",impactRows:[{...entry,ally:"Denmark",opponent:"Germany"}]},
+  ]});
+  assert.equal(prepare([{...choice,selectedOutcomeId:"no"}],live).length,0);
+  const beats = [{...choice,selectedOutcomeId:"yes"}];
+  const {world:final,bound} = pipeline(beats,{base:live,
+    events:[{id:"unrelated",date:tomorrow,title:"New war",description:"Another war.",warId:"other"}],
+    warUpdates:[{id:"other",op:"start",actors:["France"],opponents:["Belgium"],eventIds:["unrelated"]}],
+  });
+  assert.equal(bound[0].op,"join-b");
+  assert.deepEqual(final.wars.find(w=>w.id===live.wars[0].id).sideB,["Denmark","France"]);
+  assert.deepEqual(final.wars.find(w=>w.id==="other").sideA,["France"]);
+});
+
+test("entries never guess a war, invent a participant or silently change sides", () => {
+  const live = pipeline([beat("opening",[declaration])]).world;
+  const join = beat("join",[entry],{date:tomorrow});
+  const war = live.wars[0];
+  for (const wars of [[],[{...war,status:"ended"}],[{...war,status:"ceasefire"}],
+      [{...war,startedDate:"1914-03-23"}],[war,{...war,id:"ambiguous"}]]) {
+    assert.equal(partitionPreparedNativeScriptedOutcomes([join],{...live,wars},{regionCatalog}).skippedBeats.length,1);
+  }
+  for(const actor of ["Germany","Denmark",null,["France"],"x".repeat(161),"Unknown"]) {
+    assert.throws(()=>prepare([beat("bad",[{...entry,actor}],{date:tomorrow})],live),/Scripted event/);
+  }
+  assert.throws(()=>prepare([beat("bad",[declaration,entry])]),/Only one war/);
+  const joined = pipeline([join],{base:live}).world;
+  assert.throws(()=>prepare([join],joined),/already in this war/);
+});
+
+test("a country can still join a different war against another opponent", () => {
+  const unrelated = {...declaration, opponent:"Belgium"};
+  const live = pipeline([beat("other",[unrelated])]).world;
+  const [war] = live.wars;
+  const result = pipeline([beat("opening",[declaration]),beat("entry",[entry],{date:tomorrow})],{
+    base:live,
+    events:[...warCards(), {id:"separate",date,title:"Intervention",description:"A second front.",warId:war.id}],
+    warUpdates:[echoStart,{id:war.id,op:"join-a",actors:["France"],opponents:["Belgium"],eventIds:["separate"]}],
+  });
+  assert.equal(result.world.wars.length,2);
+  assert.ok(result.world.wars.every(w=>w.sideA.includes("France")));
+  assert.deepEqual(result.candidate.warUpdates.find(row=>row.id===war.id).eventIds,["separate"]);
+});

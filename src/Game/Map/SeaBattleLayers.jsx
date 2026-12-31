@@ -20,6 +20,7 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
 import { blockadeFeatures, seaBattleFeatures } from "./seaBattleFeatures.js";
+import { useWarRoom } from "./warRoomStore.js";
 import { TRANSPORT_TONES } from "./transportIcons.js";
 
 const SOURCE = "seabattles-source";
@@ -43,6 +44,7 @@ const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 const SeaBattleLayers = () => {
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
+  const reviewing = useWarRoom((state) => state.open && state.reviewDay != null);
   const raw = useRuntimeState("world", selectBattles);
   const laid = useRuntimeState("world", selectBlockades);
   const units = useRuntimeState("world", selectUnits);
@@ -65,7 +67,9 @@ const SeaBattleLayers = () => {
     } catch { /* the map is between styles */ }
   }, [fought, blockaded, map, data, blockades]);
 
-  if (!fought && !blockaded) return null;
+  // Today's blockade and the final sea result cannot be shown over a
+  // historical day of the ground replay.
+  if (reviewing || (!fought && !blockaded)) return null;
   return (
     <>
       {blockaded && (
@@ -78,7 +82,7 @@ const SeaBattleLayers = () => {
               "line-color": TONE_COLOUR,
               "line-width": ["interpolate", ["linear"], ["zoom"], 2, 1.4, 7, 2.6],
               "line-dasharray": [2, 2.4],
-              "line-opacity": 0.9,
+              "line-opacity": ["interpolate", ["linear"], ["zoom"], 3.8, 0, 5, 0.36, 8, 0.7],
             }}
           />
         </Source>
@@ -90,7 +94,7 @@ const SeaBattleLayers = () => {
             type="circle"
             paint={{
               "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 7, 6, 11, 9, 14],
-              "circle-color": "rgba(5, 8, 13, 0.6)",
+              "circle-color": "#10292e",
               "circle-opacity": SHOWN,
               "circle-stroke-color": TONE_COLOUR,
               "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 2, 1.5, 7, 2.5],
@@ -112,7 +116,7 @@ const SeaBattleLayers = () => {
           <Layer
             id="seabattles-label"
             type="symbol"
-            minzoom={3}
+            minzoom={5.8}
             layout={{
               "text-field": ["get", "label"],
               "text-font": FONT,
@@ -131,7 +135,7 @@ const SeaBattleLayers = () => {
           <Layer
             id="blockades-label"
             type="symbol"
-            minzoom={2}
+            minzoom={5.8}
             layout={{
               "text-field": ["get", "label"],
               "text-font": FONT,
@@ -139,7 +143,7 @@ const SeaBattleLayers = () => {
               "text-anchor": "top",
               "text-offset": [0, 2.6],
               "text-max-width": 14,
-              "text-allow-overlap": true,
+              "text-optional": true,
               "text-ignore-placement": true,
             }}
             paint={{ "text-color": TONE_COLOUR, "text-halo-color": EDGE, "text-halo-width": 1.5 }}

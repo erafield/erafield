@@ -68,6 +68,18 @@ export const STRUCTURED_MODE_HINTS = {
 
 export const DEFAULT_STRUCTURED_MODE = "auto";
 
+// Gemma 4 Cloud can spend an entire turn generating a large function call
+// before its tool parser rejects it. Keep the small lookup functions and
+// request the final object as JSON, through the same native turn validator.
+export function shouldUseGemmaTurnJson({ eligible, compatible, taskKey, tool, model, configured, strict, customParams = {} }) {
+    return eligible === true && compatible === true && !strict
+        && (!configured || configured === DEFAULT_STRUCTURED_MODE)
+        && (taskKey === "jumpForward" || taskKey === "autoJumpForward")
+        && tool?.name === "submit_jump_result" && !!tool.schema
+        && (customParams.model ?? model) === "gemma4:31b-cloud"
+        && !["tools", "tool_choice", "response_format", "functions", "function_call"].some(key => Object.hasOwn(customParams, key));
+}
+
 export const normalizeStructuredMode = (value) => {
     const mode = String(value ?? "").trim().toLowerCase();
     if (mode === "auto" || mode === "") return "auto";

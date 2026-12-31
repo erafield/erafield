@@ -23,10 +23,14 @@ function fixture(config={}){
   else assert.fail('unexpected provider route');
   const bytes=Buffer.from(JSON.stringify(response));setImmediate(()=>{const s=new PassThrough();s.statusCode=status;s.rawHeaders=['Content-Type','application/json','Content-Length',String(bytes.length),'Set-Cookie','fixture=discard'];s.complete=true;cb(s);if(!s.destroyed)s.end(bytes);});
  };return r;};
- const rt=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,createClient,mfaTransportFactory:o=>createConnectedAuthTransport({...o,request,lookup:(_h,_o,cb)=>cb(null,[{address:'8.8.8.8',family:4}])}),diagnosticSink:(...d)=>diagnostics.push(d),fetchImpl:async r=>{
+ const rt=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,sessionVault:config.sessionVault??null,createClient,mfaTransportFactory:o=>createConnectedAuthTransport({...o,request,lookup:(_h,_o,cb)=>cb(null,[{address:'8.8.8.8',family:4}])}),diagnosticSink:(...d)=>diagnostics.push(d),fetchImpl:async r=>{
   if(r.url===issuer+'/auth/v1/token?grant_type=password')return Response.json(authResponse(old));
   if(r.url===issuer+'/auth/v1/logout?scope=local')return new Response(null,{status:204});
   if(r.url===origin+'/v1/me/session'){const b=r.headers.get('authorization');checks.push(b);return Response.json(b==='Bearer '+up&&!config.canonicalDenied?{schemaVersion:1,accountId,emailVerified:true,profileComplete:true,mfaSatisfied:true}:{error:'fixture denial'},{status:b==='Bearer '+up&&!config.canonicalDenied?200:401,headers:{'Cache-Control':'no-store'}});}
+  if(config.sessionVault&&r.url===origin+'/v1/me/profile'&&r.method==='GET'){
+   checks.push(r.headers.get('authorization'));
+   return Response.json({schemaVersion:1,phase:'complete',username:'Fixture_Player'},{headers:{'Cache-Control':'no-store'}});
+  }
   assert.fail('unexpected ordinary route '+r.url);
  }});
  return {rt,calls,checks,diagnostics};
@@ -62,4 +66,36 @@ test('MFA transport permit denies wrong token, factor, challenge, extra fields, 
   g.arm('verify',{authorization,factorId:factor,challengeId:challenge,code:'123456'});assert.equal(g.consume({...v,method:'POST'}),false);assert.equal(g.consume({path,body,authorization,method:'POST'}),false);
  }
  g.arm('verify',{authorization,factorId:factor,challengeId:challenge,code:'123456'});assert.equal(g.consume({path,body,authorization,method:'POST'}),true);assert.equal(g.consume({path,body,authorization,method:'POST'}),false);
+});
+
+test('password and optional authenticator sign-in keeps the first factor fenced and requires canonical verification',async()=>{
+ for(const config of [{},{denied:true},{canonicalDenied:true},{wrongUser:true},{expired:true},{user:{...user,factors:[]}}]){
+  const x=fixture(config);
+  try{
+   assert.equal((await x.rt.signIn('fixture@example.invalid','Fixture1!','fixture','123456\n')).phase,'invalid_input');
+   const result=await x.rt.signIn('fixture@example.invalid','Fixture1!','fixture','123456');
+   assert.equal(result.phase,Object.keys(config).length?'sign_in_denied':'signed_in_unverified',JSON.stringify(config));
+   assert.ok(x.calls.filter(c=>c.path.endsWith('/verify')).length<=1);
+   assert.ok(x.checks.every(v=>v==='Bearer '+up));
+   assert.equal((await x.rt.sessionClient.verify()).phase,Object.keys(config).length?'signed_out':'verified');
+  }finally{x.rt.dispose();}
+ }
+});
+
+test('desktop sign-in choice only publishes a verified upgraded session and respects no persistence',async()=>{
+ for(const denied of [false,true]){
+  let writes=0;
+  const sessionVault={async take(){return null;},async clear(){return true;},async replace(){writes++;return true;}};
+  const x=fixture({denied,sessionVault});
+  try{
+   await x.rt.initializePersistence({rememberOnFutureSignIn:false});
+   const result=await x.rt.signInChosen('fixture@example.invalid','Fixture1!','fixture',false,'012345');
+   assert.equal(result.phase,denied?'sign_in_denied':'signed_in_unverified');
+   assert.equal(x.rt.getLifecycleSnapshot().phase,denied?'signed_out':'verified');
+   assert.equal(writes,0);
+   assert.equal(x.calls.filter(c=>c.path.endsWith('/verify')).length,1);
+   assert.ok(x.checks.every(v=>v==='Bearer '+up));
+   if(!denied)assert.ok(x.checks.length>0);
+  }finally{x.rt.dispose();}
+ }
 });

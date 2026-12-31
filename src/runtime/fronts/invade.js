@@ -1,21 +1,7 @@
 /*! Open Historia — battlefields and fronts: troops sent into a country that is not in the war © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The ground of a battlefield is its two sides'. Everybody else's land is a
-// wall to it: no troop walks there and nothing is painted there. A country
-// comes INTO a war in two ways. The story says so, in the war ledger. Or
-// troops are SENT into it: a route drawn in the war room that goes well into
-// its land is an attack on it, and when the troops on that route come to its
-// border it is at war with their side. It joins the other side of their
-// battlefield, its land there is ground to be fought over, it raises troops,
-// and the frame grows as the fighting comes to its edge (day.js growIfNeeded).
-//
-// Only a route does it, and only by going INTO a country: a way that clips
-// the corner of a neighbour for less than ROUTE_INTO_KM attacks nobody, and
-// nothing a line of troops does by itself ever crosses such a border.
-//
-// Pure. The engine reads a route's countries when the route is put to its
-// troops (engine.js), and the war room reads them as soon as the route is
-// drawn, from the same ground, to say what sending troops along it means
-// (AI/frontApply.js routesIntoOthers).
+// Peacetime route warnings, historical order annotations and proximity
+// checks for transfers to another active front. Active-front movement
+// cannot add a belligerent. See routeAccess.js and engine.js checkRoute.
 
 import { MAX_ORDER_ATTACKS, ROUTE_INTO_KM } from "./constants.js";
 

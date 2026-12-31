@@ -46,7 +46,7 @@ export function prepareWorkshopRuntime({base,plan,service,output}){
  replacements.set("trusted-stage-receipt.json",bytes);
  const stage={verifiedFiles:receipt.runtimeFiles,inventorySha256:receipt.sourceClosureInventory,receiptSha256:hash(bytes)};
  const evidence=encode({
-  scope:"Private beta Workshop, portable campaign and flag client",
+  scope:"Private Workshop client with opt-in Community reports, administration and badges",
   previousEvidenceSha256:ad.ordinaryWorkshopEvidenceSha256,
   previousAdmissionSha256:plan.admissionSha256,
   hostEvidenceSha256:ad.hostEvidenceSha256,
@@ -54,13 +54,13 @@ export function prepareWorkshopRuntime({base,plan,service,output}){
   previousWorkshopServiceManifestSha256:"d4b953654247faf48026791c4a0603ada9d5dc11a02929510eba6c9d7f0fa8bd",
   previousWorkshopMigration:"20261218120500",stage,
   portableMigrationSha256:hash(fs.readFileSync(path.join(service,"database/access/portable_cloud_candidate.sql"))),
-  cloudEnabled:true,staffModeration:false,publicationAuthorized:false,
+  cloudEnabled:true,staffModeration:false,communityAdministrationClient:true,publicationAuthorized:false,
   limitations:"Client only. Requires separate service deployment and migration. No live verification, distribution or host activation."
  });
  replacements.set("ordinary-workshop-evidence.json",evidence);
  const admission=encode({...ad,schema:"erafield-connected-desktop-admission/12",
   communityLifecycle:{...ad.communityLifecycle,cloudEnabled:true},
-  reviewedBy:"erafield private beta | portable saves and flags",
+  reviewedBy:"erafield | Community client review",
   ordinaryWorkshopEvidenceSha256:hash(evidence),runtimeReceiptSha256:stage.receiptSha256,runtimeInventorySha256:stage.inventorySha256});
  replacements.set("admission.json",admission);
  const oldLaunch=fs.readFileSync(path.join(base,"payload",launchPath));

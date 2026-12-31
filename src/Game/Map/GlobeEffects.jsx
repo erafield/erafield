@@ -10,12 +10,13 @@ import {
 import {
   drawGlobeLighting,
   releaseGlobeLighting,
+  watchGlobeFrames,
 } from "./globeCanvasLighting.js";
 import {
   drawCelestialStars,
   releaseCelestialStars,
 } from "./globeCelestialCanvas.js";
-import { MAP_SETTING_KEYS, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS, useMapSettingDefaultOn, useMotionSetting } from "../../runtime/mapSettings.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { useWarRoom } from "./warRoomStore.js";
 
@@ -71,6 +72,7 @@ let sunWorldPosition = subsolarPoint();
 
 const GlobeEffects = ({ active }) => {
   const { current: map } = useMap();
+  const dayNightCycle = useMapSettingDefaultOn(MAP_SETTING_KEYS.dayNightCycle);
   // Off by the player's switch, or by the system's reduced-motion setting. And
   // while the war room is open: there the map is being read and drawn on, and a
   // planet that turns by itself under a route half drawn is in the way.
@@ -122,11 +124,11 @@ const GlobeEffects = ({ active }) => {
       markInteraction();
       const wasMoving = mapInstance.isMoving();
       mapInstance.stop?.();
-      if (!wasMoving) syncVisuals(true);
+      if (!wasMoving) syncVisuals({ forceLighting: true });
     };
     mapCanvas.addEventListener("pointerdown", interruptAutoRotation, true);
 
-    const syncVisuals = (forceLighting = false) => {
+    const syncVisuals = ({ forceLighting = false, moved = false } = {}) => {
       if (disposed || contextLost || !mapInstance.style) return;
       const now = performance.now();
       // The real Earth's terminator creeps ~0.25°/minute; recalculating the sun
@@ -200,9 +202,9 @@ const GlobeEffects = ({ active }) => {
         }
       }
 
-      if (projectionTransition > 0) {
+      if (dayNightCycle && projectionTransition > 0) {
         const lightingDelay = lightingFrameMs - (now - lastLightingDraw);
-        if (forceLighting || lightingDelay <= 0) {
+        if (moved || forceLighting || lightingDelay <= 0) {
           if (lightingTimer) clearTimeout(lightingTimer);
           lightingTimer = 0;
           lastLightingDraw = now;
@@ -219,13 +221,13 @@ const GlobeEffects = ({ active }) => {
             terrainRadii: terrainSurfaceRadii(mapInstance),
             // Main thread only for a camera that is being moved; the idle
             // spin goes to the lighting worker at the interactive size.
-            immediate: !autoRotationActive && mapInstance.isMoving(),
+            immediate: moved || (!autoRotationActive && mapInstance.isMoving()),
             interactive: autoRotationActive || mapInstance.isMoving(),
           });
         } else if (!lightingTimer) {
           lightingTimer = window.setTimeout(() => {
             lightingTimer = 0;
-            syncVisuals(true);
+            syncVisuals({ forceLighting: true });
           }, lightingDelay);
         }
       } else if (lightingVisible) {
@@ -278,12 +280,7 @@ const GlobeEffects = ({ active }) => {
     };
     resumeRotateRef.current = startRotateLoop;
 
-    const handleRender = () => syncVisuals(false);
-    const handleMovementEnd = () => {
-      if (!autoRotationActive) syncVisuals(true);
-    };
-    mapInstance.on("render", handleRender);
-    mapInstance.on("moveend", handleMovementEnd);
+    const stopWatchingFrames = watchGlobeFrames(mapInstance, syncVisuals, () => autoRotationActive);
     const handleContextLost = () => {
       contextLost = true;
       cancelAnimationFrame(frameId);
@@ -309,7 +306,7 @@ const GlobeEffects = ({ active }) => {
     mapCanvas.addEventListener("webglcontextrestored", handleContextRestored);
     syncVisuals();
     startRotateLoop();
-    const liveSunTimer = window.setInterval(() => syncVisuals(true), LIVE_SUN_REFRESH_MS);
+    const liveSunTimer = window.setInterval(() => syncVisuals({ forceLighting: true }), LIVE_SUN_REFRESH_MS);
 
     return () => {
       disposed = true;
@@ -317,8 +314,7 @@ const GlobeEffects = ({ active }) => {
       cancelAnimationFrame(frameId);
       clearInterval(liveSunTimer);
       clearTimeout(lightingTimer);
-      mapInstance.off("render", handleRender);
-      mapInstance.off("moveend", handleMovementEnd);
+      stopWatchingFrames();
       for (const event of interactionEvents) mapInstance.off(event, markInteraction);
       mapCanvas.removeEventListener("pointerdown", interruptAutoRotation, true);
       mapCanvas.removeEventListener("webglcontextlost", handleContextLost);
@@ -326,7 +322,7 @@ const GlobeEffects = ({ active }) => {
       releaseCelestialStars(starsCanvas);
       releaseGlobeLighting(lightingCanvas);
     };
-  }, [active, map]);
+  }, [active, map, dayNightCycle]);
 
   return null;
 };

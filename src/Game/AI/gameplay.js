@@ -1,6 +1,11 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { membershipGuidanceLine } from "../../runtime/institutionMembershipContext.js";
 import { isPolityLandless } from "../../runtime/gameState.js";
+import { resolveTaskFallbackEntries } from "./providerConfig.js";
+import { autoReachedStop, checkHistoryWindow, confirmHistoryReceipts, historyAutoInstruction, isHistoryEvent, planHistoryJump } from "./historyJump.js";
+import { forgetHistoryRecovery, historyScope } from "./historyRecovery.js";
+import { HISTORY_SPENDER, askForHistory, prepareHistoryPlan } from "./historyAdjudication.js";
+import { historyProjectionProof, projectHistoryWorld, verifyHistoryProjection } from "./historyProjection.js";
 import { nextTask } from "../../runtime/nextTask.js";
 import { primeRuntimeCountryStats, getRuntimeValue } from "../../runtime/runtimeStore.js";
 import { statsPublicationScope, sameStatsPublicationScope } from "../../runtime/statsPublicationScope.js";
@@ -191,7 +196,7 @@ import {
 import { readEventRange, eventWritingReminder, checkEventLengths } from "./eventLength.js";
 import { collapseRepeatedWorldContext, collapseRepeatsInsideJob, templateAlreadySays } from "./promptDedupe.js";
 import {
-  PROJECT_EFFECTS_RULE,
+  projectEffectsRule,
   buildJumpProjectsDirective,
   buildJumpProjectsRules,
   JUMP_PROJECTS_RULES_HEADING,
@@ -206,6 +211,7 @@ import {
   describeOutcomes,
   projectStatTargetIssue,
   describeProjectStatTargets,
+  militaryProjectTargets,
   projectOpsContainPlan,
   ownerMeans,
   projectFundingMode,
@@ -215,7 +221,8 @@ import {
   worldProjectGate,
 } from "../../runtime/projectEngine.js";
 import { publicProjectOutcomes } from "../../runtime/projectDisclosure.js";
-import { buildProjectPlanRequest, reviewProjectPlanCandidate } from "./projectPlanReview.js";
+import { buildProjectPlanRequest, reviewProjectPlanCandidate, militaryReformBrief, proposedMilitaryReform } from "./projectPlanReview.js";
+import { availableMilitaryReforms, reviewedMilitaryReform } from "../../runtime/militaryReform.js";
 import { settleProjectTerritoryWorld } from "../../runtime/projectTerritorySettlement.js";
 import { filterBoundLedgerUpdatesToKeptEvents, keepWarRecordsBeyondEvents } from "./ledgerEventBinding.js";
 import { screenBoundLedgerProvenance } from "./ledgerProvenance.js";
@@ -235,7 +242,8 @@ import { spiesOnPlayersOf, whoSpiesBlock } from "./spiesOnPlayers.js";
 import { extractJsonPayload, parseWithoutTrailingFields, unwrapMimickedToolCall } from "./jsonSalvage.js";
 import { OUTPUT_LIMIT_MESSAGE, REASONING_ONLY_MESSAGE, REASONING_ONLY_NOTE, UNPARSEABLE_STRUCTURED_TEXT_MESSAGE, isUnreachableError } from "./providerErrors.js";
 import { isCancelAllAbort } from "./aiRequestControl.js";
-import { isChatVisibleTo, withoutPlayerParticipant } from "./chatVisibility.js";
+import { withoutPlayerParticipant } from "./chatVisibility.js";
+import { sharedChatView, sharedPeaceOffer } from "./chatAudience.js";
 import { SIMULATION_AUDIENCE, audienceSeesReport, audienceStoleReport, viewerAudience } from "./audience.js";
 import { buildTargetDossierKernel, buildTargetStatsTerritorialBasisKernel } from "./countryStatsWorkerKernel.js";
 import { buildTargetLedgerLines } from "./targetDossier.js";
@@ -299,12 +307,11 @@ import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../../runtim
 import { compactFeedVariables, feedHistoryOptions, isVoxFeed } from "./voxFeed.js";
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
-import { airOn, frontsOn, naviesOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
-import { placeStrikes } from "./frontTurn.js";
-import { engineerLines } from "../../runtime/fronts/engineer.js";
+import { airOn, frontsOn, naviesOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
+import { placeStrikes, frontWorldReaders } from "./frontTurn.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
+import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, prepareHomeFormations, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, recruitAtHome, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
 import { answerPeaceProposal, offerPeace, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
@@ -312,6 +319,7 @@ import { breakAgreement, settleAgreementEnds, settleAgreementStarts, turnAgreeme
 import { GROUP_DIPLOMACY_RULE, describeGroupLeaderBrief, describeGroupStanding } from "./groupDealTalk.js";
 import { TREATIES_FIELD, describeTableTreaties, readTreaty, treatyAgreement } from "./treatyTalk.js";
 import { tableTreatiesWorld, uniqueAgreementId } from "./tableTreaties.js";
+import { DEFENCE_TYPES, defenceError, treatyReplyState } from "../../runtime/defenceAgreements.js";
 import { answerTreaty, recordDraftedTreaty } from "../../runtime/treatyOffers.js";
 import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { groupPartyKey, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
@@ -322,9 +330,13 @@ import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
+import { shippingBrief, afterMaritimeTurn } from "../../runtime/naval/maritimeRules.js";
+import { advanceForeignForces } from "../../runtime/foreignForces.js";
+import { captureWarHistory } from "../../runtime/warArchive.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
-import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
+import { openOfferBetween, peaceReplyKey, readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
+import { aidBrief } from "../../runtime/militaryAid.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
@@ -381,7 +393,7 @@ import {
   isProjectOpen,
   plantedOn,
 } from "../../runtime/projects.js";
-import { activeSpies, applySpyOps, espionageBrief, intelligenceOf, interceptTableOf, isIntelligenceRated, mapInterceptTables, normalizeIntelligenceRating, normalizeIntercepts, normalizeSpies, planCovertOperations, publicExpulsionLines, redactText, resolveEspionage, signalClarity, spymastersOf, spyServicesOf, withInterceptTable } from "../../runtime/spycraft.js";
+import { foreignWatch, activeSpies, applySpyOps, espionageBrief, intelligenceOf, interceptTableOf, isIntelligenceRated, mapInterceptTables, normalizeIntelligenceRating, normalizeIntercepts, normalizeSpies, planCovertOperations, publicExpulsionLines, redactText, resolveEspionage, signalClarity, spymastersOf, spyServicesOf, withInterceptTable } from "../../runtime/spycraft.js";
 import { syncBoardsWithAgents } from "../../runtime/agentBoards.js";
 import { boardSeenBy, withBoardsHome, withBoardsLent } from "../../runtime/seatBoards.js";
 import { assertPoliticalLandscapeConsistency, normalizePoliticalLandscape } from "../../runtime/politics.js";
@@ -598,18 +610,19 @@ import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn } from "../../r
 import { AI_FIRST_BYTE_TIMEOUT_MS, AI_IDLE_TIMEOUT_MS, createIdleDeadline, runWithIdleDeadline } from "./idleDeadline.js";
 import { REPAIR_STOP_TIME_BUDGET, runBoundedRepairCall } from "./repairCall.js";
 import { isDebugLogVerbose, logDebugEvent } from "../../runtime/debugLog.js";
-import { isFallbackListConfigured } from "./providerConfig.js";
+import { fallbackListAnswersGameCalls, isFallbackListConfigured } from "./providerConfig.js";
+import { localStaffReply } from "./warRoomLocal.js";
 import { assertCampaignUnchanged, campaignChanged } from "../../runtime/campaignGuard.js";
 import { HELD_TURN_STALE_NOTE, heldTurnOutdated, mergeActionsAtCommit, restorePointProblem, restorePointsFor, storedActionsForMerge } from "../../runtime/turnCommit.js";
 import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
 import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGameParkedTurn } from "../../runtime/library.js";
 import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
 import { getActiveFeatures, getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
-import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
+import { describeIntervention, journalTurn, remapIntervenedHistory, truncateTurn } from "./intervene.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
 import { checkCouncilProposals, partitionInstitutionChatActions } from "./institutionChatActions.js";
 import { parseInstitutionLifecycleResponsesJson, partitionInstitutionLifecycleChatActions } from "./institutionLifecycleChatActions.js";
-import { commitInstitutionalChatGovernanceBatch, commitInstitutionalDiplomaticReply, commitInstitutionBallotSettlement, commitInstitutionGovernanceCommand } from "../../runtime/institutionalGovernance.js";
+import { commitInstitutionalChatGovernanceBatch, commitInstitutionBallotSettlement, commitInstitutionGovernanceCommand } from "../../runtime/institutionalGovernance.js";
 import { prepareInstitutionAgenda } from "../../runtime/institutionAgendaWork.js";
 import { captureCouncilInteractiveFloor } from "../../runtime/institutionDialogueThread.js";
 import { selectInstitutionCouncilWork } from "../../runtime/institutionCouncilScheduling.js";
@@ -626,7 +639,6 @@ import {
   interactiveInstitutionBallotDirective,
   routeAutonomousBallotVotes,
 } from "./institutionAutonomy.js";
-import { buildIdleInstitutionRoutingContext, resolveIdleInstitutionRoute } from "./institutionIdleRouting.js";
 import {
   GOVERNMENT_BACKGROUND_FUNCTION,
   buildIdleDiplomacyPoliticalDecisionSet,
@@ -646,7 +658,7 @@ import { gmChangesForRound, normalizeReminders, recordGmChange, renderGmChangeNa
 import { describeGoalForSimulation, describeGoalForSuggestions, describeGoalsForSimulation, playerGoalEntryOf, playerGoalOf, withGoalProgress } from "../../runtime/playerGoal.js";
 import { describeFormerGovernmentGoals } from "../../runtime/playerControlGoals.js";
 import { hasActorControl, playerActionsFor, playerChatsFor, playerWriteOptions, scopedActionBundle, assertActorActionReferences, settleActorActions } from "../../runtime/playerControlActions.js";
-import { actorStamp } from "../../../server/runtimeActorTransition.js";
+import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { captureGmReviewBasis, assertGmReviewBasis, assertGmCommitBasis } from "./gmReview.js";
 import { createSkipPhases, describeReviewJobs, formatSkipPhases } from "./skipPhases.js";
 import { createStreamedEventReader } from "./streamedEvents.js";
@@ -686,7 +698,6 @@ import {
   eventsFromLegacyChat,
   normalizeChatEvents,
   projectChatThread,
-  threadAsSeenBy,
 } from "../../runtime/chatThreads.js";
 import { describeReportsForPrompt, normalizeReportOp } from "../../runtime/reports.js";
 import {
@@ -723,6 +734,8 @@ import {
   prepareNativeScriptedOutcomes,
   bindNativeScriptedOutcomes,
   verifyNativeScriptedRecords,
+  applyScriptedMilitaryModifiers,
+  scriptedMilitaryBattleWorld,
   verifyNativeScriptedCoverage,
   remapNativeScriptedOutcomes,
   verifyNativeScriptedOutcomes,
@@ -1780,7 +1793,9 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   }
   // The player's and its enemies' military figures, which a turn moves (runtime/militaryStanding.js).
   if (wants("playerPolityMilitaryContext")) {
-    variables.playerPolityMilitaryContext = describeMilitaryStanding(bundle.world && typeof bundle.world === "object" ? bundle.world : {}, normalizeString(bundle.game.country), { people });
+    variables.playerPolityMilitaryContext = describeMilitaryStanding(bundle.world && typeof bundle.world === "object" ? bundle.world : {}, normalizeString(bundle.game.country), {
+      people, date: bundle.game.gameDate, startDate: bundle.game.startDate,
+    });
   }
   // A time skip states the doctrine once, among its standing rules.
   if (wants("unitsSummary") && !JUMP_TASK_KEYS.has(taskKey)) {
@@ -2111,6 +2126,8 @@ function lazyLookupContext(bundle, { audience = SIMULATION_AUDIENCE, renderedReg
           events: bundle?.events,
           chats: bundle?.chats,
           units: normalizeArray(world.units),
+          gameDate: bundle?.game?.gameDate,
+          startDate: bundle?.game?.startDate,
           player: normalizeString(bundle?.game?.country),
           audience,
           groups: isActiveFeatureEnabled("groups"),
@@ -3031,7 +3048,7 @@ const noteUndeployedPosts = ({ placing, world, gazetteer, formations, receipt })
 // A scenario's own stats sheet, or its own strategic indices, as every task that
 // authors stats is told them.
 const scenarioStatSheetDirective = (statSheetDefinition, growthRules = []) => `[Scenario National Stats Sheet — LIVE]
-This scenario REPLACES Open Historia's standard modern visible National Stats sheet with a scenario-defined sheet. Do not invent unlisted modern statistics. Independently authored values are persistent campaign canon and use their exact machine keys. Values are ABSOLUTE, never deltas. On ordinary time skips update only genuinely changed readings: independent values under customStats, scenario-bound canonical scalar owners in their advertised native stats fields, and backend stocks/ratios under backend. Native GDP growth is annual percent even when the displayed card is monthly (convert an effective monthly rate m to 100*((1+m/100)^12-1)). Do not write derived totals, aliases, or duplicate readings. For countryStatSheet follow the native assessment authority: required missing readings and only authorized changed fields. Rows marked READ-ONLY native are projections of the canonical country backend and must NEVER be written as customStats, regardless of their label or machine key.
+This scenario REPLACES erafield's standard modern visible National Stats sheet with a scenario-defined sheet. Do not invent unlisted modern statistics. Independently authored values are persistent campaign canon and use their exact machine keys. Values are ABSOLUTE, never deltas. On ordinary time skips update only genuinely changed readings: independent values under customStats, scenario-bound canonical scalar owners in their advertised native stats fields, and backend stocks/ratios under backend. Native GDP growth is annual percent even when the displayed card is monthly (convert an effective monthly rate m to 100*((1+m/100)^12-1)). Do not write derived totals, aliases, or duplicate readings. For countryStatSheet follow the native assessment authority: required missing readings and only authorized changed fields. Rows marked READ-ONLY native are projections of the canonical country backend and must NEVER be written as customStats, regardless of their label or machine key.
 
 ${describeStatSheetDefinition(statSheetDefinition)}${growthRules.length ? "\n\nFrozen campaign compound relationships (native clock, not a new AI task): " + growthRules.map(rule => rule.rateKey + " (%/" + rule.period + ") -> " + rule.targetKey).join("; ") + ". The clock already compounds elapsed growth. Do not write routine elapsed stock changes. Only explicit dated exceptional absolute shocks or missing baselines may change those stock readings; assess changed drivers prospectively." : ""}
 
@@ -3130,6 +3147,7 @@ const buildJumpStaticRules = async (variables = {}) => {
     `${WHAT_CHATS_BIND_HEADING}\n${WHAT_CHATS_BIND} A thread's standing memory comes with its latest words below.`,
     // (Telling only the transports the Wars feature has on: FRONT_ORDER_LINES_BLOCK with all of them.)
     frontsOn() ? frontOrderLinesBlock(transportMediaOn()) : "",
+    frontsOn() ? FORMATION_RULE : "",
     espionage && spiedOn ? whoSpiesBlock(humanCountriesOf(game)) : "",
     espionage ? buildSpyOrdersDirective(playerName) : "",
   ].filter(Boolean).join("\n\n");
@@ -3439,6 +3457,8 @@ ${briefs[0]}`);
   // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
+  const traffic = shippingBrief(variables.frontsForecast?.sea?.trafficDays?.length ? {maritimeTraffic:variables.frontsForecast.sea.trafficDays.at(-1).report} : world);
+  if(traffic)blocks.push(traffic);
   // What the game itself does about alliances, weariness, peace and reparations (peacePrompt.js): "" in a world with none of them.
   const peace = buildPeaceBlock({ world, game, players: humanCountriesOf(game) });
   if (peace) blocks.push(peace);
@@ -4522,6 +4542,7 @@ const runJsonTask = async (taskKey, {
           signal: controller.signal,
           tool,
           allowFastTurn,
+          preferTurnJson: allowFastTurn && outputAttempt === 1,
           ...(feedRetryMode ? { feedRetryMode } : {}),
           // Lookup rounds re-evaluate the prompt, so each one restarts the long
           // first-byte window rather than being timed as a stalled answer. The
@@ -6002,7 +6023,7 @@ const segmentHeldError = ({ cause, completedSegments, segmentCount, segmentIndex
       + `${completedSegments === 1 ? "is" : "are"} still here`;
   const error = new Error(
     `Segment ${segmentIndex + 1} of ${segmentCount} of this jump failed, so nothing has been saved: `
-    + `${cause?.message || "the AI returned no usable answer"}. ${kept}. `
+    + `${(cause?.message || "the AI returned no usable answer").replace(/\.+$/, "")}. ${kept}. `
     + "Retry that segment to carry on from where it stopped, or discard the turn — the game stays on "
     + "its current date either way.",
   );
@@ -6357,6 +6378,11 @@ const IMPLICIT_WHOLE_COUNTRY_LIMIT = 3;
 // it two or three times: once per resolver call (transfers, then control ops
 // through the same resolver) and again for the placement gazetteer.
 // validateGeneratedWorldChanges shares one reader across all three.
+const intakeChart = (events, world, game, campaignId) =>
+  frontsOn() && (events.some(event=>event.impacts?.unitOps?.length) || world.units?.some(unit=>unit.status==="pending" || unit.frontService?.post) || world.agreements?.some(a=>a?.status==="active" && (a.effects?.defence?.posting || a.effects?.defence?.volunteers)))
+    ? warRoomChartFor({world,game,campaignId,loadRegions:createRenderedRegionsReader()})
+    : null;
+
 const createRenderedRegionsReader = () => {
   let read = null;
   const reader = () => {
@@ -8863,6 +8889,7 @@ export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => 
       expectedGameId: campaignId,
       ...(hasActorControl(game)?{expectedRestoreActor:actorStamp(game)}:{}),
     });
+    forgetHistoryRecovery(campaignId);
     // The agents' file as it stood before the turn — the traffic and the stolen
     // copies the turn filed go with it. Either way, a copy of a document the
     // restored file no longer holds as stolen is taken out (reportDelivery.js).
@@ -9219,6 +9246,79 @@ const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, h
   return { world: nextWorld, colors: nextColors, renamedPolities };
 };
 
+const spyServicesForTurn = (worldWithImpacts, baseGame, result) => {
+  // Hostility is read from the ledgers (this is the only place it is derived;
+  // spycraft.js takes what it is handed): an active war against the player is 1,
+  // a ceasefire 0.55, a relation at -70 or worse 0.6, at -40 or worse 0.4, and a
+  // pariah reputation 0.35. foreignDeployChance reads the number; `hostile` is
+  // the boolean it still accepts. detectionChance / suspicionChance stay
+  // independent of the relationship - they are about the two services.
+  const espionageIdentityIndex = buildPolityIdentityIndex(worldWithImpacts);
+  const canonicalEspionagePolity = (name) => canonicalCampaignPolity(name, worldWithImpacts, espionageIdentityIndex);
+  // Worked out against one polity: the player's, and in a shared game each
+  // other person's in turn (resolveEspionage's candidatesFor). Who tries is the
+  // model's to say for the player (spiesOnPlayer, "[Who Spies on the Player]"):
+  // only those it named, each at least as keen as a bitter rival. Where it said
+  // nothing (an older prompt, a canned turn), and for the other people of a
+  // shared game, only polities the ledgers set against that person: never every
+  // polity on the map, which sent agents from places with no reason to.
+  const spiesNamed = Array.isArray(result.spiesOnPlayer) ? result.spiesOnPlayer : null;
+  // With several people playing the skip names each one's would-be spies, a
+  // line a player (spiesOnPlayers.js): a player it gave no line keeps the
+  // ledgers' rivals, as every guest did before.
+  const spiedPeople = humanCountriesOf(baseGame);
+  const spiesNamedFor = spiedPeople.length > 1 ? spiesOnPlayersOf(result.spiesOnPlayerText, spiedPeople) : null;
+  const namedAgainst = (person) => (spiesNamedFor
+    ? [...spiesNamedFor].find(([player]) => regionKey(player) === regionKey(person))?.[1] ?? null
+    : spiesNamed);
+  const NAMED_SPY_KEENNESS = 0.5;
+  const espionageCandidatesAgainst = (playerLedgerPolity, named = null) => [...new Set([
+    ...(named ?? [
+      ...normalizeArray(worldWithImpacts.wars).flatMap((war) => [...normalizeArray(war?.sideA), ...normalizeArray(war?.sideB)]),
+      ...normalizeArray(worldWithImpacts.relations).flatMap((relation) => [relation?.a, relation?.b]),
+      ...Object.keys(worldWithImpacts.internationalReputation ?? {}),
+    ]),
+  ].map(canonicalEspionagePolity).filter((name) => name && name !== playerLedgerPolity))].map((polity) => {
+    let hostility = 0;
+    for (const war of normalizeArray(worldWithImpacts.wars)) {
+      const sideA = new Set(normalizeArray(war?.sideA).map(canonicalEspionagePolity));
+      const sideB = new Set(normalizeArray(war?.sideB).map(canonicalEspionagePolity));
+      const opponents = (sideA.has(playerLedgerPolity) && sideB.has(polity)) || (sideB.has(playerLedgerPolity) && sideA.has(polity));
+      if (!opponents) continue;
+      if (war.status === "active") { hostility = 1; break; }
+      if (war.status === "ceasefire") hostility = Math.max(hostility, 0.55);
+    }
+    if (hostility < 1) {
+      for (const relation of normalizeArray(worldWithImpacts.relations)) {
+        const a = canonicalEspionagePolity(relation?.a);
+        const b = canonicalEspionagePolity(relation?.b);
+        if (!((a === playerLedgerPolity && b === polity) || (b === playerLedgerPolity && a === polity))) continue;
+        const score = Number(relation?.score);
+        if (Number.isFinite(score) && score <= -70) hostility = Math.max(hostility, 0.6);
+        else if (Number.isFinite(score) && score <= -40) hostility = Math.max(hostility, 0.4);
+      }
+      if (Number(worldWithImpacts.internationalReputation?.[polity] ?? 50) <= 30) hostility = Math.max(hostility, 0.35);
+    }
+    if (named) hostility = Math.max(hostility, NAMED_SPY_KEENNESS);
+    return { polity, hostility, hostile: hostility >= 0.75 };
+  }).filter((candidate) => named || candidate.hostility > 0);
+  const espionageCandidatesFor = (person) => espionageCandidatesAgainst(canonicalEspionagePolity(person), namedAgainst(person));
+  const espionageCandidates = espionageCandidatesAgainst(canonicalEspionagePolity(baseGame.country), namedAgainst(baseGame.country));
+  return { canonicalEspionagePolity, playerPolity: normalizeString(baseGame.country),
+    candidates: espionageCandidates, playerPolities: spiedPeople, candidatesFor: espionageCandidatesFor };
+};
+
+// The active front and the turn writer use the same dated foreign reports.
+// A newly declared war or a newly hostile relation cannot recruit an agent in the past.
+const watchForFronts = (world, game, toDate, result = {}) => {
+  if (!frontsOn() || !isActiveFeatureEnabled("espionage")
+      || !normalizeArray(world?.battlefields).some((row) => row?.status === "active")
+      || !(diffGameDays(game?.gameDate, toDate) > 0)) return null;
+  return foreignWatch(world, spyServicesForTurn(world, game, result), {
+    startDate: game.startDate, fromDate: game.gameDate, toDate,
+  });
+};
+
 const applySimulationResult = async ({
   baseActions,
   baseChats,
@@ -9266,6 +9366,7 @@ const applySimulationResult = async ({
   // impacts, or land in this turn's record (also see the [New Developments Only]
   // directive in buildTemplateVariables).
   const priorEvents = normalizeEvents(baseEvents);
+  const intervenedSources = result.intervenedHistory ? structuredClone([...priorEvents, ...normalizeArray(result.events)]) : null;
   // The events the player watched arrive but that will not be on the timeline,
   // kept as cards so they do not simply vanish (runtime/filedEvents.js): the
   // segments' screen first, then the repeats and the curator below.
@@ -9598,9 +9699,11 @@ const applySimulationResult = async ({
   // (A phase of its own, and then back to whatever this was a part of.)
   const phaseBeforeWar = phases?.current ?? "";
   phases?.enter("recordingWar");
+  const watch = watchForFronts(baseWorld, baseGame, nextGame.gameDate, result);
   const turnFronts = await applyTurnFronts({
+    foreignReports: watch?.changes,
     baseGame,
-    baseWorld,
+    baseWorld: scriptedMilitaryBattleWorld(authoredNativeOutcomes, baseWorld, freshEvents, baseGame, nextGame.gameDate),
     campaignId,
     events: freshEvents,
     // The skip was asked for with its period already fought and told.
@@ -9686,9 +9789,15 @@ const applySimulationResult = async ({
   const projectTurn = ["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
     ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round })
     : null;
+  const formationChart=await intakeChart(freshEvents,baseWorld,baseGame,campaignId);
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
+    formationContext: {
+      chart: formationChart,
+      readers:frontWorldReaders(baseWorld),date:nextGame.gameDate,
+      protectedOwners:humanCountriesOf(baseGame),fromDate:baseGame.gameDate,toDate:nextGame.gameDate,
+    },
     requirePoliticalActorOps: ["jump", "auto"].includes(result.mode),
     scriptedPoliticalOutcomes: authoredNativeOutcomes,
     projectTurn,
@@ -9710,6 +9819,8 @@ const applySimulationResult = async ({
     },
     world: {
       ...baseWorld,
+      // Let renames and removals also apply to agents deployed before the final day.
+      ...(watch ? { spies: watch.spies } : null),
       // The battlefields as the front engine left them. Written before the
       // events are applied, so that a country or a group an event renames is
       // renamed on its battlefields with everything else.
@@ -9724,9 +9835,12 @@ const applySimulationResult = async ({
         : null),
       // And the battles its fleets fought, for the map to mark (runtime/naval/record.js); those of older turns are let go.
       ...(turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnFronts.sea?.battles, nextGame.round) } : null),
-      ...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised } : null),
+      ...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised,
+        ...(turnFronts.sea.refits ? { navalRefits: turnFronts.sea.refits } : {}) } : null),
       // And the walls as the fighting left them: their breaches and wear (runtime/fronts/walls.js).
-      ...(turnFronts?.fortifications?.length ? { fortifications: withFrontFortifications(baseWorld?.fortifications, turnFronts.fortifications) } : null),
+      ...(turnFronts?.fortifications?.length || turnFronts?.newLines?.length ? {
+        fortifications: withFrontFortifications([...normalizeArray(baseWorld?.fortifications), ...normalizeArray(turnFronts.newLines)], turnFronts.fortifications),
+      } : null),
       // And the water frozen this turn, for the map to show as ice (runtime/fronts/climate.js).
       ...(turnFronts ? { frozenRegions: normalizeArray(turnFronts.frozen) } : null),
       // And each climate zone's weather on the day the turn lands, drawn from the campaign's own seed as the
@@ -9779,24 +9893,17 @@ const applySimulationResult = async ({
       ].slice(0, 12),
     },
   });
+  // Receipts, replay and movement budgets must describe admitted operations only.
+  for (const decision of [...(impactMerge.formationDecisions??[])].reverse()) {
+    if (decision.accepted) continue;
+    const event=freshEvents.find(row=>row.id===decision.eventId);
+    if (event) event.impacts.unitOps.splice(decision.index,1);
+    noteReceipt(receipt,"dropped","Formation order declined. "+decision.reason);
+  }
   // `let`: a Project the board pass completes can recolour a polity too.
   let nextColors = impactMerge.colors;
   let impactedWorld = applyNativeCapitalOutcomes(authoredNativeOutcomes, impactMerge.world);
-  // EXPERIMENT, in the lab: where the lab's own staff leads the land war (frontsGate.js strategyNetOn), the
-  // countries nobody plays have an engineer too (runtime/fronts/engineer.js): one outmatched on a battlefield has
-  // a fortified line built behind its front, by the very op a person's war room sends, on its own ground only.
-  if (turnFronts?.battlefields && strategyNetOn()) {
-    try {
-      const chart = await warRoomChartFor({ world: impactedWorld, game: nextGame, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
-      if (chart) {
-        const engineered = engineerLines(impactedWorld, { players: humanCountriesOf(nextGame), date: nextGame.gameDate, chart });
-        impactedWorld = engineered.world;
-        if (engineered.built.length) logDebugEvent("turn", `Fronts: ${engineered.built.map((line) => `${line.owner} began a level ${line.level} line of ${line.km} km before ${line.battlefield} (${line.days} days)`).join("; ")}.`, engineered.built);
-      }
-    } catch (error) {
-      console.warn("[fronts] no line could be planned for the countries nobody plays this turn.", error);
-    }
-  }
+  impactedWorld = applyScriptedMilitaryModifiers(authoredNativeOutcomes, impactedWorld, baseGame.startDate, impactMerge.renamedPolities);
   // A polity renamed this turn — by an event's polityChanges, or a record whose
   // display name still differed from its key — is re-keyed everywhere the world
   // state does not carry: the game's own polity, the queued orders, the chats
@@ -9836,6 +9943,8 @@ const applySimulationResult = async ({
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
   impactedWorld = withBlockadeEconomy(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
+  const traffic = turnFronts?.sea?.trafficDays?.at(-1)?.report;
+  if (traffic || impactedWorld.maritimeTraffic) impactedWorld={...impactedWorld,maritimeTraffic:traffic??null};
   // And what the war room's air strikes did (runtime/fronts/airStrike.js): kept for the war room, the war stats and
   // the map, a structure struck damaged or destroyed, a city struck its people killed and its country's economy hurt.
   impactedWorld = withAirStrikes(impactedWorld, turnFronts, { round: nextGame.round, date: baseGame.gameDate, patch: applyCountryStatPatchToWorld });
@@ -9845,7 +9954,7 @@ const applySimulationResult = async ({
   if (turnFronts) impactedWorld = withoutBattlefieldDisputes(impactedWorld);
   // And a contest on a battlefield's ground that nothing holds up any more is cleared: its side is nowhere near
   // (frontTurn.js checkContests). A contest of Brest stood for good deep in the Soviet Union (2026-11-10).
-  if (turnFronts?.expiredContests?.length) impactedWorld = withoutClaimants(impactedWorld, turnFronts.expiredContests);
+  if (turnFronts?.expiredContests?.length) impactedWorld = withoutClaimants(impactedWorld, turnFronts.expiredContests, { contestsOnly: true });
 
   // Live institution lifecycle effects ride the SAME events that narrate them.
   // Geography/unit/report reducers remain in gameState; membership needs chats
@@ -9912,10 +10021,15 @@ const applySimulationResult = async ({
         toDate: nextGame.gameDate,
         round: nextGame.round,
         movedAt: movedThisTurn,
+        skipUnitIds: turnFronts?.sea?.maritimeUnits ?? [],
         // (Reading the map for it took about a second of every turn, most of them with no patrol to ask it.)
         onWater: standingOrdersAskWater(impactedWorld) ? await waterTestFor(impactedWorld) : null,
       },
-    ), result.clearActions ? plannedActionSnapshot : [], { queuedActions: result.clearActions ? plannedActionSnapshot : null }),
+    ), result.clearActions ? plannedActionSnapshot : [], {
+      queuedActions: result.clearActions ? plannedActionSnapshot : null,
+      formationContext:{chart:formationChart,date:nextGame.gameDate,readers:frontWorldReaders(impactedWorld)},
+      onRefused:(unit,reason)=>noteReceipt(receipt,"dropped","Deployment declined for "+unit.name+". "+reason),
+    }),
     { playerCode: baseGame.country, playerCodes: humanCountriesOf(baseGame) },
   );
 
@@ -9939,86 +10053,28 @@ const applySimulationResult = async ({
     limit: Infinity,
   });
   worldWithImpacts = warMerge.world;
+  if (frontsOn() && formationChart) {
+    worldWithImpacts = advanceForeignForces(worldWithImpacts, nextGame.gameDate, formationChart?.landingMap ? { ...formationChart, landingMap:{ ...formationChart.landingMap, holderOf: id => Object.hasOwn(worldWithImpacts.regionOwnershipOverrides ?? {}, id) ? worldWithImpacts.regionOwnershipOverrides[id] : formationChart.landingMap.holderOf(id) } } : formationChart, { players: humanCountriesOf(baseGame), readers: frontWorldReaders(worldWithImpacts) });
+  }
 
-  // Espionage resolves on the world the whole turn produced - after the standing
-  // orders above have advanced, so an agent's round is decided against where the
-  // fleets actually ended up rather than where they started - deterministically
-  // (keyed on the round), and its consequences are EVENTS the model reads next
-  // turn: an exposed ring, a suspected agent.
-  //
-  // Hostility is read from the ledgers (this is the only place it is derived;
-  // spycraft.js takes what it is handed): an active war against the player is 1,
-  // a ceasefire 0.55, a relation at -70 or worse 0.6, at -40 or worse 0.4, and a
-  // pariah reputation 0.35. foreignDeployChance reads the number; `hostile` is
-  // the boolean it still accepts. detectionChance / suspicionChance stay
-  // independent of the relationship - they are about the two services.
-  const espionageIdentityIndex = buildPolityIdentityIndex(worldWithImpacts);
-  const canonicalEspionagePolity = (name) => canonicalCampaignPolity(name, worldWithImpacts, espionageIdentityIndex);
-  // Worked out against one polity: the player's, and in a shared game each
-  // other person's in turn (resolveEspionage's candidatesFor). Who tries is the
-  // model's to say for the player (spiesOnPlayer, "[Who Spies on the Player]"):
-  // only those it named, each at least as keen as a bitter rival. Where it said
-  // nothing (an older prompt, a canned turn), and for the other people of a
-  // shared game, only polities the ledgers set against that person: never every
-  // polity on the map, which sent agents from places with no reason to.
-  const spiesNamed = Array.isArray(result.spiesOnPlayer) ? result.spiesOnPlayer : null;
-  // With several people playing the skip names each one's would-be spies, a
-  // line a player (spiesOnPlayers.js): a player it gave no line keeps the
-  // ledgers' rivals, as every guest did before.
-  const spiedPeople = humanCountriesOf(baseGame);
-  const spiesNamedFor = spiedPeople.length > 1 ? spiesOnPlayersOf(result.spiesOnPlayerText, spiedPeople) : null;
-  const namedAgainst = (person) => (spiesNamedFor
-    ? [...spiesNamedFor].find(([player]) => regionKey(player) === regionKey(person))?.[1] ?? null
-    : spiesNamed);
-  const NAMED_SPY_KEENNESS = 0.5;
-  const espionageCandidatesAgainst = (playerLedgerPolity, named = null) => [...new Set([
-    ...(named ?? [
-      ...normalizeArray(worldWithImpacts.wars).flatMap((war) => [...normalizeArray(war?.sideA), ...normalizeArray(war?.sideB)]),
-      ...normalizeArray(worldWithImpacts.relations).flatMap((relation) => [relation?.a, relation?.b]),
-      ...Object.keys(worldWithImpacts.internationalReputation ?? {}),
-    ]),
-  ].map(canonicalEspionagePolity).filter((name) => name && name !== playerLedgerPolity))].map((polity) => {
-    let hostility = 0;
-    for (const war of normalizeArray(worldWithImpacts.wars)) {
-      const sideA = new Set(normalizeArray(war?.sideA).map(canonicalEspionagePolity));
-      const sideB = new Set(normalizeArray(war?.sideB).map(canonicalEspionagePolity));
-      const opponents = (sideA.has(playerLedgerPolity) && sideB.has(polity)) || (sideB.has(playerLedgerPolity) && sideA.has(polity));
-      if (!opponents) continue;
-      if (war.status === "active") { hostility = 1; break; }
-      if (war.status === "ceasefire") hostility = Math.max(hostility, 0.55);
-    }
-    if (hostility < 1) {
-      for (const relation of normalizeArray(worldWithImpacts.relations)) {
-        const a = canonicalEspionagePolity(relation?.a);
-        const b = canonicalEspionagePolity(relation?.b);
-        if (!((a === playerLedgerPolity && b === polity) || (b === playerLedgerPolity && a === polity))) continue;
-        const score = Number(relation?.score);
-        if (Number.isFinite(score) && score <= -70) hostility = Math.max(hostility, 0.6);
-        else if (Number.isFinite(score) && score <= -40) hostility = Math.max(hostility, 0.4);
-      }
-      if (Number(worldWithImpacts.internationalReputation?.[polity] ?? 50) <= 30) hostility = Math.max(hostility, 0.35);
-    }
-    if (named) hostility = Math.max(hostility, NAMED_SPY_KEENNESS);
-    return { polity, hostility, hostile: hostility >= 0.75 };
-  }).filter((candidate) => named || candidate.hostility > 0);
-  const espionageCandidatesFor = (person) => espionageCandidatesAgainst(canonicalEspionagePolity(person), namedAgainst(person));
-  const espionageCandidates = espionageCandidatesAgainst(canonicalEspionagePolity(baseGame.country), namedAgainst(baseGame.country));
+  // Resolve the final day and any explicit missions once, after standing orders
+  // and war updates. Earlier reports are already in the world that received the events.
+  const { canonicalEspionagePolity, ...services } = spyServicesForTurn(worldWithImpacts, baseGame, result);
   // With espionage switched off for this game nothing is rolled: the agents
   // already in the world stay where they are, silent, and no new one arrives.
   const espionage = isActiveFeatureEnabled("espionage")
     ? resolveEspionage(worldWithImpacts, {
+      ...services,
       round: nextGame.round,
       date: nextGame.gameDate,
-      playerPolity: normalizeString(baseGame.country),
-      candidates: espionageCandidates,
-      // Several people play: an agent caught in any of their countries waits
-      // for that person, and others plant agents in each (spycraft.js). With
-      // one player the list is the player alone, and nothing changes.
-      playerPolities: humanCountriesOf(baseGame),
-      candidatesFor: espionageCandidatesFor,
+      foreignDay: watch?.foreignDay ?? null,
       operations: normalizeArray(result.covertOperations),
     })
     : { spies: normalizeArray(worldWithImpacts.spies), events: [], notices: [], operations: [] };
+  if (watch) {
+    espionage.events = [...watch.events, ...espionage.events];
+    espionage.notices = [...watch.notices, ...espionage.notices];
+  }
   worldWithImpacts.spies = espionage.spies;
   // A spy in the world needs a seal for what it will report under.
   if (!isSeal(worldWithImpacts.spySeal) && espionage.spies.length) worldWithImpacts.spySeal = newSeal();
@@ -10144,6 +10200,8 @@ const applySimulationResult = async ({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
+    startDate: baseGame.startDate,
+    host: baseGame.country,
     date: nextGame.gameDate,
     round: nextGame.round,
     players: humanCountriesOf(nextGame),
@@ -10588,6 +10646,7 @@ const applySimulationResult = async ({
       terms,
       players: humanCountriesOf(nextGame),
       date: nextGame.gameDate,
+      expiresBefore: peaceOffer.expiresBefore,
       round: nextGame.round,
       source: "skip",
       // (No thread: the letter may be folded into one already open with that
@@ -10714,6 +10773,10 @@ const applySimulationResult = async ({
   // (frontApply.js citiesFollowCountries): no request, and the map's shapes are
   // read only on a turn when some country is due.
   nextWorld = await citiesFollowCountries({ world: nextWorld, baseWorld, game: nextGame, campaignId, loadRegions: createRenderedRegionsReader() });
+  // Pick up troops that completed a journey this turn. Opening the War Room
+  // or watching a replay never writes.
+  const takeHome = await prepareHomeFormations({ world: nextWorld, game: nextGame, campaignId, loadRegions: createRenderedRegionsReader() });
+  nextWorld = takeHome(nextWorld);
   // And a country the player has come into conflict with is asked for its sheet, so that the war has its people and its economy to go by.
   requestConflictSheets(nextWorld, nextGame);
 
@@ -10781,6 +10844,13 @@ const applySimulationResult = async ({
     console.warn("[politics background] native political update failed; the completed turn is preserved.", error);
     logDebugEvent("turn", "Political background failed; the political state and clock are unchanged.", error, { problem: true });
   }
+
+  // Record only the committed run. Forecasts and rehearsals never write.
+  nextWorld = afterMaritimeTurn(nextWorld,nextGame.gameDate);
+  nextWorld = captureWarHistory(nextWorld, {
+    maritimeFromDate:baseGame.gameDate, trafficDays:turnFronts?.sea?.trafficDays, blockadeDays:turnFronts?.sea?.blockadeDays,
+    before: baseWorld, fromDate: baseGame.gameDate, date: nextGame.gameDate, joins: turnFronts?.joins,
+  });
 
   // Permanent compact Stats history: snapshots only the numeric sheets that
   // already exist, so it adds no AI work when tracking is off or not due.
@@ -10872,6 +10942,22 @@ const applySimulationResult = async ({
   }
 
   const canonicalNextEvents = dedupeEventLog(normalizeEvents(nextEvents));
+  if (intervenedSources) {
+    nextGame.scriptedEventState = await remapIntervenedHistory({
+      state: nextGame.scriptedEventState, base: baseGame.scriptedEventState,
+      before: intervenedSources, kept: intervenedSources.slice(priorEvents.length),
+      after: canonicalNextEvents, idMap: canonicalEventIdentity.idMap, campaignId,
+    });
+  }
+  if (result.historyBindings) {
+    await verifyHistoryProjection(result.historyProjection, canonicalNextEvents, canonicalEventIdentity.idMap,
+      { warUpdates, puppetUpdates });
+    nextGame.scriptedEventState = confirmHistoryReceipts({
+      state: nextGame.scriptedEventState, base: baseGame.scriptedEventState,
+      before: [...priorEvents, ...normalizeArray(result.historySources)], after: canonicalNextEvents,
+      idMap: canonicalEventIdentity.idMap, campaignId, bindings: result.historyBindings,
+    });
+  }
   verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, canonicalNextEvents, {
     appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
   });
@@ -10963,6 +11049,15 @@ const applySimulationResult = async ({
   // six domains behind a recovery journal; web mode updates its single game
   // record transactionally. Client caches switch generation before listeners
   // are notified, so no observer can see a hybrid turn.
+  if (result.historyBindings) {
+    assertCampaignUnchanged(campaignId, activeCampaignId());
+    const live = await readGameStateBundle({ force: true, strictHistory: true });
+    const key = await historyScope({
+      ...live, campaignId, direction: getActiveWorldDirection(),
+      date: live.game.gameDate, resolvedState: live.game.scriptedEventState,
+    });
+    if (key !== result.historyBaseKey) throw new Error("Campaign history changed. Start the jump again.");
+  }
   await writeCanonicalTurnState({
     actions: actionsToWrite,
     chats: chatsToWrite,
@@ -10975,6 +11070,7 @@ const applySimulationResult = async ({
     ...(hasActorControl(baseGame) ? {expectedTurnActor:actorStamp(baseGame)} : {}),
   });
 
+  if (result.historyBindings) forgetHistoryRecovery(campaignId);
   // From here on every write goes to whichever campaign is open, and the steps
   // below take a while (a spy's report is a request of its own). One that finds
   // another campaign open stops, rather than filing this campaign's flags,
@@ -11534,7 +11630,7 @@ const runTargetedWorldMotionRepair = async ({
     : `Stalemate is legal when the state materially evolves in another dimension: readiness, logistics, command, morale, domestic politics, diplomacy, strategic objectives, preparation, restraint, or de-escalation.\n\n`;
 
   let systemPrompt =
-    `You are the TARGETED ENDOGENOUS MOTION REPAIR for OpenHistoria.\n\n` +
+    `You are the TARGETED ENDOGENOUS MOTION REPAIR for erafield.\n\n` +
     `Repair EXACTLY ONE already-existing persistent storyline: ${storylineId}.\n` +
     `The normal whole-world pass remains the sole source of visible timeline events. ` +
     `You CANNOT create events, wars, relations, agreements, territory changes, units, chats, interactive events, Stats edits, or any other ledger mutation. ` +
@@ -12082,7 +12178,7 @@ const runWorldBreadthRepair = async ({
     return `${slot.id}. [${scope}${crisisTag}${trajectoryTag}] ${normalizeString(slot?.actor)} — inspect ${normalizeString(slot?.domain)}.${basis}${channels}${guard}`;
   });
 
-  let systemPrompt = `You are the NORMAL-MONTH WORLD COMPOSITION PASS for OpenHistoria, an alternate-history strategy simulation.\n\n` +
+  let systemPrompt = `You are the NORMAL-MONTH WORLD COMPOSITION PASS for erafield, an alternate-history strategy simulation.\n\n` +
     `The primary whole-world pass for ${originDate} → ${targetDate} (${Math.round(Number(horizonDays) || 0)} days) was valid, but after Integrity and semantic Curator only ${Math.max(0, Number(survivorCount) || 0)} worthwhile visible event(s) remain. You are NOT replacing those events, NOT retrying the whole world, and NOT satisfying an event quota. Search the supplied exploration lanes that remain visibly neglected AFTER curation.\n\n` +
     `Evaluate EVERY supplied lane before finalizing. Do not stop after finding the first or second acceptable event if other supplied lanes also contain independent, concrete developments. Return ZERO events if all lanes are genuinely quiet; otherwise return each independently worthwhile outcome you actually find, up to the local ceiling. The purpose is broader discovery, not calendar padding. Small but concrete history is legitimate: domestic politics, industry, science/technology, social movements, institutions, public life, culture, personalities, accidents/disasters, economic decisions, regional developments, and informal diplomacy can all matter without being world-shattering.\n\n` +
     `ATTENTION BALANCE: PLAYER-SPHERE and WIDER-WORLD are scheduler scopes, not event quotas. The native slate is constructed around a 5/5 attention balance. The currently surviving visible set is ${visibleScopeCounts["player-sphere"]} PLAYER-SPHERE / ${visibleScopeCounts["wider-world"]} WIDER-WORLD / ${visibleScopeCounts.unknown} unclassified. Underrepresented visible scope: ${underrepresentedVisibleScope}. Give both serious search effort. When similarly worthwhile candidates compete for a scarce visible slot, prefer the underrepresented visible scope; do not fill the month with several same-texture player-neighborhood consultations or several disconnected global ministry cards merely to hit a ratio.\n\n` +
@@ -13485,8 +13581,7 @@ const refreshRostra = async (campaign, signal) => {
 // project budget (projectEngine.js), how fast it can work, the figures a plan
 // may move (as their stat paths, with their values now), and the unit types it
 // knows of.
-const projectMeansText = (world, owner, statDefinition) => {
-  const sheet = projectStatSheetOf(world, owner) ?? {};
+const projectMeansText = (world, owner, statDefinition, sheet) => {
   const means = ownerMeans(world, owner, world.projects, owner);
   const lines = [`${owner}.`];
   const gdp = Number(sheet?.economy?.gdp);
@@ -13503,7 +13598,7 @@ const projectMeansText = (world, owner, statDefinition) => {
   const figures = [];
   if (Number.isFinite(Number(sheet?.stability))) figures.push(`stability ${sheet.stability}`);
   for (const [key, value] of Object.entries(sheet?.indices ?? {})) figures.push(`indices.${key} ${value}`);
-  for (const [key, value] of Object.entries(sheet?.military ?? {})) if (["quality", "technology", "land", "sea", "air", "spending", "readiness"].includes(key)) figures.push(`military.${key} ${value}`);
+  for (const key of militaryProjectTargets(sheet)) figures.push("military." + key + " " + sheet.military[key]);
   for (const key of ["gdpGrowth", "inflation", "unemployment", "budgetBalance", "publicDebt"]) {
     if (Number.isFinite(Number(sheet?.economy?.[key]))) figures.push(`economy.${key} ${sheet.economy[key]}`);
   }
@@ -13511,7 +13606,7 @@ const projectMeansText = (world, owner, statDefinition) => {
   for (const [key, value] of Object.entries(sheet?.customStats ?? {})) {
     if (typeof value==="number" && (!independent || independent.has(key))) figures.push(`customStats.${key} ${value}`);
   }
-  const targets = describeProjectStatTargets(statDefinition);
+  const targets = describeProjectStatTargets(statDefinition, sheet);
   if (targets) lines.push(`Scenario Project metric targets: ${targets}. Native bindings are one canonical source, not additional custom effects.`);
   lines.push(figures.length ? `Its figures now: ${figures.join(", ")}.` : "Its sheet has no figures yet: a stat effect on it changes nothing.");
   const types = normalizeArray(world.unitTypes).map((type) => normalizeString(type?.name)).filter(Boolean);
@@ -13519,12 +13614,12 @@ const projectMeansText = (world, owner, statDefinition) => {
   return lines.join("\n");
 };
 
-const PROJECT_PLAN_RULES = [
+const projectPlanRulesFor = sheet => [
   `durationDays: the days of work at normal funding (${DURATION_LEAST} to ${DURATION_MOST}), as long as this would really take in this era and this country. The engine runs it every day; the player may fund it low (half the cost, half the speed), high (one and a half of each) or not at all.`,
   "monthlyCost: what a monetary Project costs a month at normal funding, in constant 2026 USD, not the country's domestic currency or the player's selected display currency. Match the owner's canonical Project budget; insufficient funds slow work. In non-monetary scenarios set monthlyCost to 0; that mode records no cash payments.",
   "milestones: two to five checkpoints on the way, each at the share of the work (atProgress, 1-99) when it is reached.",
   "effects: what it does to the world, once, when done. Set ongoing true for a programme that runs on once set up (a standing patrol, an intelligence service, a subsidy), and give it yields: small stat or relation changes it makes every month it is paid for.",
-  PROJECT_EFFECTS_RULE,
+  projectEffectsRule(militaryProjectTargets(sheet)),
   "New plans use the size-priced benefit contract. Propose plausible outcomes; the engine sets minimum time and cost from their magnitude. Do not promise a statistical benefit without an assessed target baseline. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
 ].join("\n");
 
@@ -13532,7 +13627,7 @@ const PROJECT_PLAN_RULES = [
 // The plan for a project the player has named: { name, summary, kind, secrecy,
 // tags, focus, plan, owner } with `plan` bounded to the country's means
 // (projectEngine.js boundPlanForOwner). Throws when no usable plan came back.
-export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", monthlyCeilingMinor: requestedCeiling, signal = null } = {}) => {
+export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", monthlyCeilingMinor: requestedCeiling, signal = null, allowReforms = false, selectedReform = null } = {}) => {
   const monthlyCeilingMinor = requestedCeiling === null ? undefined : requestedCeiling ?? previousDraft?.plan?.monthlyCeilingMinor;
   const wanted = normalizeString(name);
   if (!wanted) throw new Error("Give the project a name.");
@@ -13546,7 +13641,11 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
   assertScope();
   const world = normalizeWorldState(bundle.world);
   const owner = projectsHost(bundle.game);
+  const selected = selectedReform && reviewedMilitaryReform(world, owner, bundle.game.gameDate, bundle.game.startDate, selectedReform);
+  const reforms = selected ? [selected] : allowReforms
+    ? availableMilitaryReforms(world, owner, bundle.game.gameDate, bundle.game.startDate).slice(0, 12) : [];
   const statDefinition = await loadStatSheetDefinition();
+  const sheet = projectStatSheetOf(world, owner) ?? {};
   const variables = await buildTemplateVariables(bundle, { taskKey: "projectPlan" });
   assertScope();
   const { payload } = await runJsonTask("projectPlan", {
@@ -13555,13 +13654,14 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     systemPromptSuffix: "Prioritize the government's requested objective and the relevant assessed scenario metrics. Do not pad the plan with unrelated gains. Describe the undertaking and any unmet objective honestly; the effect rows, not numerical promises in prose, specify the mechanical benefits. If an exact target is unrealistic or unsupported, explain the limitation instead of promising it. Use annual GDP growth points for native growth, not a duplicate monthly display (annual rate = ((1 + monthly rate/100)^12 - 1) * 100). On revision preserve unaffected objectives and follow the newest requested change.",
     variables: {
       ...variables,
-      projectPlanRules: PROJECT_PLAN_RULES,
-      projectMeans: projectMeansText(world, owner, statDefinition),
+      projectPlanRules: [projectPlanRulesFor(sheet), militaryReformBrief(reforms, selected)].filter(Boolean).join("\n"),
+      projectMeans: projectMeansText(world, owner, statDefinition, sheet),
       projectsSummary: buildProjectsSummaryText(world, bundle.game, { compact: true }),
     },
     validatePayload: (candidate) => {
       try {
-        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition, monthlyCeilingMinor });
+        const militaryReform = proposedMilitaryReform(candidate, reforms, selected);
+        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition, monthlyCeilingMinor, militaryReform });
         return "";
       } catch (error) {
         return normalizeString(error?.message || error);
@@ -13576,7 +13676,9 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     || Number(current.game?.round) !== Number(bundle.game?.round)) {
     throw new Error("The campaign advanced while planning. Review a new plan before starting.");
   }
-  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition, monthlyCeilingMinor });
+  const militaryReform = proposedMilitaryReform(payload, reforms, selected);
+  if (militaryReform) reviewedMilitaryReform(current.world, owner, current.game.gameDate, current.game.startDate, militaryReform);
+  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition, monthlyCeilingMinor, militaryReform });
   const focus = payload?.focus && Number.isFinite(Number(payload.focus.lng)) && Number.isFinite(Number(payload.focus.lat))
     ? { lng: Number(payload.focus.lng), lat: Number(payload.focus.lat) }
     : null;
@@ -13590,6 +13692,7 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     plan: { ...plan, plannedAt: normalizeString(bundle.game?.gameDate) },
     owner,
     plannedRound: Number(bundle.game?.round) || 0,
+    ...(militaryReform ? { militaryReform } : {}),
   };
 };
 
@@ -13613,10 +13716,27 @@ export const maybeOpenScenarioFronts = async () => {
     const bundle = await readGameStateBundle({ force: true });
     if (!sameGame()) return null;
     const world = normalizeWorldState(bundle.world);
-    if (!scenarioFrontsPending(world)) return null;
-    const built = await openScenarioFronts({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+    const loadRegions = createRenderedRegionsReader();
+    const actor = campaignId && bundle.game?.country && !bundle.game.humanCountries?.length
+      ? { ...playerWriteOptions(bundle.game, campaignId), strictRead: true, matchWorld: true } : {};
+    if (!scenarioFrontsPending(world)) {
+      // Also run on entering a peacetime scenario, resuming an existing
+      // campaign or taking a different country. Never edit the source scenario.
+      const takeHome = await prepareHomeFormations({ world, game: bundle.game, campaignId, loadRegions });
+      if (!sameGame()) return null;
+      let adopted = false;
+      await mutateWorldState(current => {
+        if (!sameGame() || scenarioFrontsPending(current)) return null;
+        const next = takeHome(current);
+        adopted = next !== current;
+        return adopted ? next : null;
+      }, actor);
+      return adopted ? true : null;
+    }
+    const built = await openScenarioFronts({ world, game: bundle.game, campaignId, loadRegions });
     if (!built) return null;
     if (!built.battlefields) return "later";
+    const takeHome = await prepareHomeFormations({ world, game: bundle.game, campaignId, loadRegions });
     if (!sameGame()) return null;
     let written = false;
     await mutateWorldState((current) => {
@@ -13630,9 +13750,9 @@ export const maybeOpenScenarioFronts = async () => {
         battlefields: [...(Array.isArray(current.battlefields) ? current.battlefields : []).filter((record) => !open.has(String(record?.name ?? "").toLowerCase())), ...built.battlefields],
         scenarioFronts: [],
       }, built);
-      return prepareInstitutionAgenda({ world: opened, events: bundle.events, date: bundle.game.gameDate,
+      return prepareInstitutionAgenda({ world: takeHome(opened), events: bundle.events, date: bundle.game.gameDate,
         playerCountry: bundle.game.country, humanCountries: humanCountriesOf(bundle.game) }).world;
-    });
+    }, actor);
     if (written) {
       logDebugEvent("turn", `Fronts: ${built.battlefields.length} battlefield${built.battlefields.length === 1 ? "" : "s"} built from the scenario's fronts.`, {
         battlefields: built.battlefields.map((record) => record.name),
@@ -13668,13 +13788,21 @@ export const warRoomRouteAttacks = ({ world, game, record, ask = true } = {}) =>
 // that asks for the same, and the staff that looks ahead keeps each look it
 // made (runtime/fronts/mind/trained.js), so a skip that fights these days has
 // them again rather than thinking them through.
-const foreseeFrom = async ({ days, signal }) => {
+const foreseeFrom = async ({ days, signal, preview }) => {
   const bundle = await readGameStateBundle({ force: true });
   const fromDate = normalizeString(bundle.game.gameDate);
   const span = Math.max(0, Number(days) || 0);
+  // Only for the local rehearsal. Leave the live bundle, the writer and the
+  // ordinary prethink path alone. The evaluator validates every formation.
+  let forecastWorld = bundle.world;
+  if (preview) {
+    const { previewWorld } = await import("../GameUI/warAtlasPreview.js");
+    forecastWorld = previewWorld(bundle, preview, activeCampaignId(), inSharedGame());
+  }
   if (!(span >= 1)) return null;
   const found = await forecastTurnFronts({
-    world: bundle.world,
+    foreignReports: watchForFronts(forecastWorld, bundle.game, jumpTargetDate(fromDate, span))?.changes,
+    world: forecastWorld,
     game: bundle.game,
     campaignId: activeCampaignId(),
     toDate: jumpTargetDate(fromDate, span),
@@ -13690,9 +13818,9 @@ const foreseeFrom = async ({ days, signal }) => {
 // machinery, and show the projected front as a faint overlay" (the owner's
 // list, 2026-10-16). { fromDate, toDate, days, battlefields, news } as the days
 // would leave them, or null where there is no war to fight.
-export const warRoomRehearse = ({ days = 7, signal = null } = {}) => {
+export const warRoomRehearse = ({ days = 7, signal = null, preview = null } = {}) => {
   if (isSimulationBusy()) throw new Error("A turn is being resolved: rehearse once it has landed.");
-  return foreseeFrom({ days, signal });
+  return foreseeFrom({ days, signal, preview });
 };
 
 // The next period's land war, thought through while the player reads
@@ -13714,6 +13842,20 @@ export const warRoomTransportWays = ({ world, game } = {}) =>
 // (frontApply.js warRoomChartFor): where the sea is, and whose the ground is.
 // Read from the map, with no request made; of the world as it stands when none
 // is handed over. (A shared game's host reads its own: multiplayer/host/engineMain.js.)
+// A requested reassignment of an existing unit, never a request to recruit.
+// The caller commits the returned world only if that identity was accepted.
+export const absorbMapUnits = async (world, game, unitId) => {
+  if (typeof unitId !== "string" || !unitId.trim() || !frontsOn()) return world;
+  const takeHome = await prepareHomeFormations({
+    world, game, onlyUnitId: unitId, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader(),
+  });
+  return takeHome(world);
+};
+
+export const raiseDivision = (world, game, choice) => recruitAtHome({
+  world, game, choice, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader(), patch: applyCountryStatPatchToWorld,
+});
+
 export const warRoomChart = async ({ world = null, game = null } = {}) => {
   const bundle = world && game ? { world, game } : await readGameStateBundle({ force: true });
   return warRoomChartFor({ world: bundle.world, game: bundle.game, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader() });
@@ -13725,7 +13867,7 @@ export const warRoomChart = async ({ world = null, game = null } = {}) => {
 // warRoomContext.js and handed over in the prompt. Nothing is written here: the
 // caller writes what was said and ordered (runtime/warRoomWrites.js), which is
 // where a running turn and a shared game are answered for.
-export const generateWarRoomReply = async ({ battlefield, message, signal } = {}) => {
+export const generateWarRoomReply = async ({ battlefield, message, signal, planOnly = false } = {}) => {
   const said = normalizeString(message);
   if (!said) throw new Error("There is nothing to say to the generals.");
   if (!frontsOn()) throw new Error("Fronts are switched off for this game.");
@@ -13737,20 +13879,28 @@ export const generateWarRoomReply = async ({ battlefield, message, signal } = {}
   const standing = warRoomStanding({ world, game: bundle.game, battlefield });
   if (standing.error) throw new Error(standing.error);
   const { record, side, player } = standing;
+  if (signal?.aborted) throw signal.reason || new DOMException("Cancelled", "AbortError");
+  if (!fallbackListAnswersGameCalls()) {
+    return {
+      campaignId, battlefield: record.name, side, asOf: record.asOf,
+      gameDate: normalizeString(bundle.game?.gameDate),
+      ...localStaffReply({ record, side, player, message: said }),
+    };
+  }
   const [variables, cities] = await Promise.all([
     buildTemplateVariables(bundle, { taskKey: "warRoom" }),
     readFrontCities(world, bundle.game),
   ]);
   const { payload } = await runJsonTask("warRoom", {
     signal,
-    userMessage: warRoomRequest(said),
+    userMessage: warRoomRequest(said) + (record.home && world.wars?.some(w=>w.status==="active" && [...(w.sideA||[]),...(w.sideB||[])].includes(player)) ? "\nThis is the home roster. The country also has active hostilities. Do not invent a land front or assume peace. Report only known orders, deployments and results. "+shippingBrief(world) : record.home ? "\nThis is a peacetime home command. Adjacent countries are neighbors. No current enemy, battle or active hostilities. Only advise on readiness or propose plans." : "") + (planOnly ? "\nStaff proposal only. Suggest a single objective using a listed city and army in orders. Explain the plan in future or conditional terms. Nothing is issued or executed, and no hostilities begin." : ""),
     variables: {
       ...variables,
       ...warRoomVariables({ record, side, player, cities, intel: warRoomIntelText({ world, game: bundle.game, record, side, cities }) }),
       warRoomLanguage: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language)),
     },
     // One general answering is an answer; nobody answering is a failed request.
-    validatePayload: (candidate) => (readWarRoomAnswer(candidate, { record, side, cities }).lines.length
+    validatePayload: (candidate) => (readWarRoomAnswer(candidate, { record, side, player, cities }).lines.length
       ? ""
       : "lines must hold at least one line whose speaker is one of the armies listed."),
   });
@@ -13760,7 +13910,7 @@ export const generateWarRoomReply = async ({ battlefield, message, signal } = {}
     side,
     asOf: record.asOf,
     gameDate: normalizeString(bundle.game?.gameDate),
-    ...readWarRoomAnswer(payload, { record, side, cities }),
+    ...readWarRoomAnswer(payload, { record, side, player, cities }),
   };
 };
 
@@ -16670,27 +16820,36 @@ export const runChatActionBatch = async ({
   const aiParticipants = taggedAnswering.length ? taggedAnswering : answering;
   if (!aiParticipants.length) return { events: [], applied: [], rejected: [], actions: [] };
 
-  // What this polity has heard in its OTHER threads since it last spoke here —
-  // fenced, cursored and scoped by membership (AI/crossChatKnowledge.js). One
-  // block per AI participant, each labelled with whose knowledge it is.
+  // One request serves everyone at the table, including silent members.
+  // The implicit owner sees every line. All other readers must have been
+  // present for the message, not merely joined by the time of this reply.
+  const table = [player, ...seating.governments, ...otherPeople];
   const cursors = normalizeWorldState(bundle.world).chatKnowledgeCursors ?? {};
-  const otherThreads = normalizeChats(bundle.chats)
-    .filter((entry) => normalizeString(entry?.id) !== normalizeString(stored.id))
-    .map((entry) => ({ id: entry.id, title: entry.title, events: eventsFromLegacyChat(entry) }));
+  const offers = normalizeArray(bundle.world?.peaceOffers);
+  const implicitOwner = statedGovernments ? player : normalizeString(savedGame?.country) || player;
+  const shared = sharedChatView({ entry: stored, events, table, implicitOwner, projected });
+  const visible = [];
+  for (const entry of normalizeChats(bundle.chats)) {
+    if (normalizeString(entry.id) === normalizeString(stored.id)) continue;
+    const log = normalizeArray(entry.events).length ? entry.events : eventsFromLegacyChat(entry);
+    // Keep an offer in its originating thread even when two tables have
+    // identical seats. Older offers without a message link cannot be split.
+    const terms = offers.filter((offer) => offer?.chatId === entry.id);
+    if (terms.some((offer) => !offer.messageId)) continue;
+    const privateIds = new Set(terms.map((offer) => offer.messageId));
+    const view = sharedChatView({ entry, events: log, table, implicitOwner });
+    const messages = withoutUnseenMessages(view.messages, unseen).filter((line) => !privateIds.has(line.id));
+    if (messages.length) visible.push({ id: entry.id, title: entry.title, messages });
+  }
   const nextCursors = { ...cursors };
   const knowledgeBlocks = [];
   for (const speaker of aiParticipants) {
-    const visible = otherThreads.filter((entry) => isChatVisibleTo(
-      { countries: projectChatThread(entry.events).countries },
-      speaker,
-    ));
     // The threads with the latest unseen lines, not the first or last in the
     // store (which lists them newest-created first).
     const knowledge = buildCrossChatKnowledge({
       threads: visible,
       polity: speaker,
       cursors: nextCursors,
-      projectAsSeenBy: threadAsSeenBy,
       compareTime: compareGameDates,
     });
     Object.assign(nextCursors, knowledge.cursors);
@@ -16717,7 +16876,7 @@ export const runChatActionBatch = async ({
     ? `${subordinationBlocks.join('\n\n')}\n\nEach subordinations block belongs to ONE polity, like the cables. A polity may not reveal a covert arrangement it is party to to anyone its block lists as not knowing, and never knows another polity's covert arrangements unless its own block says so.`
     : "";
 
-  const openPolls = projected.polls.filter((poll) => poll.options.length);
+  const openPolls = shared.polls.filter((poll) => poll.options.length);
   const pollText = openPolls.length
     ? `\n[Polls open in this conversation]\n${openPolls.map((poll) => (
       `- ${poll.id}: "${poll.question}" — ${poll.tally.map((option) => `${option.label} (${option.id}): ${option.votes}`).join("; ")}`
@@ -16725,36 +16884,20 @@ export const runChatActionBatch = async ({
     )).join("\n")}`
     : "";
 
-  // One request writes every participant, so the whole thread is in front of the
-  // model — including what was said before a newcomer came into the room. The
-  // log knows who heard each line (chatThreads.js heardBy); a line some present
-  // participant did NOT hear says so, and the header says what that means.
-  const absentFrom = (message) => {
-    const heard = normalizeArray(message.heardBy).map(regionKey);
-    return heard.length ? aiParticipants.filter((name) => !heard.includes(regionKey(name))) : [];
-  };
-  const shownMessages = withoutUnseenMessages(projected.messages, unseen);
+  const shownMessages = withoutUnseenMessages(shared.messages, unseen);
   const dialogueFloor = stored.institutionId && !lifecycleGovernanceThread && !formalBusinessRequested
     && !institutionDebateRequested && !institutionProposalId && !wordsOnly
     ? captureCouncilInteractiveFloor({ institution: resolveInstitutionRecord(bundle.world,stored.institutionId),
       channel: {...stored,messages:shownMessages}, humans: new Set(people.map(name=>normalizeString(name).toLocaleLowerCase())),
       date: bundle.game?.gameDate, player, playerMessage }) : null;
   const recent = shownMessages.slice(-24);
-  const lines = recent.map((message) => {
-    const absent = absentFrom(message);
+  const transcript = recent.map((message) => {
     // A line with no name on it was written by the thread's own player.
     // (Words a player's own device wrote for a government, in a shared game, bind it to nothing: promptContext.js.)
     const writtenBy = normalizeString(message.writtenBy);
     return `[${message.id}] ${message.speaker || (message.role === "user" ? threadOwner || player : "someone")}`
-      + `${writtenBy ? ` (as ${writtenBy}'s player's own AI wrote it: it binds ${message.speaker} to nothing until a round says so)` : ""}: ${message.text}`
-      + (absent.length ? ` (not heard by ${absent.join(", ")})` : "");
-  });
-  const transcript = [
-    ...(recent.some((message) => absentFrom(message).length)
-      ? ["(A line marked \"not heard by\" was said while that polity was not in this conversation. It does not know what was said there unless its own cables below tell it; write it that way.)"]
-      : []),
-    ...lines,
-  ].join("\n");
+      + `${writtenBy ? ` (as ${writtenBy}'s player's own AI wrote it: it binds ${message.speaker} to nothing until a round says so)` : ""}: ${message.text}`;
+  }).join("\n");
   const rosterText = [
     ...aiParticipants.map((name) => `- ${name} — AI-controlled: you act for it`),
     `- ${player} — HUMAN-controlled (the player): never speak or act for it`,
@@ -16786,28 +16929,27 @@ export const runChatActionBatch = async ({
     ? `[PRIVATE POLITICAL DECISION CONTEXT - ENGINE DATA]\n${politicalDecisionSet.text}\n\nUse each actor capsule only for that actor. Do not reveal one participant's private politics to another merely because this combined request contains both.`
     : "";
 
-  // Each AI participant also sees only the documents its own government can read.
-  // One-request group diplomacy contains several governments in one model call,
-  // so the blocks are explicitly compartmentalized just like PWv2 and cross-chat
-  // knowledge: evidence for one participant is not shared with another by virtue
-  // of being present in the combined request. This also keeps institutional
-  // councils on the same reports/documents architecture as ordinary diplomacy.
-  const documentBlocks = aiParticipants.map((speaker) => {
-    // Its own, the published ones, and what its own agents stole (audience.js
-    // audienceSeesReport), the stolen ones marked as such.
-    const audience = viewerAudience([speaker]);
-    const text = normalizeString(speaker) ? describeReportsForPrompt(bundle.world?.reports, {
-      sees: (report) => audienceSeesReport(audience, report),
-      stolen: (report) => audienceStoleReport(audience, report),
-      heading: `### ${speaker}'s government documents`,
-      limit: 8,
-      bodyChars: 220,
-    }) : "";
-    return text ? text : "";
-  }).filter(Boolean);
-  const documentKnowledge = documentBlocks.length
-    ? `${documentBlocks.join("\n\n")}\n\nEach document block above belongs to ONE government. Never reveal another participant's private papers unless that government actually shares them in this conversation.`
-    : "";
+  // One model request serves the whole table, even when only one member
+  // is tagged. Never include a private report or identify who intercepted it.
+  const readers = table.map((name) => viewerAudience([name]));
+  const documentKnowledge = describeReportsForPrompt(bundle.world?.reports, {
+    sees: (report) => readers.every((reader) => audienceSeesReport(reader, report) && !audienceStoleReport(reader, report)),
+    heading: "Shared government documents",
+    limit: 8,
+    bodyChars: 220,
+  });
+  // Only proposals made in this thread can be quoted or answered here.
+  // Council business has no authority over a bilateral proposal.
+  const replyActor = actorStamp(savedGame);
+  const tableId = normalizeString(stored.id);
+  const allowTerms = tableId && !stored.institutionId && !stored.lifecycleInstitutionId && !formalBusinessRequested && !wordsOnly;
+  const visibleOffer = (offer) => sharedPeaceOffer(offer, tableId, table, shownMessages);
+  const tableWorld = { ...bundle.world, peaceOffers: allowTerms
+    ? normalizeArray(bundle.world?.peaceOffers).filter(visibleOffer) : [] };
+  const mayDiscussPeace = (speaker) => {
+    const offer = openOfferBetween(bundle.world?.peaceOffers, speaker, player);
+    return allowTerms && (!offer || visibleOffer(offer));
+  };
 
   // Peace between the player and each AI participant at war with it (warStatsPrompt.js
   // describePeaceTalk), not in an institution's own business.
@@ -16820,12 +16962,21 @@ export const runChatActionBatch = async ({
     : describeTableTreaties({ governments: treatyActors, people: [player, ...otherPeople, ...aiParticipants.filter(name => !treatyActors.includes(name))] });
   const peaceTalks = stored.institutionId || stored.lifecycleInstitutionId || formalBusinessRequested || wordsOnly
     ? []
-    : aiParticipants.map((speaker) => describePeaceTalk({ world: bundle.world, speaker, player, form: "field" })).filter(Boolean);
+    : aiParticipants.filter(mayDiscussPeace).map((speaker) => describePeaceTalk({ world: tableWorld, speaker, player, form: "field" })).filter(Boolean);
   const variables = {
     // A conversation writes no regionTransfers: its world summary gives region
     // counts by power and names only for the player (promptContext.js
     // buildWorldSummary `conversation`), not the skip's vocabulary.
-    ...(await buildTemplateVariables(bundle, { taskKey: "chatActions", conversation: true })),
+    // Frozen and custom templates can request generic chat history too. Never
+    // give those variables the original logs, summaries or unfiltered offers.
+    ...(await buildTemplateVariables({
+      ...bundle,
+      world: tableWorld,
+      chats: [{
+        id: stored.id, countries: stored.countries, title: stored.title,
+        messages: shownMessages.map(({ id, role, speaker, text, time }) => ({ id, role, speaker, text, time })),
+      }],
+    }, { taskKey: "chatActions", conversation: true })),
     chatParticipants: rosterText,
     chatHistory: transcript || "(nothing said yet)",
     CHAT_OPEN_POLLS: pollText,
@@ -16887,9 +17038,11 @@ export const runChatActionBatch = async ({
       // Each AI participant at war knows its own war (warStatsPrompt.js), and one
       // at war with the player what is on the table between them, and how to say
       // what it decides of peace (the peaceAnswers field, read below).
-      buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400 }),
+      buildWarStatsBlock({ world: tableWorld, countries: aiParticipants, max: 2400 }),
+      allowTerms && table.length === 2 && aiParticipants.length === 1
+        ? aidBrief(tableWorld, player, aiParticipants[0], bundle.game.gameDate) : "",
       ...peaceTalks,
-      documentKnowledge ? `[PRIVATE GOVERNMENT DOCUMENTS - COMPARTMENTALIZED]\n${documentKnowledge}` : "",
+      documentKnowledge ? `[SHARED GOVERNMENT DOCUMENTS]\n${documentKnowledge}` : "",
       // Treaties the governments at the table make among themselves, in the shape every treaty has (treatyTalk.js).
       tableTreaties,
       // A participant that is a group speaks as one (groupDealTalk.js), not as a government.
@@ -16936,7 +17089,7 @@ export const runChatActionBatch = async ({
     humanParticipants: [player, ...otherPeople],
     knownPolities: known,
     messageIds: shownMessages.map((message) => message.id),
-    polls: projected.polls,
+    polls: shared.polls,
   }, {
     time: turnTime,
     disallowMembershipChanges: Boolean(stored.institutionId),
@@ -16963,9 +17116,9 @@ export const runChatActionBatch = async ({
     for (const raw of normalizeString(payload?.[PEACE_ANSWERS_FIELD]).split(/\s*\n\s*/).filter(Boolean)) {
       const [who, ...said] = raw.replace(/^[-*]\s*/, "").split("|");
       const speaker = aiParticipants.find((name) => regionKey(name) === regionKey(who));
-      if (!speaker || !said.length || !warsOf(bundle.world, speaker).length) continue;
+      if (!speaker || !said.length || !mayDiscussPeace(speaker) || !warsOf(bundle.world, speaker).length) continue;
       const lastSaid = [...outcome.events].reverse().find((event) => event.kind === "message" && regionKey(event.by) === regionKey(speaker));
-      await answerPeaceInChat({ speaker, line: said.join("|"), player, chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), fence });
+      await answerPeaceInChat({ speaker, line: said.join("|"), replyKey: peaceReplyKey(bundle.world?.peaceOffers, speaker, player), replyActor, expectedGameId: campaign, player, chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), fence });
     }
   }
   // The treaties the governments at the table agreed among themselves (treatyTalk.js), made with their
@@ -17399,9 +17552,10 @@ const peaceRegionCatalog = () => loadRegionCatalog().catch(() => []);
 //   ref   the offer's, the call's or (for "propose") the war's id
 //   chatId, messageId   for "propose": the thread and the player's message that put the terms
 // Resolves { ok, error, accepted, to, offerId }.
-export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = "", chatId = "", messageId = "" } = {}) => {
+export const answerDiplomacy = async ({ op = "", ref = "", terms = null, expiresBefore, to = "", chatId = "", messageId = "" } = {}) => {
   if (isSimulationBusy()) throw new Error("A turn is being generated; wait for it to finish.");
-  const game = await readGameData();
+  const expectedGameId = activeCampaignId();
+  const game = await readGameData({ force: true, strict: true });
   // (A peace taken may annex a country or cede regions by name, and refusing a
   // call to arms may break a treaty with an area clause: they are found on the map.)
   const regions = op === "accept" || op === "refuse" ? await peaceRegionCatalog() : [];
@@ -17411,6 +17565,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
       op,
       ref,
       terms,
+      expiresBefore,
       to,
       country: game?.country,
       players: humanCountriesOf(game),
@@ -17421,7 +17576,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
       regions: filterToRenderedRegions(regions, world),
     });
     return outcome.error ? null : outcome.world;
-  });
+  }, { strictRead: true, matchWorld: true, expectedGameId, expectedActor: actorStamp(game) });
   if (!outcome.error) logDebugEvent("turn", `War and peace: ${op} ${ref}.`);
   return { ok: !outcome.error, error: outcome.error || "", accepted: outcome.accepted === true, to: outcome.to || "", offerId: outcome.offerId || "" };
 };
@@ -17438,11 +17593,17 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
 //   chatId, messageId   the thread and the leader's message, where its offer is shown
 // Resolves { outcome, reason } (warAndPeace.js answerPeaceProposal).
 // `fence`: the entry of a shared game's host queue it is written in (runChatActionBatch's `write({ fence })`).
-export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", chatId = "", messageId = "", fence = null } = {}) => {
-  const game = await readGameData();
+export const answerPeaceInChat = async ({ speaker = "", line = "", replyKey, replyActor, expectedGameId = activeCampaignId(), expiresBefore, player = "", chatId = "", messageId = "", fence = null } = {}) => {
+  const game = await readGameData({ force: true });
+  try {
+    assertActorStamp(replyActor, game);
+  } catch {
+    return { outcome: "", reason: "stale-actor" };
+  }
   const person = normalizeString(player) || normalizeString(game?.country);
   const verdict = readPeaceVerdict(line, { from: speaker, to: person });
   if (!verdict) return { outcome: "", reason: "unread" };
+  if (replyKey === undefined && verdict.verdict !== "offer") return { outcome: "", reason: "stale-offer" };
   const regions = verdict.verdict === "accept" ? await peaceRegionCatalog() : [];
   let answer = { outcome: "", reason: "" };
   await mutateWorldState((world) => {
@@ -17454,6 +17615,8 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
       from: normalizeString(speaker),
       to: person,
       verdict,
+      replyKey,
+      expiresBefore,
       players: humanCountriesOf(game),
       date: normalizeString(game?.gameDate || game?.startDate),
       round: game?.round,
@@ -17462,7 +17625,7 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
       regions: filterToRenderedRegions(regions, world),
     });
     return answer.outcome ? answer.world : null;
-  }, { fence });
+  }, { fence, strictRead: true, matchWorld: true, expectedGameId, expectedActor: replyActor });
   logDebugEvent("diplomacy", answer.outcome
     ? `${speaker} on peace with ${person}: ${verdict.verdict} (${answer.outcome}).`
     : `${speaker} said "${normalizeString(line)}" of peace with ${person}; nothing was done: ${answer.reason}.`);
@@ -17486,10 +17649,16 @@ const hasAreaEffect = (effects) => Boolean(effects && JSON.stringify(effects).in
 //   break     an agreement in force between the two, by its exact title, broken by the leader
 // `proposal`: the player's words, where the line answers a proposal. No request.
 // Resolves { outcome, reason }: outcome "signed" | "countered" | "refused" | "broken" | "".
-export const answerTreatyInChat = async ({ speaker = "", line = "", player = "", chatId = "", proposal = "" } = {}) => {
-  const game = await readGameData();
+export const answerTreatyInChat = async ({ speaker = "", line = "", player = "", chatId = "", proposal = "", requested = null, replyActor, expectedGameId, expectedTerms } = {}) => {
+  const game = await readGameData({ force: true });
+  try {
+    assertActorStamp(replyActor, game);
+  } catch {
+    return { outcome: "", reason: "stale-actor" };
+  }
+  if (!expectedGameId || activeCampaignId() !== expectedGameId || hostingSharedGame()) return { outcome: "", reason: "stale-actor" };
   const rawPerson = normalizeString(player) || normalizeString(game?.country);
-  const treaty = readTreaty(line);
+  const treaty = readTreaty(line, { requested: requested && { ...requested, terms: proposal } });
   if (!treaty) return { outcome: "", reason: "unread" };
   const date = normalizeString(game?.gameDate || game?.startDate);
   const round = game?.round;
@@ -17514,11 +17683,17 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
     const leader = resolve(speaker);
     const person = resolve(rawPerson);
     resolvedPerson = person;
+    if (!samePartyName(resolve(game.country), person) || samePartyName(leader, person)
+      || treatyReplyState(world, leader, person) !== expectedTerms) {
+      answer = { outcome: "", reason: "stale-offer" };
+      return null;
+    }
     if (treaty.verdict === "break") {
-      const found = normalizeArray(world?.agreements).find((agreement) => samePartyName(agreement?.title, treaty.title)
+      const candidates = normalizeArray(world?.agreements).filter((agreement) => samePartyName(agreement?.title, treaty.title)
         && ["active", "suspended"].includes(normalizeString(agreement?.status || "active"))
         && normalizeArray(agreement?.parties).some((party) => samePartyName(party, leader))
         && normalizeArray(agreement?.parties).some((party) => samePartyName(party, person)));
+      const found = candidates.length === 1 ? candidates[0] : null;
       if (!found) {
         answer = { outcome: "", reason: "none-in-force" };
         return null;
@@ -17528,7 +17703,13 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
       return result.agreement ? result.world : null;
     }
     if (treaty.verdict === "refuse") {
-      const draftedParties = treaty.parties.map(resolve);
+      const draftedParties = normalizeArray(treaty.parties).map(resolve);
+      if (draftedParties.length && (!draftedParties.some(p => samePartyName(p, person)) ||
+          !draftedParties.some(p => samePartyName(p, leader)) ||
+          !draftedParties.every(p => samePartyName(p, person) || samePartyName(p, leader)))) {
+        answer = { outcome: "", reason: "parties" };
+        return null;
+      }
       const drafted = treaty.type
         ? {
           ...treaty,
@@ -17551,9 +17732,26 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
     }
     const effects = treaty.effects ? canonicalizeAgreementEffects(treaty.effects, resolve, { resolveGroup, parties }) : null;
     const drafted = { ...treaty, parties, ...(effects ? { effects } : {}) };
-    if (treaty.verdict === "counter") {
+    const military = frontsOn() && DEFENCE_TYPES.includes(treaty.type) && !groupPartyKey(world, leader) && !groupPartyKey(world, person);
+    if (military || treaty.effects?.defence) {
+      const valid = military && treaty.parties.length === 2 && effects?.defence
+        && (!effects.defence.air || airOn()) && (!(effects.defence.naval || effects.defence.liftBlockade || effects.defence.passage) || naviesOn());
+      const problem = valid ? defenceError(world, drafted) : "defence-invalid";
+      if (problem) {
+        answer = { outcome: "", reason: problem };
+        return null;
+      }
+    }
+    // A leader can offer its own consent, never the player's. Every military
+    // grant is reviewable, even an acceptance of a formal player proposal.
+    if (military || treaty.verdict === "counter" || !proposal) {
+      const record = recordDraftedTreaty(world, { from: leader, to: person, status: "open", treaty: drafted, proposal, chatId, date, round });
+      if (!record.offer) {
+        answer = { outcome: "", reason: "unread" };
+        return null;
+      }
       answer = { outcome: "countered", reason: "" };
-      return recordDraftedTreaty(world, { from: leader, to: person, status: "open", treaty: drafted, proposal, chatId, date, round }).world;
+      return record.world;
     }
     const priorAgreements = normalizeArray(world?.agreements);
     const id = uniqueAgreementId(priorAgreements, `treaty:${person.toLowerCase()}:${leader.toLowerCase()}:${Math.max(0, Math.trunc(Number(round) || 0))}`, priorAgreements.length);
@@ -17565,7 +17763,7 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
     const signed = settleAgreementStarts({ ...world, agreements: [agreement, ...priorAgreements] }, { date, round, regions }).world;
     answer = { outcome: "signed", reason: "" };
     return recordDraftedTreaty(signed, { from: person, to: leader, status: "signed", treaty: drafted, proposal, chatId, agreementId: id, date, round }).world;
-  });
+  }, { strictRead: true, matchWorld: true, expectedGameId, expectedActor: replyActor });
   logDebugEvent("diplomacy", answer.outcome
     ? `${speaker} on a treaty with ${resolvedPerson}: ${treaty.verdict} (${answer.outcome}).`
     : `${speaker}'s treaty line with ${resolvedPerson} was not carried out: ${answer.reason}.`, treaty, { verbose: true });
@@ -17577,8 +17775,10 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
 //      "withdraw"           their own open offer
 //      "end"                break an agreement in force they are a party to (ref: the agreement's id)
 // Resolves { ok, reason }.
-export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
-  const game = await readGameData();
+export const playerTreaty = async ({ op = "", ref = "", expectedGameId = activeCampaignId(), expectedCountry = "" } = {}) => {
+  const game = await readGameData({ force: true });
+  if (hostingSharedGame() || !expectedGameId || activeCampaignId() !== expectedGameId ||
+    (expectedCountry && !samePartyName(toCountryName(game.country), toCountryName(expectedCountry)))) return { ok: false, reason: "stale-actor" };
   const rawPerson = normalizeString(game?.country);
   const date = normalizeString(game?.gameDate || game?.startDate);
   const round = game?.round;
@@ -17589,6 +17789,15 @@ export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
     const person = resolveTreatyParty(world)(rawPerson);
     resolvedPerson = person;
     if (op === "sign" || op === "decline" || op === "withdraw") {
+      const offer = normalizeArray(world.treatyOffers).find(x => x.id === ref);
+      if (op === "sign" && offer?.effects?.defence && (!frontsOn() ||
+        (offer.effects.defence.air && !airOn()) ||
+        ((offer.effects.defence.naval || offer.effects.defence.passage || offer.effects.defence.liftBlockade) && !naviesOn()) ||
+        ![offer.from, offer.to].every(name =>
+        hasChatDiplomaticAuthority(world, name) && !groupPartyKey(world, name)))) {
+        outcome = { ok: false, reason: "defence-invalid" };
+        return null;
+      }
       const result = answerTreaty(world, { op, ref, country: person, date, round });
       outcome = { ok: !result.error, reason: result.error };
       if (result.error) return null;
@@ -17600,7 +17809,7 @@ export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
       return result.agreement ? result.world : null;
     }
     return null;
-  });
+  }, { strictRead: true, matchWorld: true, expectedGameId, expectedActor: actorStamp(game) });
   logDebugEvent("diplomacy", outcome.ok ? `${resolvedPerson}: treaty ${op}.` : `${resolvedPerson}: treaty ${op} was not done: ${outcome.reason}.`);
   return outcome;
 };
@@ -18281,6 +18490,27 @@ const foldedTurnReview = ({ context, merged, state }) => {
 // (frontOrderFunction.js withFrontOrderFunction); {} where it is not offered.
 // The period is fought again with the orders and the skip's own forecast
 // becomes that run: the turn is then applied as the period the model was told.
+const historyForecast = async (context, target, signal, given = context.variables.frontsForecast?.given) => {
+  const { bundle, campaignId, originDate } = context;
+  const forecast = context.variables.frontsForecast && target !== originDate
+    ? await forecastTurnFronts({
+        world: bundle.world, game: bundle.game, campaignId, toDate: target,
+        requestedDays: diffGameDays(originDate, target),
+        foreignReports: watchForFronts(bundle.world, bundle.game, target)?.changes,
+        loadRegions: createRenderedRegionsReader(), signal, ...(given?.length ? { given } : {}),
+      }) : null;
+  return {
+    frontsForecast: forecast ? { ...forecast, ...(given?.length ? { given } : {}), orderFunction: context.plannedActionCount > 0 } : null,
+    projectsForecast: projectsForecastText(projectsPeriod(bundle, target).outcomes, bundle.world, projectsHost(bundle.game)),
+  };
+};
+
+const refreshHistoryOrders = async (context, given, signal) => {
+  const revised = await historyForecast(context, context.targetDate, signal, given);
+  if (!revised.frontsForecast) throw new Error("Cannot verify military orders for this turn.");
+  context.variables.frontsForecast = revised.frontsForecast;
+};
+
 const frontOrderCall = (context) => {
   const forecast = context?.variables?.frontsForecast;
   if (!forecast || forecast.orderFunction !== true) return {};
@@ -18290,6 +18520,7 @@ const frontOrderCall = (context) => {
     days: forecast.days,
     refight: async (given) => {
       const again = await forecastTurnFronts({
+        foreignReports: watchForFronts(context.bundle.world, context.bundle.game, context.targetDate)?.changes,
         world: context.bundle.world,
         game: context.bundle.game,
         campaignId: context.campaignId,
@@ -18307,6 +18538,7 @@ const frontOrderCall = (context) => {
 };
 
 const runJumpSegments = async ({ context, onEvents, onProgress, signal, state }) => {
+  const historical = context.historyPlan?.active && !context.amend;
   const {
     bundle,
     dateStep,
@@ -18330,7 +18562,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
   // The whole round so far for the panel: the committed segments, which are
   // validated, plus the raw events the running segment has written. Preview
   // only; nothing here reaches the world.
-  const showEvents = typeof onEvents === "function"
+  const showEvents = !historical && typeof onEvents === "function"
     ? (partial) => {
       // Ordered as the validator will order it (timelineOrder.js), not as the
       // model wrote it. Sorting is the first thing validatePayload does, so a
@@ -18431,8 +18663,15 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
 
   // Starts at 0 on a fresh jump, and at the failed segment on a retry.
   let segmentIndex = state.nextSegment;
+  let checkpoint = null;
   try {
     for (; segmentIndex < segmentCount; segmentIndex += 1) {
+      // A refused projection must leave no hidden rows, receipt notes or
+      // agenda answers behind. Retain the request counter and checked rolls.
+      if (historical) {
+        assertCampaignUnchanged(context.campaignId, activeCampaignId());
+        checkpoint = { ...snapshotHeldState(state), receipt: structuredClone(state.receipt) };
+      }
       const isFinalSegment = segmentIndex === segmentCount - 1;
       // A held final segment may be regenerated after a failed attempt.
       // Never replay a decision from a previous accepted answer.
@@ -18454,7 +18693,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         : (addIsoDays(state.segmentOrigin, spanDays) || targetDate);
       // The scenario author's settings (worldDirection.js): the pace scales what
       // the period is asked for here, and the world's share is counted below.
-      const direction = getActiveWorldDirection();
+      const direction = historical ? context.historyDirection : getActiveWorldDirection();
       // Conditional scripted events are decided by native canonical state at the
       // start of the segment. The plan is ephemeral until the segment is accepted:
       // retries reuse it (so Chance never rerolls), while an auto jump that stops
@@ -18474,8 +18713,56 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       );
       // A retry of the player's failed events (retryHeldPlayerEvents) writes no
       // scripted beat: the period's were decided by the answer it adds to.
+      const needsHistory = !context.amend && authoredScriptedBeats.some(beat =>
+        isHistoryEvent(beat) && !Object.hasOwn(state.scriptedEventState, beat.id));
+      if (needsHistory && !historical) throw new Error("Campaign history settings changed during the jump.");
+      const priorSegmentNativeOutcomes = normalizeArray(state.segmentPayloads)
+        .flatMap((entry) => normalizeArray(entry?.scriptedNativeOutcomes));
+      let scriptedCityContext = null;
+      let scriptedRegionCatalog = null;
+      const prepareCatalog = async () => {
+        if (!scriptedRegionCatalog) scriptedRegionCatalog = filterToRenderedRegions(
+          await loadRegionCatalog().catch(() => []), ledgerWorld);
+        return scriptedRegionCatalog;
+      };
+      const ensureScriptedCityContext = async (beats) => {
+        if (!scriptedCityContext && hasNativeCapitalOutcomes(beats)) {
+          scriptedCityContext = await lazyLookupContext({ ...bundle, world: ledgerWorld })();
+        }
+        return scriptedCityContext;
+      };
+      if (needsHistory) {
+        state.historyThrough = authoredScriptedBeats.find(isHistoryEvent).date;
+        state.historyProjection = await historyProjectionProof(state.generatedSoFar, state.segmentPayloads);
+        // Keep the text actually offered as evidence. Later review may
+        // change a title, merge records or remove their source altogether.
+        state.historySources = state.generatedSoFar.map(({ impacts, ...event }) => structuredClone(event));
+      }
+      const historyPlanner = needsHistory ? await prepareHistoryPlan(authoredScriptedBeats, {
+        campaignId: context.campaignId, direction, game: bundle.game, world: ledgerWorld, state,
+        events: [...normalizeArray(bundle.events), ...state.generatedSoFar],
+        resolvedState: state.scriptedEventState, playerPolities: humanCountriesOf(bundle.game),
+        validate: async beats => hasNativeScriptedOutcomes(beats)
+          ? partitionPreparedNativeScriptedOutcomes(beats, ledgerWorld, {
+              startDate: bundle.game.startDate, regionCatalog: await prepareCatalog(),
+              cityContext: await ensureScriptedCityContext(beats), priorRequirements: priorSegmentNativeOutcomes,
+            })
+          : { skippedBeats: [] },
+        ask: question => {
+          assertCampaignUnchanged(context.campaignId, activeCampaignId());
+          if (inSharedGame() || hostingSharedGame() || roundCarried())
+            throw new Error("Campaign history checks require a single-player game.");
+          state.phases.enter("reading", { label: "Checking campaign history" });
+          return askForHistory(question, {
+            signal, call: callAIWithTaskLimit, requests: state.requests,
+            routing: resolveTaskFallbackEntries(mode === "auto" ? "autoJumpForward" : "jumpForward"),
+            onRequest: jumpTaskOptions(state.requests, HISTORY_SPENDER).onRequest,
+          });
+        },
+      }) : null;
       let scriptedPlan = context.amend
         ? { eligible: [], pendingState: state.scriptedEventPending }
+        : historyPlanner ? await historyPlanner.plan()
         : planScriptedEvents(authoredScriptedBeats, {
           world: ledgerWorld,
           playerPolities: humanCountriesOf(bundle.game),
@@ -18494,15 +18781,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // beat and its author's impacts with it.
       const initialScriptedBeats = scriptedPlan.eligible;
       const initialNativeOutcomes = hasNativeScriptedOutcomes(initialScriptedBeats);
-      const scriptedRegionCatalog = initialNativeOutcomes
-        ? filterToRenderedRegions(await loadRegionCatalog().catch(() => []), ledgerWorld) : [];
-      let scriptedCityContext = null;
-      const ensureScriptedCityContext = async (beats) => {
-        if (!scriptedCityContext && hasNativeCapitalOutcomes(beats)) {
-          scriptedCityContext = await lazyLookupContext({ ...bundle, world: ledgerWorld })();
-        }
-        return scriptedCityContext;
-      };
+      if (initialNativeOutcomes) await prepareCatalog();
       await ensureScriptedCityContext(initialScriptedBeats);
       const markInapplicableScriptedBeats = (skippedEntries, { throughDate = "" } = {}) => {
         const throughKey = throughDate ? dateKey(throughDate) : null;
@@ -18539,8 +18818,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // Include native outcomes already committed in earlier segments of this
       // multi-segment jump so per-turn limits (e.g. one capital relocation per
       // polity per turn) are enforced before prompting instead of crashing commit.
-      const priorSegmentNativeOutcomes = normalizeArray(state.segmentPayloads)
-        .flatMap((entry) => normalizeArray(entry?.scriptedNativeOutcomes));
       if (initialNativeOutcomes) {
         // Run a bounded fixpoint over partitionPreparedNativeScriptedOutcomes and
         // replanAfterSkippedScriptedBeats in BOTH jump and auto modes so:
@@ -18554,6 +18831,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         for (let pass = 0; pass < maxPasses; pass += 1) {
           await ensureScriptedCityContext(workingPlan.eligible);
           const partitioned = partitionPreparedNativeScriptedOutcomes(workingPlan.eligible, ledgerWorld, {
+            startDate: bundle.game.startDate,
             regionCatalog: scriptedRegionCatalog,
             cityContext: scriptedCityContext,
             priorRequirements: priorSegmentNativeOutcomes,
@@ -18567,7 +18845,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             preSkippedNativeBeats.push(entry);
           }
           if (context.amend) break;
-          workingPlan = replanAfterSkippedScriptedBeats(
+          workingPlan = historyPlanner ? await historyPlanner.replan(workingPlan, newlySkipped)
+            : replanAfterSkippedScriptedBeats(
             authoredScriptedBeats,
             workingPlan,
             newlySkipped,
@@ -18668,8 +18947,13 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         ...fixedNativeRequirements.map(requirement => requirement.authoredPolity),
         ...collectWorldInitiativePoliticalActors(worldInitiative.analysis, influencePeople, politicalCapsuleBound(influencePeople)),
       ], {lookups:skipRules().lookups});
+      // Do not leak a future project completion, naval report or battle
+      // into a preceding generation. The final turn is still applied once.
+      const sliceForecast = historical && !isFinalSegment
+        ? await historyForecast(context, segmentTarget, signal) : null;
       const segmentVariables = {
         ...variables,
+        ...sliceForecast,
         electionObligationsContext: describeElectionAttention(electionAttention),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
@@ -18718,8 +19002,12 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // agents' reports only where agents are due. The last segment's choice is
       // the one remembered for the next skip.
       const skipTaskKey = mode === "auto" ? "autoJumpForward" : "jumpForward";
+      const segmentOrders = sliceForecast
+        ? { ...context, variables: segmentVariables, targetDate: segmentTarget, safeDays: diffGameDays(originDate, segmentTarget) }
+        : context;
       const spending = skipRules();
-      const baseSegmentLookups = withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: spending.lookups }), frontOrderCall(context));
+      const baseSegmentLookups = withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: spending.lookups }),
+        historical && segmentIndex > 0 ? {} : frontOrderCall(segmentOrders));
       const richSegmentLookups = withPoliticalWorldLookups(baseSegmentLookups, {
         world: ledgerWorld, audience: SIMULATION_AUDIENCE, enabled: spending.lookups,
         originDate: state.segmentOrigin, targetDate: segmentTarget,
@@ -18849,7 +19137,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
           context.amend ? buildPlayerEventRetryDirective(context.amend.failures, { originDate, targetDate }) : "",
-          buildSegmentInstruction({
+          historical && mode === "auto" ? historyAutoInstruction({
+            origin: state.segmentOrigin, through: segmentTarget, final: isFinalSegment, previous: state.generatedSoFar,
+          }) : buildSegmentInstruction({
           mode,
           segmentIndex,
           segmentCount,
@@ -18861,7 +19151,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           targetDate,
           segmentTargetDate: segmentTarget,
           priorEvents: state.generatedSoFar,
-        }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction,
+        }), historical && !includeOriginScripted && spanDays > 0
+          ? "The opening day is already complete. Date all new events from " + addIsoDays(state.segmentOrigin, 1) + " through " + segmentTarget + "."
+          : "", buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats, ledgerWorld), scriptedPoliticalInstruction,
           institutionEventContext({ ...segmentBundle, scriptedBeats, people: humanCountriesOf(bundle.game) }),
           institutionalAgendaJumpDirective(agendaForSegment),
           agendaForSegment && councilDecisionPolitics?.text
@@ -18953,13 +19245,13 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // end of the whole round.
           const dateError = validateTimelineDates({
             candidate,
-            mode,
+            mode: historical && !spanDays ? "jump" : mode,
             originDate: state.segmentOrigin,
             targetDate: segmentTarget,
-            requireAdvance: dateStep >= 1,
+            requireAdvance: historical ? spanDays >= 1 : dateStep >= 1,
           });
           if (dateError) {
-            if (strict) return dateError;
+            if (strict || historical) return dateError;
             clampTimelineDates(candidate, { mode, originDate: state.segmentOrigin, targetDate: segmentTarget });
             noteReceipt(
               draft,
@@ -18985,6 +19277,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                 // candidate.events without their native effects, and defer state
                 // mutation until after this segment is accepted.
                 const partitioned = partitionPreparedNativeScriptedOutcomes(candidateDue, ledgerWorld, {
+                  startDate: bundle.game.startDate,
                   regionCatalog: scriptedRegionCatalog,
                   cityContext: scriptedCityContext,
                   priorRequirements: priorSegmentNativeOutcomes,
@@ -19016,7 +19309,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               execute:async({systemPrompt,userMessage})=>{
                 const response=await callRepairAI({
                   systemPrompt,userMessage,taskKey:"politicalClaimRepair",
-                  tool:correctionTool,signal,hardLimitMs:60000,
+                  // A bounded repair of fixed events does not need another full
+                  // reasoning pass. Keep the same validation, budget and deadline.
+                  tool:correctionTool,signal,reasoningEnabled:false,hardLimitMs:60000,
                   onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest,
                 });
                 const rawText=typeof response==="string"?response:normalizeString(response?.rawText);
@@ -19037,7 +19332,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
             giveSegmentEventIds(candidate.events,segmentIndex);
             for(const beat of scripted.inserted)
-              noteReceipt(draft,"adjusted",scriptedBeatWrittenNote(beat),
+              noteReceipt(draft,"adjusted",scriptedBeatWrittenNote(beat, { world: ledgerWorld }),
                 receiptPlayerNote("scriptedBeatWritten",{title:beat.title,date:readableReceiptDate(beat.date)}));
             const bindingError=validateScriptedEventBindings(candidate.events,due);
             if(bindingError){state.scriptedBindingFailure=bindingError;return bindingError;}
@@ -19199,7 +19494,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       if (state.folded && riders.board) state.foldedBoardCarried = true;
       if (isFinalSegment) state.foldedHistoryCarried = state.folded && Boolean(historyJob);
       const { generation: segmentGeneration, payload, removed: removedFromSegment } = answer;
-      if (authoredNativeOutcomes && segmentGeneration?.source === "fallback") {
+      if (historical) {
+        checkHistoryWindow({ origin: state.segmentOrigin, target: segmentTarget, payload, mode, firstDay: includeOriginScripted });
+      }
+      if ((historical || authoredNativeOutcomes) && segmentGeneration?.source === "fallback") {
         throw new Error("A scripted native outcome cannot be resolved by a canned turn.");
       }
       // This metadata is constructed by the accepted native validator alone.
@@ -19241,6 +19539,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             && skippedThroughStop.every((entry, idx) => entry?.beat?.id === preSkippedNativeBeats[idx]?.beat?.id);
           scriptedPlan = sameAsPreSkipped
             ? reconciledPrePlan
+            : historyPlanner ? await historyPlanner.replan(scriptedPlan, skippedThroughStop)
             : replanAfterSkippedScriptedBeats(
               authoredScriptedBeats,
               scriptedPlan,
@@ -19275,7 +19574,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           giveSegmentEventIds(payload.events, segmentIndex);
           sortTimelineEventsChronologically(payload);
           for (const beat of fallbackScripted.inserted) {
-            noteReceipt(state.receipt, "adjusted", scriptedBeatWrittenNote(beat, { fallback: true }),
+            noteReceipt(state.receipt, "adjusted", scriptedBeatWrittenNote(beat, { fallback: true, world: ledgerWorld }),
               receiptPlayerNote("scriptedBeatWritten", { title: beat.title, date: readableReceiptDate(beat.date) }));
           }
         }
@@ -19322,6 +19621,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // may answer only the orders it was asked about.
         state.breadthRepairContexts.pop();
         payload.events = restrictToRetriedOrders(payload.events, context.amend.orderIds);
+        if (state.historyThrough && payload.events.some(event =>
+          !parseGameDate(event.date) || compareGameDates(event.date, state.historyThrough) < 0))
+          throw new Error("An amended order would change a completed history check. Restart the jump.");
         payload.summary = "";
         payload.stopDate = context.amend.stopDate;
         payload.clearActions = context.amend.clearActions;
@@ -19354,6 +19656,27 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         stopDate: normalizeString(payload?.stopDate) || segmentTarget,
         round: (bundle.game.round || 1) + 1,
       });
+      let projected = nextLedgerWorld;
+      const stopEarly = historical && mode === "auto" && segmentTarget !== originDate && autoReachedStop(payload, segmentTarget);
+      if (historical && !isFinalSegment && !stopEarly) {
+        const territory = payload.events.some(event =>
+          ["regionTransfers", "regionControlOps", "regionClaims"].some(key => event.impacts?.[key]?.length));
+        projected = projectHistoryWorld({ world: ledgerWorld, ledgerWorld: nextLedgerWorld, payload,
+          colors: context.baseColors, regionCatalog: territory ? await prepareCatalog() : [] });
+      }
+      if (historical && sliceForecast?.frontsForecast?.given?.length) {
+        // Retain a queued military order from segment one for the full native run.
+        await refreshHistoryOrders(context, sliceForecast.frontsForecast.given, signal);
+      }
+      if (historical) {
+        const bindings = scriptedCommit.fired.filter(isHistoryEvent).map(beat => {
+          const matching = payload.events.filter(event => event.scriptedBeat === beat.id);
+          if (matching.length !== 1 || !matching[0].id || matching[0].date !== beat.date)
+            throw new Error("A history-checked event was lost during timeline review.");
+          return { id: beat.id, eventId: matching[0].id };
+        });
+        state.historyBindings = [...(state.historyBindings || []), ...bindings];
+      }
       state.segmentPayloads.push(payload);
       state.scriptedEventState = scriptedCommit.state;
       state.scriptedEventPending={};
@@ -19364,7 +19687,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         state.attentionStorylines,
         worldInitiative.analysis?.attentionStorylines,
       );
-      state.ledgerWorld = nextLedgerWorld;
+      state.ledgerWorld = applyScriptedMilitaryModifiers(segmentNativeOutcomes, projected, bundle.game.startDate);
       const lengths = checkEventLengths(normalizeArray(payload?.events), eventRange);
       if (lengths) logDebugEvent("turn", "Time skip event descriptions measured against the scenario word range.",
         { segmentIndex, ...lengths }, { verbose: !lengths.outside, problem: Boolean(lengths.outside) });
@@ -19378,8 +19701,18 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // Committed only once the segment is safely in hand, so a retry re-runs the
       // segment that failed and never the one before it.
       state.nextSegment = segmentIndex + 1;
+      if (stopEarly) {
+        state.nextSegment = segmentCount;
+        state.requests.budget.release("jump");
+        break;
+      }
     }
   } catch (error) {
+    if (checkpoint) {
+      const pending = state.scriptedEventPending;
+      restoreHeldState(state, checkpoint);
+      state.scriptedEventPending = pending;
+    }
     // A deliberate cancel must still cancel.
     if (signal?.aborted || error?.name === "AbortError") throw error;
     const reason = normalizeString(error?.message) || `AI task "jumpForward" failed.`;
@@ -19392,7 +19725,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // The request fits no model the player has (contextWindow.js): canned events
     // would hide that, skip after skip. The turn refuses instead, with the
     // message that says which model to pick. Nothing was written.
-    if (error?.providerFailure?.kind === "tooBig" && segmentCount <= 1) {
+    if (!historical && error?.providerFailure?.kind === "tooBig" && segmentCount <= 1) {
       logDebugEvent("warn", "[turn] The jump was refused: the request fits no model in the Fallback list. Nothing was written.", { reason });
       throw error;
     }
@@ -19401,15 +19734,18 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // generation: deterministic filler cannot make the missing government,
     // coalition or leader mutation true. Hold even a one-segment jump so Retry
     // can ask the AI again while the campaign date/state remain untouched.
-    if (shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
+    if (historical || shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
       const heldError = segmentHeldError({
         cause: error,
         completedSegments: state.segmentPayloads.length,
         segmentCount,
         segmentIndex,
       });
+      if (historical && state.nextSegment > 0) {
+        heldError.message += " The last verified segment ends on " + state.segmentOrigin + ".";
+      }
       holdTurn(HELD_TURN.segment, { context, state, message: heldError.message });
-      const failureDomain = state.scriptedBindingFailure ? "Scripted event binding" : error?.canonicalIntegrity === "timeline-transaction" ? "Timeline transaction" : "Political World repair";
+      const failureDomain = historical ? "Campaign history" : state.scriptedBindingFailure ? "Scripted event binding" : error?.canonicalIntegrity === "timeline-transaction" ? "Timeline transaction" : "Political World repair";
       console.warn(`[ai] ${failureDomain} failed (${reason}) — the turn is held, not canned.`);
       logDebugEvent("warn", `[turn] ${failureDomain} failed; the turn is HELD and nothing was written.`, {
         completedSegments: state.segmentPayloads.length,
@@ -19495,18 +19831,23 @@ const institutionPostTurnWorkDue = (bundle) => {
   ).length > 0;
 };
 
-const createJumpRequests = ({ segments = 1, reserveInstitutionBallot = false } = {}) => {
+const createJumpRequests = ({ segments = 1, reserveInstitutionBallot = false, historyChecks = 0 } = {}) => {
   // By the settings of whoever's key pays for the skip (skipRules).
   const { unlimited } = skipRules();
   const saving = !unlimited;
   // No request limit: up to eight, for six rounds of lookups (requestBudget.js).
   const pieces = Math.max(1, Math.round(Number(segments) || 1));
-  const budget = createJumpBudget({ cap: jumpRequestCap({ segments: pieces, unlimited }), only: SKIP_SPENDERS });
+  const budget = createJumpBudget({
+    cap: jumpRequestCap({ segments: pieces, unlimited }) + historyChecks,
+    only: historyChecks ? [...SKIP_SPENDERS, HISTORY_SPENDER] : SKIP_SPENDERS,
+  });
+  if (historyChecks) budget.reserve(HISTORY_SPENDER, historyChecks);
   budget.reserve("jump", pieces);
   if (reserveInstitutionBallot) budget.reserve("institutionBallots", 1);
   return {
     saving,
     budget,
+    historyLeft: historyChecks,
     used: 0,
     refused: 0,
   };
@@ -19564,6 +19905,7 @@ const reportJumpRequests = (requests) => {
 //   board              an event concerns an entry (boardPassReasons).
 // No reason from any of them means no request. When there IS a reason, every
 // check with something to look at rides along — it is the same request either way.
+const FORMATION_RULE = "War Fronts manages combat and losses. Request a named formation once, on controlled ground or water off its own coast. Recruitment takes time and equipment. Use front orders for fighting formations. Do not invent strength changes or duplicate an existing mobilisation.";
 const UNIT_DIRECTOR_INSTRUCTION =
   "Reconcile EVERY supplied military event against the existing persistent units. When an event clearly changes an identifiable supplied formation's location, posture, strength or existence, emit the matching unit operation; do not leave that event untouched. "
   // Said here as well as in the rules: a live run wrote "HMS Dauntless
@@ -19611,7 +19953,7 @@ const combatantPlacesOf = (event, gazetteer, world) => eventPlacesOnMap(event, g
 // spawns and kept by the same rules. In place, on the answer this skip uses.
 // `events`: the events the director was given, which the candidates number.
 const raiseMissingCombatants = async (answer, input, bundle, events = []) => {
-  if (!answer) return;
+  if (!answer || frontsOn()) return;
   // Less the powers a battlefield already fields: their troops are the front
   // engine's to raise (frontApply.js).
   const missing = withoutFrontPowers(missingCombatantSpawns(input, answer.payload), bundle?.world);
@@ -19885,7 +20227,7 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
   const typeRulesOnce = async () => (typeRules ??= await regionTypeRulesFor(bundle.world));
   if (unitInput) {
     reasons.push(`${unitInput.candidates.length} military event(s) may move units`);
-    await addJob({ key: "units", taskKey: "unitDirector", title: "move the units", instruction: UNIT_DIRECTOR_INSTRUCTION },
+    await addJob({ key: "units", taskKey: "unitDirector", title: "move the units", instruction: frontsOn()? FORMATION_RULE : UNIT_DIRECTOR_INSTRUCTION },
       unitDirectorVariables(unitInput, bundle.game, await typeRulesOnce()));
   }
 
@@ -20202,6 +20544,10 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     receipt: state.receipt,
     covertOperations: normalizeString(state.generation?.source) === "fallback" ? [] : normalizeArray(state.covertOperations),
     scriptedEventState: state.scriptedEventState,
+    ...(state.historyBindings ? {
+      historyBindings: state.historyBindings, historyBaseKey: context.historyBaseKey,
+      historySources: state.historySources, historyProjection: state.historyProjection,
+    } : {}),
     scriptedNativeOutcomes: state.segmentPayloads.flatMap(payload => normalizeArray(payload.scriptedNativeOutcomes)),
     electionAttention: state.segmentPayloads.flatMap(payload => normalizeArray(payload.electionAttention)),
     // A canned turn is never held: the fallback page already says the model is
@@ -20299,7 +20645,10 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // With every other player's own open work lent to the game's board, in this
   // copy only, for the skip to move it as it moves the host's; it goes home in
   // the turn's commit (runtime/seatBoards.js).
-  const bundle = withBoardsLent(await readGameStateBundle({ force: true }));
+  const jumpCampaignId = activeCampaignId();
+  const historyDirection = getActiveWorldDirection();
+  const strictHistory = normalizeArray(historyDirection?.scriptedEvents).some(isHistoryEvent);
+  const bundle = withBoardsLent(await readGameStateBundle({ force: true, strictHistory }));
   const baseColors = await readJson(JSON_URLS.colors, { defaultValue: {}, force: true });
   // Fractional days are allowed so sub-day skips (e.g. 6h = 0.25) work; the game
   // date only advances in whole days, so a sub-day skip keeps the same date.
@@ -20360,12 +20709,15 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     campaignId: activeCampaignId(),
     toDate: targetDate,
     requestedDays: safeDays,
+    foreignReports: watchForFronts(bundle.world, bundle.game, targetDate)?.changes,
     loadRegions: createRenderedRegionsReader(),
     signal,
   });
   phases.enter("reading");
   // (For the map, which plays it at each event while the story is written: foreseenFronts.js.)
-  foreseeFronts(foughtBefore);
+  if (!strictHistory) {
+    foreseeFronts(foughtBefore);
+  }
   const frontsForecast = foughtBefore ? { ...foughtBefore } : null;
   // The Projects of the period are run BEFORE its story too (projectEngine.js):
   // what the engine decides — checkpoints, completions and their effects, stalls
@@ -20377,16 +20729,27 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   const plannedActionCount = normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter((action) => action.status === "planned").length;
 
   // Long skips are generated in SEGMENTS and merged into the one round the player
-  // asked for — see jumpSegments.js for why, and for the merge rules. Auto jumps
-  // never split: they stop at the next notable moment, so there is no span to
-  // divide up front. Short enough, or the setting off (the default), is a single call worded and
-  // validated exactly as it always was.
+  // asked for. Ordinary auto jumps stay whole. An opted-in history date
+  // can further split either mode before its first applicable day.
   // (A segment is a request: by whoever pays for the skip, skipRules.)
-  const segmentDays = (skipRules().segmented
+  const original = (skipRules().segmented
     && mode !== "auto"
     && dateStep >= SEGMENTED_JUMP_MIN_DAYS)
     ? planJumpSegments(dateStep)
     : [dateStep];
+  const historyPlan = planHistoryJump({ game: bundle.game, direction: historyDirection,
+    mode, days: safeDays, original });
+  if (historyPlan.tooMany) throw new Error("History checks require a shorter jump.");
+  if (historyPlan.active && (inSharedGame() || hostingSharedGame() || roundCarried())) {
+    throw new Error("Campaign history checks require a single-player game.");
+  }
+  if (historyPlan.active) assertCampaignUnchanged(jumpCampaignId, activeCampaignId());
+  const historyBaseKey = historyPlan.active ? await historyScope({
+    ...bundle, campaignId: jumpCampaignId, direction: historyDirection,
+    date: originDate, resolvedState: bundle.game.scriptedEventState,
+  }) : null;
+  if (strictHistory && !historyPlan.active) foreseeFronts(foughtBefore);
+  const segmentDays = historyPlan.spans;
   const segmentCount = segmentDays.length;
   const plannedActionShare = Math.ceil(plannedActionCount / segmentCount);
   // The function is offered where there is an order it could be for: a period
@@ -20408,8 +20771,10 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     baseColors,
     bundle,
     // Stamped here, at the read, not at the write minutes later.
-    campaignId: activeCampaignId(),
-    cannedTurn: cannedTurn !== false,
+    campaignId: jumpCampaignId,
+    historyPlan, historyBaseKey,
+    historyDirection: historyPlan.active ? historyDirection : null,
+    cannedTurn: !historyPlan.active && cannedTurn !== false,
     dateStep,
     mode,
     originDate,
@@ -20463,6 +20828,7 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     // being saved.
     requests: createJumpRequests({
       segments: segmentCount,
+      historyChecks: historyPlan.checks,
       reserveInstitutionBallot: institutionPostTurnWorkDue(bundle),
     }),
     phases,
@@ -20485,6 +20851,15 @@ export const retryPendingJumpSegment = async ({ onEvents, onProgress, signal } =
   const heldSegment = getHeldTurn(HELD_TURN.segment);
   if (!heldSegment) throw new Error("There is no jump waiting on a failed segment.");
   const { context, state } = heldSegment;
+  if (context.historyBaseKey) {
+    const current = await readGameStateBundle({force: true, strictHistory: true});
+    const key = await historyScope({ ...current, campaignId: activeCampaignId(), direction: getActiveWorldDirection(),
+      date: current.game.gameDate, resolvedState: current.game.scriptedEventState });
+    if (key !== context.historyBaseKey) {
+      discardPendingJumpSegment();
+      throw new Error(HELD_TURN_STALE_NOTE);
+    }
+  }
   if (await heldTurnIsStale(context.bundle?.game)) {
     discardPendingJumpSegment();
     throw new Error(HELD_TURN_STALE_NOTE);
@@ -20498,6 +20873,7 @@ export const retryPendingJumpSegment = async ({ onEvents, onProgress, signal } =
     state.requests = {
       ...createJumpRequests({
         segments: Math.max(1, context.segmentDays.length - state.nextSegment),
+        historyChecks: context.historyPlan?.checks || 0,
         reserveInstitutionBallot: institutionPostTurnWorkDue(context.bundle),
       }),
       used: spentSoFar.used,
@@ -21846,7 +22222,12 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       statDefinition: events.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
       round: bundle.game.round || 0,
       world: liveWorld,
+      formationContext:{chart:await intakeChart(events,liveWorld,bundle.game,activeCampaignId()),
+        readers:frontWorldReaders(liveWorld),date:bundle.game.gameDate,fromDate:bundle.game.gameDate,toDate:bundle.game.gameDate,
+        approved:true},
     });
+    const refusal=impactMerge.formationDecisions?.find(row=>!row.accepted);
+    if (refusal) throw new Error("Formation order declined. "+refusal.reason+" Nothing was applied.");
     let nextWorld = impactMerge.world;
     const nextColors = impactMerge.colors;
     // A rename in the transaction (or a record whose display name still differed
@@ -22611,6 +22992,7 @@ const compileScenarioPrehistoryFacts = ({ facts, world, eventIdsByRef, startDate
     let compilation;
     try {
       compilation = compilePregameBootstrapCandidate({
+        authored: true,
         candidate: buildPregameSemanticCandidate({ canonicalUpdates: candidateFacts }),
         world,
         eventIdsByRef,
@@ -23440,17 +23822,20 @@ const idlePulseBackoff = createIdlePulseBackoff();
 // the player deployed a unit, while the model was thinking, and a world built on
 // the stale snapshot would undo it. The caller passes the world as it stands
 // inside the write queue (mutateWorldState).
-const applyIdlePulseUnitOps = (freshWorld, bundle, unitOps, { onWater = null } = {}) => {
+export const applyIdlePulseUnitOps = (freshWorld, bundle, unitOps, { onWater = null, chart = null, decisions = [] } = {}) => {
   const tick = (Number(freshWorld.idlePulseTick) || 0) + 1;
   const gameDate = normalizeString(bundle.game?.gameDate);
   const round = Number(bundle.game?.round) || 0;
 
-  const { world: impacted } = applyEventImpactsToWorld({
+  const { world: impacted, formationDecisions=[] } = applyEventImpactsToWorld({
     colors: {},
     events: [idlePulseEvent(gameDate, unitOps)],
+    formationContext:{chart,readers:frontWorldReaders(freshWorld),date:gameDate,fromDate:gameDate,toDate:gameDate,
+      protectedOwners:humanCountriesOf(bundle.game)},
     world: freshWorld,
     motion: { originDate: gameDate, round, tick },
   });
+  decisions.push(...formationDecisions);
   // fromDate === toDate, so no unit travels: the pulse only re-posts standing
   // orders and drifts patrols, which is right when no game time has passed.
   const drifted = advanceStandingOrders(keepDetectedEvents(freshWorld, impacted), {
@@ -23527,8 +23912,6 @@ export const maybeSendIdleDiplomacy = async () => {
     await nextTask();
     const variables = await buildTemplateVariables(scopedBundle, { taskKey: "idleDiplomacy", lookups: true, pause: nextTask, conversation: true, chatVisibleTo: idleActor, respondingPolityName: idleActor });
     await nextTask();
-    const institutionRoutingContext = buildIdleInstitutionRoutingContext(scopedBundle.world, bundle.game.country);
-    await nextTask();
     // Only the native-selected government receives a private political capsule.
     const politicalDecisionSet = buildIdleDiplomacyPoliticalDecisionSet(scopedBundle, { speaker: idleActor });
     await nextTask();
@@ -23539,6 +23922,9 @@ export const maybeSendIdleDiplomacy = async () => {
     // The wars of the player's enemies and of those fighting beside it, by their
     // own figures (warStatsPrompt.js): an ally running short may write to ask
     // for help, a beaten enemy to seek terms. No request of its own.
+    // Only the chosen government's projected world and its own territorial rows.
+    const idleGround = await describeTerritoryForConversation(scopedBundle.world, loadRegionCatalog,
+      [idleActor], { speaker: idleActor, date: scopedBundle.game.gameDate });
     const idleWarStats = buildWarStatsBlock({
       world: scopedBundle.world,
       countries: [idleActor],
@@ -23575,8 +23961,9 @@ export const maybeSendIdleDiplomacy = async () => {
       userMessage: `A quiet moment between rounds. The sole selected government is ${idleActor}. Decide whether it would send the player a short diplomatic note now, and whether its own forces would visibly move. Other governments may not act in this request.`
         + `\n\n${noteVoiceText(bundle.game.country)}`
         + conversationContext
-        + (institutionRoutingContext ? `\n\n${institutionRoutingContext}` : "")
         + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
+        + (idleGround ? `\n\n${idleGround}` : "")
+        + (frontsOn() ? "\n"+FORMATION_RULE : "")
         + (idleWarStats ? `\n\n${idleWarStats}` : "")
         + "\n\nReturn JSON only.",
       validatePayload: async (candidate, { finalAttempt } = {}) => {
@@ -23606,16 +23993,6 @@ export const maybeSendIdleDiplomacy = async () => {
           candidate.chat = null;
           return "";
         }
-        const requestedInstitution = normalizeString(candidate.chatInstitutionId);
-        if (requestedInstitution) {
-          if (!resolveIdleInstitutionRoute(bundle.world, {
-            institutionId: requestedInstitution,
-            playerCountry: bundle.game.country,
-            speaker,
-          })) {
-            return "$.chatInstitutionId must identify an active institution shared by the player and the speaking polity, or be empty.";
-          }
-        }
         // Strict on attempt 1: make the model give the note a title AND a first
         // line, so the player can see why the polity reached out. Salvage on the
         // final attempt — buildGeneratedChat drops an opener-less note rather
@@ -23625,6 +24002,13 @@ export const maybeSendIdleDiplomacy = async () => {
       variables,
     });
     if (!payload || !pulseCurrent()) return null;
+    // Private context is bound to this bilateral request. A wider destination
+    // invalidates it, even if everyone involved is a member. Never fall back
+    // to Contacts or reuse the text. Council work has its own agenda request.
+    if (normalizeString(payload.chatInstitutionId)) {
+      idlePulseBackoff.note(fingerprint, true);
+      return null;
+    }
 
     // --- movement ---------------------------------------------------------
     // Only what the world may do: never the player's forces (idlePulse.js).
@@ -23641,11 +24025,14 @@ export const maybeSendIdleDiplomacy = async () => {
       }
       try {
         const onWater = await waterTestFor(bundle.world);
+        const chart=await intakeChart([idlePulseEvent(bundle.game.gameDate,unitOps)],bundle.world,bundle.game,campaign);
         if(!pulseCurrent())return null;
         await mutateCanonicalTurnState(({world:latest,events}) => {
           if (!pulseCurrent()) return null;
           if (idlePulseUnitOps(latest, unitOps, humanCountriesOf(bundle.game), { actor: idleActor }).length !== unitOps.length) return null;
-          const world=applyIdlePulseUnitOps(latest, bundle, unitOps, { onWater });
+          const decisions=[];
+          const world=applyIdlePulseUnitOps(latest, bundle, unitOps, { onWater, chart, decisions });
+          if (decisions.some(row=>!row.accepted)) return {world,events};
           // Sighting and the movement it reports are one accepted generation.
           return {world,events:unitOps.length===proposedUnitOps.length&&payload.sighting?normalizeEvents([...events,sightingEvent(bundle.game?.gameDate,payload.sighting,unitOps)]):events};
         },{expectedGameId:campaign,expectedIdleActor});
@@ -23666,31 +24053,6 @@ export const maybeSendIdleDiplomacy = async () => {
     });
     if (!built || !pulseCurrent()) return null;
     if (hasActorControl(bundle.game)) built={...built,player:bundle.game.country};
-    const requestedInstitutionId = normalizeString(payload.chatInstitutionId);
-    const opening = built.messages?.[0] || null;
-    const institutionRoute = requestedInstitutionId
-      ? resolveIdleInstitutionRoute(bundle.world, {
-        institutionId: requestedInstitutionId,
-        playerCountry: bundle.game.country,
-        speaker: opening?.speaker,
-      })
-      : null;
-    if (institutionRoute && opening?.speaker && normalizeString(opening?.text)) {
-      const committed = await commitInstitutionalDiplomaticReply({
-        institutionId: institutionRoute.id,
-        playerCountry: bundle.game.country,
-        speakingAs: opening.speaker,
-        code: opening.code || "",
-        reply: opening.text,
-        date: normalizeString(bundle.game?.gameDate),
-        expectedGameId: campaign,
-        expectedIdleActor,
-        shouldCommit: pulseCurrent,
-        prepareIdleWorld: world => withIdleMessage(world, round, messageLimit()),
-      });
-      logDebugEvent("diplomacy", `Idle diplomacy routed ${opening.speaker} into ${institutionRoute.name || institutionRoute.id} Council instead of Contacts.`, { institutionId: institutionRoute.id }, { verbose: true });
-      return { ...built, institutionId: institutionRoute.id, id: committed?.channel?.id || built.id };
-    }
     // Folded into the chats as they stand when the write's turn comes: the
     // player may have sent a message while the model was thinking.
     let outcome = "";

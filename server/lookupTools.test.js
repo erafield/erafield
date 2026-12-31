@@ -18,6 +18,7 @@ import {
 import { answerLookupCalls, answeredMapEvidenceKeys, appendLookupRound } from "../src/Game/AI/toolTurns.js";
 import { viewerAudience } from "../src/Game/AI/audience.js";
 import { militaryPower } from "../src/runtime/militaryPower.js";
+import { encodeTroops } from "../src/runtime/fronts/codec.js";
 
 const square = (x, y) => ({ type: "Polygon", coordinates: [[[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]]] });
 
@@ -249,7 +250,8 @@ test("power_info: holdings, wars, claims each way, units, description, ratings",
   assert.ok(russia.wars[0].participants.includes("Ukraine"));
   assert.deepEqual(russia.claimsAgainstIt.map((entry) => entry.name), ["Zaporizhzhia"]);
   assert.deepEqual(russia.claimsAsserted, []);
-  assert.equal(russia.units, 1);
+  assert.equal(russia.mapUnitMarkers, 1);
+  assert.ok(!("units" in russia));
 
   const ukraine = run("power_info", { name: "Ukraine" });
   assert.equal(ukraine.description, "Fighting for its eastern regions.");
@@ -361,6 +363,7 @@ test("chat_history: every thread with the power, the live one with the latest wo
 
 test("list_units and contested_regions", () => {
   assert.equal(run("list_units", {}).count, 1);
+  assert.equal(run("list_units", {}).scope, "map markers only");
   assert.equal(run("list_units", { owner: "Ukraine" }).count, 0);
   assert.deepEqual(run("list_units", { owner: "Russian Federation" }).units[0], {
     name: "3rd Army", type: "army", owner: "Russian Federation", strength: 80, posture: "attack", region: "Belgorod", lng: 36.6, lat: 50.6,
@@ -652,13 +655,45 @@ test("list_regions says nothing of territories for a power that has none", () =>
   assert.equal("note" in out, false);
 });
 
+test("power_info distinguishes private formations from public markers with no country sheet", () => {
+  const name = "Ukraine";
+  const troops = encodeTroops([10, 11, 12].map(x => ({ x, y: 1, strength: 100, kind: 0, owner: 0 })));
+  const field = { name: "Border", warId: "w1", status: "active", sides: [[name], ["Russian Federation"]], troops: [troops, ""] };
+  const units = [{ name: "Fleet", id: "f", type: "naval", ownerCode: name, strength: 100 }];
+  units.push({ ...units[0], id: "c", name: "Covert fleet", covert: true });
+  const world = { ...WORLD, units, battlefields: [field], nationalRosters: [
+    { country: name, key: "army", count: 6, ready: 4, used: 1, personnel: 10000, readyOn: "2026-02-01" },
+  ] };
+  const ask = (audience, tool = "power_info") => executeLookup(buildLookupContext({
+    world, regions: REGIONS, units, gameDate: "2026-01-06", player: name, audience,
+  }), tool, { name, owner: name });
+  const own = ask(viewerAudience([name]));
+  assert.equal(own.mapUnitMarkers, 2);
+  assert.equal(ask(viewerAudience([name]), "list_units").count, 2);
+  assert.equal(own.landForces.trainedFormations, 3);
+  assert.equal(own.landForces.formationsIncludingMap, 3);
+  assert.equal(own.landForces.standingFormations, 5);
+  assert.equal(own.landForces.readyForCallUp, 3);
+  assert.equal(own.militaryPower, null);
+  assert.deepEqual(ask().landForces, own.landForces);
+  for (const viewers of [[], ["Russian Federation"], [name, "Russian Federation"]]) {
+    const foreign = ask(viewerAudience(viewers));
+    assert.equal(foreign.mapUnitMarkers, 1);
+    const markers = ask(viewerAudience(viewers), "list_units");
+    assert.equal(markers.count, 1);
+    assert.deepEqual(markers.units.map(unit => unit.name), ["Fleet"]);
+    assert.ok(!("landForces" in foreign));
+    assert.doesNotMatch(JSON.stringify(foreign), /availableManpower|estimatedPersonnel|trainingFormations|standingFormations|readyForCallUp/);
+  }
+});
+
 test("power_info returns the same native military power as the UI, never a stored duplicate",()=>{
  const world={...WORLD,countryStats:{"Russian Federation":{population:{total:1e7},military:{spending:60,quality:65,technology:75,land:30,sea:15,air:10,manpowerShare:2}},Ukraine:{population:{total:1e6}}}};
  const ctx=buildLookupContext({regions:REGIONS,world,player:"Ukraine"});
  const power=executeLookup(ctx,"power_info",{name:"Russian Federation"});
  assert.ok(power.militaryPower>0);
  assert.equal(power.militaryPower,militaryPower(world,"Russian Federation"));
- assert.match(power.militaryPowerUnit,/equivalent thousands/);
+ assert.match(power.militaryPowerUnit,/national potential score, distinct from troop count/);
  assert.equal(power.stats.militaryPower,undefined);
  assert.equal(executeLookup(ctx,"power_info",{name:"Ukraine"}).militaryPower,null);
 });

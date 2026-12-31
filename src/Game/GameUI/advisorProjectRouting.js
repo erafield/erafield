@@ -6,7 +6,10 @@ import {
 } from "../../runtime/advisorThreads.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { PROJECT_OPS_MAX } from "../../multiplayer/game/messages.js";
-import { assertProjectOpsEffectCapacity, projectOpsContainPlan, projectStatTargetIssue } from "../../runtime/projectEngine.js";
+import {
+  acceptProjectPlanInWorld, assertProjectOpsEffectCapacity, ProjectBaselineError,
+  projectOpsContainPlan, projectPlanHasReadiness, projectStatTargetIssue, READINESS_PROJECT_STAT,
+} from "../../runtime/projectEngine.js";
 import { findProjectIndexForOp, projectOpKind } from "../../runtime/gameState.js";
 
 // A typed minister contact may author Project operations during a conversation.
@@ -73,12 +76,27 @@ const projectOutcome = ({ world, proposal, gameDate, round, playerCountry, apply
 // on distinct named Projects can still enter the normal native transaction.
 // If the batch uses aliases/IDs/renames or other ambiguous addressing, retain
 // its original atomic refusal rather than guessing at dependencies.
-const partitionProjectPlans = (proposal, definition, world) => {
-  const issues = proposal.map(op => {
+const partitionProjectPlans = (proposal, definition, world, playerCountry) => {
+  const missingReadiness = new Set();
+  const issues = proposal.map((op, index) => {
     const kind = projectOpKind(op);
     const plan = kind === "create" ? (op.project ?? op).plan
       : kind === "update" ? (op.patch ?? op.project ?? op).plan : null;
-    return plan ? projectStatTargetIssue(plan, definition) : "";
+    if (!plan) return "";
+    const issue = projectStatTargetIssue(plan, definition);
+    if (issue || !playerCountry || !projectPlanHasReadiness(plan)) return issue;
+
+    // Run native admission against the live world inside its write queue.
+    // In particular, an inherited zero or a named foreign target must not
+    // be mistaken for an unassessed domestic figure.
+    try {
+      acceptProjectPlanInWorld(plan, world, playerCountry, definition);
+    } catch (error) {
+      if (!(error instanceof ProjectBaselineError) || error.stat !== READINESS_PROJECT_STAT) throw error;
+      missingReadiness.add(index);
+      return error.message;
+    }
+    return "";
   });
   if (!issues.some(Boolean)) return { admitted: proposal, refused: [] };
   const names = proposal.map(op => typeof op?.name === "string" && op.name.trim() && !op.id && !op.projectId && !op.project && !op.patch && !op.title && !op.newName && !op.rename ? op.name.trim() : "");
@@ -89,11 +107,30 @@ const partitionProjectPlans = (proposal, definition, world) => {
       ((matches[i] < 0 || matches[i] !== matches[j]) &&
        findProjectIndexForOp([{ name }], { name: other }) < 0 &&
        findProjectIndexForOp([{ name: other }], { name }) < 0)));
-  if (!safe) throw new Error(issues.filter(Boolean).join("; "));
-  return {
-    admitted: proposal.filter((_, i) => !issues[i]),
-    refused: issues.flatMap((issue, i) => issue ? [names[i] + ": " + issue] : []),
-  };
+  // A cancellation or a funding change may depend on its replacement.
+  // Never run either half of such a batch on its own.
+  const independent = !missingReadiness.size || proposal.every(op =>
+    projectOpKind(op) === "create" || (projectOpKind(op) === "update"
+      && Object.keys(op).every(key => ["op", "name", "lastUpdate"].includes(key))));
+  if (!safe || !independent) throw new Error(issues.filter(Boolean).join("; "));
+
+  // The advisor may already open a domestic goal without committing any
+  // plan. Preserve that goal only on a fresh, plain create. Reject the
+  // entire quoted plan (including all its other effects) and require Plan it.
+  const waiting = new Set();
+  const admitted = [], refused = [];
+  proposal.forEach((op, i) => {
+    if (!issues[i]) admitted.push(op);
+    else if (missingReadiness.has(i) && projectOpKind(op) === "create"
+      && !board.some(entry => findProjectIndexForOp([entry], { name: names[i] }) !== -1)
+      && Object.keys(op).every(key => ["op", "name", "summary", "kind", "secrecy", "tags", "plan"].includes(key))
+      && !["monthlyCeilingMinor", "budgetRevision", "plannedAt", "reformId", "customMetricContracts"].some(key => Object.hasOwn(op.plan, key))) {
+      const { plan: _rejected, ...goal } = op;
+      admitted.push(goal);
+      waiting.add(names[i]);
+    } else refused.push(names[i] + ": " + issues[i]);
+  });
+  return { admitted, refused, waiting };
 };
 
 // The current world must be transformed while holding the canonical write
@@ -105,14 +142,20 @@ export const applyAdvisorProjectProposal = async ({
   // Validate before the independent-target partition: an oversized replacement
   // cannot leave its preceding cancellation committed.
   assertProjectOpsEffectCapacity(proposal);
-  let items = [], admitted = proposal, refused = [];
+  let items = [], admitted = proposal, refused = [], waiting;
   const shared = inSharedGame();
   await mutateWorldState(async (world) => {
     const statDefinition = loadStatDefinition && projectOpsContainPlan(proposal) ? await loadStatDefinition() : null;
-    if (onPlanRefused && !shared) ({ admitted, refused } = partitionProjectPlans(proposal, statDefinition, world));
+    if (onPlanRefused && !shared) ({ admitted, refused, waiting } = partitionProjectPlans(proposal, statDefinition, world, playerCountry));
     if (!admitted.length) return null;
     const result = projectOutcome({ world, proposal: admitted, gameDate, round, playerCountry, applyProjectOpsToWorld, statDefinition });
     items = result.changes;
+    // A full board or a refused create must never show a false receipt.
+    for (const name of waiting ?? []) {
+      const item = items.find(row => row.change === "opened" && row.title === name);
+      if (item) item.readinessDeferred = true;
+      else refused.push(name + ": Project could not be opened for planning.");
+    }
     return result.changed && !shared ? result.nextWorld : null;
   });
   if (shared && items.length) await askHostForOps(proposal);

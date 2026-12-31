@@ -4,14 +4,17 @@ import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {execFileSync} from "node:child_process";
-import {small,verifySignedReleaseManifest,windows100Warning} from "../../electron/erafieldReleaseVerification.mjs";
+import {small,verifySignedReleaseManifest,windowsUnsignedWarning} from "../../electron/erafieldReleaseVerification.mjs";
 import {readReleaseExpectation} from "../erafield-release-delivery.mjs";
 import {verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
 import {prepareWebCandidate} from "../erafield-website-delivery.mjs";
 import {makeStableManifest} from "../erafield-prepare-stable.mjs";
 import {packStableAssets,fileRow,github,reviewDraft,verifyHead} from "../erafield-stable-release.mjs";
 import {hash,encode} from "../desktop/policy.mjs";
-import {dispatch,priorState,checkLanding} from "./inputs.mjs";
+import {dispatch,priorState,checkLanding,requireUnsignedWindows} from "./inputs.mjs";
+import {requireStableAccess} from "./site-access.mjs";
+
+import {installerLinks} from "../desktop/installer-links.mjs";
 
 const env=process.env;
 const targets={"win32-x64":"exe","darwin-arm64":"command","linux-x64":"run"};
@@ -43,13 +46,13 @@ export async function assemble({at,site,expected,landingBytes,expectedKeySha256}
   const {web}=await prepareWebCandidate({site,expected,desktopIdentity:plan.identity,landingBytes});
   assert.equal(web.identity.build,plan.identity.build,"Different desktop and web builds");
   const receiptBytes=read("products/win32-x64/windows-builder-receipt.json",16*1024**2);
-  const certificate=env.ERAFIELD_STABLE_CERT_SHA256||null;
-  assert.equal(certificate===null,expected.gameVersion==="1.0.0");
+  requireUnsignedWindows(env);
+  const certificate=null;
   const review={schema:"erafield-stable-review/1",status:"approved",reviewedBy:"GitHub Actions run "+env.GITHUB_RUN_ID,
     receiptSha256:hash(receiptBytes),webAccepted:true,webSha256:hash(encode(web)),signerCertificateSha256:certificate,
     planSha256:hash(bytes),predecessor:plan.predecessor?.identity.gameVersion??null,platforms:{},
     archiveSha256:plan.image.find(r=>r.path==="resources/app.asar").sha256};
-  if(!certificate)Object.assign(review,{windowsPublisher:"unsigned",unsignedWarning:windows100Warning});
+  Object.assign(review,{windowsPublisher:"unsigned",unsignedWarning:windowsUnsignedWarning(expected.gameVersion)});
   const platformDir=at("products");
   for(const [target,ext] of Object.entries(targets)){
     const name=installer(expected.gameVersion,target);
@@ -69,11 +72,24 @@ export async function assemble({at,site,expected,landingBytes,expectedKeySha256}
   const exe=installer(expected.gameVersion,"win32-x64"),signedInstaller=at("products",exe);
   const reviewBytes=encode(review);
   const manifest=await makeStableManifest({planOptions,receiptBytes,site,landingBytes,platformDir,certificate,
-    reviewBytes,signedInstaller,unsignedInstaller:certificate?at("products/win32-x64/unsigned",exe):signedInstaller});
+    reviewBytes,signedInstaller,unsignedInstaller:signedInstaller});
   priorState(manifest,reviewBytes);
   fs.mkdirSync(at("metadata"));
   fs.writeFileSync(at("metadata",reviewName),reviewBytes,{flag:"wx"});
   fs.writeFileSync(at("metadata/release-manifest.json"),encode(manifest),{flag:"wx"});
+}
+
+export function stableInstallNotes(m,files,landing){
+  const {table,terminal}=installerLinks("stable",m.gameVersion,files);
+  const maps=[...landing.matchAll(/href="(https:\/\/github\.com\/erafield\/erafield\/releases\/download\/beta-v0\.2\.3\/erafield-geo-[a-f0-9]{64}-\d{4}\.part)"/g)];
+  assert.equal(maps.length,9,"Missing stable map files");
+  assert.equal(new Set(maps.map(m=>m[1])).size,9,"Missing stable map files");
+  return [table,"Download just the installer for your system. Setup downloads missing maps (up to 3.4 GB) and reuses verified maps. Reopen Setup to resume an interrupted download.",
+    "<details>\n<summary>Optional offline installation and map files</summary>\n\nSave all nine files beside the installer with their original names. Use `/OFFLINE` on Windows or add `--offline` to the command on macOS and Linux.\n\n"+maps.map(([,url],i)=>"- [Map file "+(i+1)+" of 9]("+url+")").join("\n")+"\n\n</details>",
+    "**Windows** - Close erafield and open the `.exe`. "+windowsUnsignedWarning(m.gameVersion),
+    "The macOS app is not notarized.",terminal,"[Play in browser](https://erafield.net/play/)",
+    "Desktop and browser build "+m.web.identity.build+". Source "+m.web.identity.sourceCommit
+  ].join("\n\n");
 }
 
 export function checkLegacyDraft(releases,version){
@@ -90,6 +106,7 @@ export function checkLegacyDraft(releases,version){
 async function publish({at,expected,expectedPrivate,landingBytes,expectedKeySha256,publicKey}){
   assert.equal(env.PUBLISH,"true");
   assert.equal(env.SITE_KEY,expectedKeySha256);
+  requireStableAccess(expectedPrivate?"private":"public",env.SITE_PLAY_ACCESS);
   const api=github(env.GITHUB_REPOSITORY,expectedPrivate);
   const tag="v"+expected.gameVersion;
   const state=api.state(tag);
@@ -100,12 +117,12 @@ async function publish({at,expected,expectedPrivate,landingBytes,expectedKeySha2
   assert.equal(hash(manifestBytes),pin);
   const m=verifySignedReleaseManifest({manifestBytes,signature:small(path.join(bundle,"release-manifest.sig"),64),
     publicKey,expectedKeySha256,expected});
+  requireUnsignedWindows(env);
+  assert.equal(m.evidence.windowsPublisher,"unsigned");
   priorState(m,small(path.join(bundle,reviewName),1024**2));
   assert.match(env.GITHUB_RUN_ID,/^[1-9]\d+$/);
   const stagingTag="stable-staging-"+env.GITHUB_RUN_ID;
-  const notes=["Desktop and browser build "+m.web.identity.build+".","Source "+expected.sourceCommit+".",
-    "Play at https://erafield.net/play/ or download the installer for your platform. The macOS build is not notarized.",
-    ...(m.evidence.windowsPublisher==="unsigned"?[windows100Warning]:[])].join("\n\n");
+  const notes=stableInstallNotes(m,fs.readdirSync(bundle),landingBytes.toString("utf8"));
   const draft=api.create(stagingTag,expected,notes);
   assert(draft.draft&&draft.tag_name===stagingTag&&draft.target_commitish===expected.sourceCommit&&draft.assets.length===0);
   console.log("Created staging draft",draft.id);

@@ -12,6 +12,7 @@
 // world on the same round always resolves the same way and a test can pin
 // every branch.
 
+import { addGameDays, diffGameDays } from "./gameDates.js";
 import { nameId } from "../../server/nameId.js";
 import { humanCountriesOf, orderOwner } from "./humanPolities.js";
 
@@ -496,7 +497,7 @@ const EXPELLED_BY_TARGET = [
 ];
 const pickWording = (key, wordings) => wordings[Math.floor(draw(`${key}:wording`) * wordings.length)];
 
-export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "", playerPolities = [], candidates = [], candidatesFor = null, operations = [] } = {}) => {
+export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "", playerPolities = [], candidates = [], candidatesFor = null, operations = [], foreignOnly = false, foreignDay = null } = {}) => {
   const player = String(playerPolity ?? "").trim();
   const people = [...new Set([player, ...(Array.isArray(playerPolities) ? playerPolities : []).map((name) => String(name ?? "").trim())].filter(Boolean))];
   const shared = people.length > 1;
@@ -507,6 +508,7 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
   const events = [];
   const notices = [];
   const roll = (key) => draw(`${round}:${key}`);
+  const foreignRoll = (key) => foreignDay === null ? roll(key) : draw(`${foreignDay}:${key}`);
   const intel = (polity) => intelligenceOf(world, polity);
   const planned = new Map((Array.isArray(operations) ? operations : [])
     .map(normalizePlannedOperation)
@@ -516,6 +518,9 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
 
   spies = spies.map((spy) => {
     if (!isLive(spy)) return spy;
+    const foreign = isPerson(spy.target) && !isPerson(spy.owner);
+    if (foreignOnly && !foreign) return spy;
+    const routine = foreign ? foreignRoll : roll;
     const targetIntel = intel(spy.target);
     const ownerIntel = intel(spy.owner);
 
@@ -544,8 +549,8 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
     }
 
     if (spy.status === "active") {
-      if (roll(`${spy.id}:detect`) < routineDetectionChance(spy, targetIntel, ownerIntel)) {
-        if (roll(`${spy.id}:identify`) >= identifyChance(targetIntel, ownerIntel)) {
+      if (routine(`${spy.id}:detect`) < routineDetectionChance(spy, targetIntel, ownerIntel)) {
+        if (routine(`${spy.id}:identify`) >= identifyChance(targetIntel, ownerIntel)) {
           events.push(isPerson(spy.target)
             ? {
               date, kind: "world", source: "espionage",
@@ -615,7 +620,7 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
       if (inside().length >= MAX_FOREIGN_SPIES) break;
       if (inside().some((spy) => samePolity(spy.owner, polity))) continue;
       const key = person === player ? `${polity}:deploy` : `${polity}:deploy:${person}`;
-      if (roll(key) < foreignDeployChance(intel(polity), { hostile: candidate?.hostile === true, hostility: candidate?.hostility })) {
+      if (foreignRoll(key) < foreignDeployChance(intel(polity), { hostile: candidate?.hostile === true, hostility: candidate?.hostility })) {
         spies = [...spies, {
           id: mintId(spies, polity, person), owner: polity, target: person, deployedAt: date,
           status: "active", turnedAt: "", exposedAt: "", coverStory: "", suspected: false,
@@ -625,6 +630,37 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
   }
 
   return { spies, events, notices, operations: carriedOut };
+};
+
+// Resolve only completed intermediate days. The turn writer owns the final day,
+// any explicit operations, and all public events. Send the front only changes
+// in who could observe it, without reports, missions or cover stories.
+export const foreignWatch = (world, settings, { startDate, fromDate, toDate }) => {
+  const age = diffGameDays(startDate, fromDate);
+  const days = diffGameDays(fromDate, toDate);
+  if (!(days > 0) || age === null || age < 0) return null;
+  let spies = normalizeSpies(world.spies);
+  const events = [];
+  const notices = [];
+  const changes = [];
+  const targets = new Set([settings.playerPolity, ...(settings.playerPolities ?? [])]
+    .map((name) => String(name ?? "").trim().toLowerCase()));
+  let previous = "";
+  for (let day = 0; day < days; day += 1) {
+    if (day > 0) {
+      const result = resolveEspionage({ ...world, spies }, {
+        ...settings, operations: [], foreignOnly: true, round: age + day + 1, date: addGameDays(fromDate, day),
+      });
+      spies = result.spies;
+      events.push(...result.events);
+      notices.push(...result.notices);
+    }
+    const agents = spies.filter((spy) => isLive(spy) && targets.has(spy.target.toLowerCase())).map(({ id, owner, target, status }) => ({ id, owner, target, status }));
+    const key = JSON.stringify(agents);
+    if (key !== previous) changes.push({ day, agents });
+    previous = key;
+  }
+  return { changes, events, notices, spies, foreignDay: age + days + 1 };
 };
 
 // ---- redaction ----------------------------------------------------------------

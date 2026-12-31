@@ -2,11 +2,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chosenOrdersOf, generalsOf, talkOf } from "./command.js";
+import { normalizeBattlefield } from "./record.js";
 import { runFronts } from "./engine.js";
 import { keptPlansOf, withProjectPlan } from "./plans.js";
 import { frontInput, syntheticMap } from "./syntheticMap.js";
 import { battlefieldOn } from "./testKit.js";
-import { applyWarRoomOp, cleanWarRoomOp } from "./warRoomOps.js";
+import { applyImmediateRoute, applyRouteDrafts, applyWarRoomOp, cleanWarRoomOp } from "./warRoomOps.js";
 
 // What a person does in the war room, as it is written onto the battlefields:
 // for his own side only, in the engine's words only, on the battlefield only.
@@ -43,19 +44,21 @@ test("an order is for the asker's own troops, in the war room's words", () => {
   assert.match(refused({ op: "conquer" }), /Nothing was asked/);
 });
 
-test("a route is kept where it crosses the battlefield, and troops can be given back", () => {
+test("an active-front route must stay inside the battlefield, and troops can be given back", () => {
   const battlefields = field();
   const name = battlefields[1].name;
-  const routed = applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3, 4, 5], way: [[21.2, 50.8], [140, 10], [22.2, 50.6], ["a", "b"], [22.6, 50]] }, as("Aland"));
+  const rejected = applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3, 4, 5], way: [[21.2, 50.8], [140, 10], [22.2, 50.6], ["a", "b"], [22.6, 50]] }, as("Aland"));
+  assert.match(rejected.error, /whole route/);
+  const routed = applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3, 4, 5], way: [[21.2, 50.8], [22.2, 50.6], [22.6, 50]] }, as("Aland"));
   const [order] = chosenOrdersOf(routed.record, 0);
   assert.deepEqual([order.order, order.way, order.troops], ["advance", [[21.2, 50.8], [22.2, 50.6], [22.6, 50]], [3, 4, 5]]);
-  assert.match(applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3], way: [[140, 10], [21.2, 50.8]] }, as("Aland")).error, /does not cross the battlefield/);
-  // A route that leaves the frame is kept past its edge: the battlefield grows
-  // toward where its troops are sent, and a route cut at the edge would stop them there.
+  assert.match(applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3], way: [[140, 10], [21.2, 50.8]] }, as("Aland")).error, /whole route/);
+  // Growing the field may not authorize a hand-drawn march onto unknown ground.
   const beyond = applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3], way: [[21.2, 50.8], [25.5, 49.4], [27.5, 50.2]] }, as("Aland"));
-  assert.deepEqual(chosenOrdersOf(beyond.record, 0)[0].way, [[21.2, 50.8], [25.5, 49.4], [27.5, 50.2]]);
+  assert.match(beyond.error, /whole route/);
+  assert.equal(beyond.record, undefined);
   // One that never touches the battlefield is no route of it.
-  assert.match(applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3], way: [[27.2, 50.2], [27.9, 50.2]] }, as("Aland")).error, /does not cross the battlefield/);
+  assert.match(applyWarRoomOp(battlefields, { op: "route", battlefield: name, troops: [3], way: [[27.2, 50.2], [27.9, 50.2]] }, as("Aland")).error, /whole route/);
   // A drawing of very many points is thinned from end to end, never cut short: its last point is where the troops go.
   const long = Array.from({ length: 3000 }, (_, index) => [21.2 + (index * 3.6) / 2999, 50.8 - (index * 0.9) / 2999]);
   const sent = cleanWarRoomOp({ op: "route", battlefield: name, troops: [3], way: long });
@@ -194,4 +197,143 @@ test("an airlift takes only as many as it carries; a transport switched off, or 
   assert.equal(ask({ medium: "sea" }, { military: { sea: 0 } }).error, "You have no navy to carry troops by sea.");
   assert.equal(ask({ medium: "air" }, { military: { air: 0 } }).error, "You have no air force to carry troops by air.");
   assert.equal(ask({ medium: "land" }, { military: { sea: 0, air: 0 } }).error, undefined, "by rail all the same");
+});
+
+test("planned routes are all or nothing and a changed front needs a fresh preview", () => {
+  const rows = field();
+  const front = rows[1];
+  const a = { troops: [0, 1], way: [[20.9, 50], [21.1, 50]] };
+  const b = { troops: [2], way: [[20.9, 50.1], [21, 50.2], [21.2, 50.2]] };
+  const war = { id: front.warId, status: "active", sideA: ["Aland"], sideB: ["Borduria"] };
+  const submit = (list, source = rows, wars = [war]) => applyRouteDrafts(source, front, list, { ...as("Aland"), wars });
+  for (const wars of [[], [war, war], [{ ...war, status: "ceasefire" }], [{ ...war, status: "ended" }], [{ ...war, sideA: ["Elsewhere"] }]]) {
+    assert.ok(submit([a], rows, wars).error);
+  }
+  const before = JSON.stringify(rows);
+  for (const bad of [a, { ...b, troops: [2, 99999] }, { ...b, way: [[20.9, 50], [170, 88]] },
+    { ...b, way: [[NaN, 50], [21, 50]] }, { ...b, way: [a.way[0], a.way[0]] }]) {
+    const result = submit([a, bad]);
+    assert.ok(result.error);
+    assert.equal(result.battlefields, undefined);
+  }
+  const done = submit([a, b]);
+  assert.equal(done.error, undefined);
+  assert.deepEqual(chosenOrdersOf(done.battlefields[1], 0).map((o) => o.troops), [[0, 1], [2]]);
+  assert.ok(submit([a], done.battlefields).error);
+  assert.equal(JSON.stringify(rows), before);
+});
+
+test("immediate Route pins one active front, keeps native stroke sampling and refuses partial groups", () => {
+  const rows = field();
+  const front = rows[1];
+  const war = { id: front.warId, status: "active", sideA: ["Aland"], sideB: ["Borduria"] };
+  const stroke = { troops: [0, 1], way: Array.from({ length: 180 }, (_, i) => [20.9 + i / 900, 50]) };
+  const submit = (list, order = stroke, wars = [war]) =>
+    applyImmediateRoute(list, front, order, { ...as("Aland"), wars });
+  const expected = applyWarRoomOp(rows, { op: "route", battlefield: front.name, ...stroke }, as("Aland"));
+  const done = submit(rows);
+  assert.equal(done.error, undefined);
+  assert.deepEqual(done.battlefields, expected.battlefields);
+  assert.ok(submit(done.battlefields).error);
+  assert.ok(submit([...rows, front]).error);
+  assert.ok(submit(rows, stroke, [{ ...war, status: "ceasefire" }]).error);
+  assert.ok(submit(rows, { ...stroke, troops: [0, 99999] }).error);
+  assert.ok(submit(rows, { ...stroke, way: [[20.9, 50], [NaN, 50]] }).error);
+});
+
+test("a frozen front cannot take orders through the ordinary troop tools", () => {
+  const rows = field();
+  const front = { ...rows[1], status: "frozen" };
+  for (const order of ["hold", "advance"]) {
+    const op = { op: "order", battlefield: front.name, troops: [0], order };
+    assert.match(applyWarRoomOp([front], op, as("Aland")).error, /ceasefire/);
+    assert.ok(applyWarRoomOp(rows, op, as("Aland")).record);
+  }
+});
+
+test("a general respects a manual route and Release rejoins the current command", () => {
+  const [, front] = field();
+  const { command, troops } = generalsOf(front, 0)[1];
+  const apply = (record, op) => {
+    const done = applyWarRoomOp([record], { battlefield: record.name, ...op }, as("Aland"));
+    assert.equal(done.error, undefined);
+    return JSON.parse(JSON.stringify(done.record));
+  };
+  const tell = (record, order) => apply(record, { op: "talk", said: order, orders: [{ command, order }] });
+  const first = tell(front, "advance");
+  const picked = troops[0];
+  const route = apply(first, { op: "route", troops: [picked], way: [[20.9, 50], [20.6, 50]] });
+  const latest = tell(route, "hold");
+  const chosen = (record, index) => chosenOrdersOf(record, 0).find((entry) => entry.troops.includes(index));
+  assert.deepEqual(chosen(latest, picked)?.way, chosen(route, picked).way);
+  assert.deepEqual(chosen(latest, troops[1]).troops, troops.slice(1));
+  const back = apply(latest, { op: "release", troops: [picked] });
+  assert.equal(chosen(back, picked)?.order, "hold");
+  assert.deepEqual(chosen(back, picked).troops, troops);
+  assert.deepEqual(chosen(tell(back, "advance"), picked).troops, troops);
+});
+
+test("a ceasefire prevents a general from issuing orders through conversation", () => {
+  const [, front] = field();
+  const talk = (orders) => applyWarRoomOp([{ ...front, status: "frozen" }],
+    { op: "talk", battlefield: front.name, said: "Report.", orders }, as("Aland"));
+  assert.match(talk([{ command: 0, order: "advance" }]).error, /ceasefire/);
+  assert.equal(talk([]).error, undefined);
+});
+
+test("a general reports no accepted order when everyone has personal instructions", () => {
+  const [, front] = field();
+  const { command, troops } = generalsOf(front, 0)[1];
+  const apply = (record, op) => applyWarRoomOp([record], { battlefield: record.name, ...op }, as("Aland"));
+  const direct = apply(front, { op: "order", troops, order: "hold" }).record;
+  const ask = { op: "talk", said: "Advance.", orders: [{ command, order: "advance" }] };
+  const skipped = apply(direct, ask);
+  assert.deepEqual(skipped.taken, []);
+  assert.deepEqual(chosenOrdersOf(skipped.record, 0), chosenOrdersOf(direct, 0));
+  const back = apply(skipped.record, { op: "release", troops }).record;
+  assert.ok(back.brief.carry.orderRevision > direct.brief.carry.orderRevision);
+  assert.equal(chosenOrdersOf(back, 0).length, 0);
+  assert.equal(apply(back, ask).taken.length, 1);
+});
+
+test("completing a personal order after taking over from a general does not release the division", () => {
+  const [, front] = field();
+  const { command, troops } = generalsOf(front, 0)[1];
+  const picked = troops[0];
+  const apply = (record, op) => applyWarRoomOp([record], { battlefield: record.name, ...op }, as("Aland")).record;
+  const tell = (record, order) => apply(record, { op: "talk", said: order, orders: [{ command, order }] });
+  const held = tell(front, "hold");
+  const direct = apply(held, { op: "order", troops: [picked], order: "dig in" });
+  const world = syntheticMap({ layout: ["ABBBBB", "ABBBBB", "ABBBBB"], legend, west: 20, north: 51, step: 1, stepLat: 0.65, cities });
+  const after = runFronts(frontInput(world, { battlefields: [direct], days: 1, steering: { even: true, wander: 0 } })).battlefields[0];
+  const reopened = JSON.parse(JSON.stringify(after));
+  const others = tell(reopened, "advance");
+  const commanded = (record) => chosenOrdersOf(record, 0).find((o) => o.order === "advance").troops;
+  assert.deepEqual(commanded(others), troops.slice(1));
+  const back = apply(others, { op: "release", troops: [picked] });
+  assert.deepEqual(commanded(back), troops);
+  assert.deepEqual(commanded(tell(back, "advance")), troops);
+});
+
+test("individual division routes coexist with army orders and survive a save", () => {
+  const rows = field();
+  const front = rows[1];
+  const war = { id: front.warId, status: "active", sideA: ["Aland"], sideB: ["Borduria"] };
+  const ctx = { ...as("Aland"), wars: [war] };
+  const draw = (troop) => ({ troops: [troop], way: [[20.9, 50], [21.1, 49.5 + troop / 50]] });
+  const a = applyRouteDrafts(rows, front, Array.from({ length: 20 }, (_, i) => draw(i)), ctx);
+  assert.equal(a.error, undefined);
+  const reopened = normalizeBattlefield(JSON.parse(JSON.stringify(a.battlefields[1])));
+  assert.deepEqual(chosenOrdersOf(reopened, 0).length, 20);
+  assert.deepEqual(reopened.brief.carry.under, a.battlefields[1].brief.carry.under);
+  const quick = { troops: [0, 20, 21, 22], way: [[20.9, 50], [21.3, 50]], direct: true };
+  const result = applyRouteDrafts([reopened], reopened, [quick], ctx);
+  assert.equal(result.error, undefined);
+  const orders = chosenOrdersOf(normalizeBattlefield(result.battlefields[0]), 0);
+  assert.equal(orders.length, 20);
+  assert.deepEqual(orders.at(-1).way, [[21.3, 50]]);
+  assert.deepEqual(orders.at(-1).troops, quick.troops);
+  assert.deepEqual(orders[0].troops, [1]);
+  assert.ok(applyRouteDrafts(rows, front, [{ ...quick, way: [...quick.way, [21.5, 50]] }], ctx).error);
+  assert.ok(applyRouteDrafts(rows, front, [draw(1), { ...quick, troops: [1, 2] }], ctx).error);
 });

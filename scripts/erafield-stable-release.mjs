@@ -5,7 +5,7 @@ import path from "node:path";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {small,directory,checkFile,checkTree,releaseTag,verifySignedReleaseManifest,windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {small,directory,checkFile,checkTree,releaseTag,verifySignedReleaseManifest,windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 import {readReleaseExpectation} from "./erafield-release-delivery.mjs";
 import {packStableWebsite,stageWebsiteDeployment,checkWebsiteDeployment} from "./erafield-website-delivery.mjs";
 import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
@@ -151,7 +151,8 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
     await download(evidence);
   }
   if(m.evidence.windowsPublisher==="unsigned"){
-    need(draft.body?.includes(windows100Warning)&&landingBytes.includes(windows100Warning),"Missing unsigned Windows publisher warning");
+    const warning=windowsUnsignedWarning(m.gameVersion);
+    need(draft.body?.includes(warning)&&landingBytes.includes(warning),"Missing unsigned Windows publisher warning");
   }
   for(const entry of desktopRows(m)){
     const installer=row(entry.path);

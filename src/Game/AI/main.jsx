@@ -1,5 +1,5 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { PLAY_BROWSER, playProviderFetch, playNeedsKey } from "../../runtime/web/playProviders.js";
 import { fastFlashXTurnsEnabled, isCommandFlashX, refusedFlashXEffort, shouldUseLowFlashXEffort } from "./flashX.js";
 
 const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
@@ -9,6 +9,11 @@ import {
     AGENT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
     OPENAI_DEFAULT_MODEL,
+    OPENAI_API_ENDPOINT,
+    ANTHROPIC_API_ENDPOINT,
+    modelCatalogIds,
+    normalizePlayEndpoint,
+    playConnectionRevision,
     entryServesCall,
     fallbackStateStore,
     getConnections,
@@ -71,7 +76,7 @@ import {
   parseDiplomaticEnvelope,
 } from "../../runtime/diplomaticEnvelope.js";
 import { chatLanguageDirective, languageDirective } from "../../runtime/i18n.js";
-import { PROJECT_EFFECTS_RULE } from "./projectsDirective.js";
+import { projectEffectsRule } from "./projectsDirective.js";
 import { withDifficultyPriority } from "../../runtime/difficulty.js";
 import { guardPromptTemplate, normalizePromptPack } from "./gameplayPrompts.js";
 import {
@@ -113,7 +118,7 @@ import {
 import { ANSWER_SENTINEL_DIRECTIVE } from "./jsonSalvage.js";
 import { unmarkedEndVerdict } from "./toolResponsePayload.js";
 import { feedFormatRejected, isVoxFeed } from "./voxFeed.js";
-import { createModeObserver, nextStructuredMode, startingStructuredMode } from "./structuredMode.js";
+import { createModeObserver, nextStructuredMode, startingStructuredMode, shouldUseGemmaTurnJson } from "./structuredMode.js";
 import { createTemperatureMemory, temperatureBody, temperatureRefusalKey } from "./sampling.js";
 import { isForcedToolChoiceRefusal, refusesForcedToolChoice, structuredToolChoice, toolCallReminder, withToolCallReminder } from "./anthropicToolChoice.js";
 import { isEnabledThinkingRefusal, thinkingFor, thinksAdaptive } from "./anthropicThinking.js";
@@ -160,7 +165,8 @@ import {
     withCarriedRounds,
 } from "./toolTurns.js";
 import { GROUP_LOOKUP_TOOLS, buildLookupContext, executeLookup } from "./lookupTools.js";
-import { audienceSeesReport, audienceStoleReport, viewerAudience } from "./audience.js";
+import { buildIdleActorBundle } from "./idleDiplomaticKnowledge.js";
+import { audienceSeesReport, audienceStoleReport, polityMatches, viewerAudience } from "./audience.js";
 import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn } from "../../runtime/mapSettings.js";
 import {
     buildPromptContext,
@@ -173,12 +179,11 @@ import { collapseRepeatedWorldContext } from "./promptDedupe.js";
 import { promptVariableDemand } from "./contextDiagnostics.js";
 import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
 import { foreignAgentBrief, ratedIntelligenceOf } from "../../runtime/spycraft.js";
-import { militaryPower } from "../../runtime/militaryPower.js";
-import { militaryReadinessOf } from "../../runtime/militaryStats.js";
+import { militaryOverview } from "../../runtime/militaryOverview.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
-import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets } from "../../runtime/projectEngine.js";
+import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets, militaryProjectTargets, projectStatSheetOf } from "../../runtime/projectEngine.js";
 import { renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.js";
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
@@ -206,9 +211,11 @@ import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiploma
 import { describeWeatherForAdvisor } from "./advisorWeather.js";
 import { describeWarsForAdvisor } from "./advisorWars.js";
 import { describeLeaderStanding, describeOurFigures, describeTerritoryForConversation } from "./standingContext.js";
+import { peaceReplyKey } from "../../runtime/peaceTerms.js";
 import { OWN_WARS_HEADING, buildWarStatsBlock, describePeaceTalk } from "./warStatsPrompt.js";
 import { beginAiRequestScope } from "./aiRequestControl.js";
-import { answerOf, carriedCall, failureOf, payProfileOf, payerCallOf } from "./roundCarrier.js";
+import { answerOf, carriedCall, failureOf, payProfileOf, payerCallOf, roundCarried } from "./roundCarrier.js";
+import { HISTORY_TASK, historySendGuard } from "./scriptHistoryTransport.js";
 
 // A time skip the player's Agent was answering is over once the game stops
 // simulating, so the Agent's `/skip` stops too (ADR 0008).
@@ -267,34 +274,6 @@ const koboldCppChunkNoter = (endpoint) => {
         noteKoboldCpp(endpoint, chunk);
     };
 };
-const OPENAI_API_ENDPOINT = "https://api.openai.com/v1";
-const ANTHROPIC_API_ENDPOINT = "https://api.anthropic.com/v1";
-
-const CHAT_MODEL_HINTS = [
-    /^gpt/i,
-    /^o\d/i,
-    /claude/i,
-    /gemini/i,
-    /llama/i,
-    /mistral/i,
-    /mixtral/i,
-    /qwen/i,
-    /deepseek/i,
-    /command/i,
-    /phi/i,
-];
-
-const NON_CHAT_MODEL_HINTS = [
-    /embedding/i,
-    /moderation/i,
-    /whisper/i,
-    /tts/i,
-    /transcribe/i,
-    /speech/i,
-    /image/i,
-    /rerank/i,
-];
-
 function sleep(ms, signal) {
     if (signal?.aborted) {
         return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
@@ -412,25 +391,6 @@ function parseCustomParams(raw, providerLabel) {
     }
 
     return {};
-}
-
-function pickLikelyChatModel(models) {
-    const modelIds = models
-    .map((entry) => entry?.id)
-    .filter((id) => typeof id === "string" && id.trim());
-
-    const preferredModel = modelIds.find((id) => (
-        CHAT_MODEL_HINTS.some((pattern) => pattern.test(id))
-        && !NON_CHAT_MODEL_HINTS.some((pattern) => pattern.test(id))
-    ));
-
-    if (preferredModel) return preferredModel;
-
-    const safeFallbackModel = modelIds.find((id) => (
-        !NON_CHAT_MODEL_HINTS.some((pattern) => pattern.test(id))
-    ));
-
-    return safeFallbackModel ?? modelIds[0] ?? "";
 }
 
 // What the model thought, where the provider returns it apart from the answer:
@@ -620,12 +580,8 @@ function endpointOrigin(url) {
     }
 }
 
-// True when the endpoint lives on the player's own machine or LAN (Ollama, LM
-// Studio, a home gateway). Such a backend IS reachable from a hosted https page —
-// the fetch starts in the player's own browser, and neither mixed content nor
-// Private Network Access blocks it — but the browser discards the reply unless the
-// backend echoes an Access-Control-Allow-Origin for this site. Stock Ollama does
-// not, which is the whole reason a local model appears "broken" on the website.
+// Browser access to a local backend depends on the page's connection
+// policy, the browser's local network permission and the server's CORS.
 function isLocalEndpoint(url) {
     try {
         return isLocalHostname(new URL(url, typeof window !== "undefined" ? window.location.href : undefined).hostname);
@@ -705,6 +661,8 @@ async function providerFetch(url, options = {}) {
     try {
         return await send("direct", () => directFetch(url, options));
     } catch (error) {
+        // A failed direct POST may already have reached the provider.
+        if (options.taskKey === HISTORY_TASK) throw error;
         const aborted = options.signal?.aborted || error?.name === "AbortError";
         if (PAGE_IS_LOCAL && !aborted && error instanceof TypeError) {
             return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
@@ -715,7 +673,7 @@ async function providerFetch(url, options = {}) {
         // Hosted page, local backend, and the browser rejected the reply: this is
         // almost always the backend not allowing this origin, and "Failed to fetch"
         // is indistinguishable from the network being down. Say what to actually do.
-        if (!PAGE_IS_LOCAL && !aborted && error instanceof TypeError && isLocalEndpoint(url)) {
+        if (!PLAY_BROWSER && !PAGE_IS_LOCAL && !aborted && error instanceof TypeError && isLocalEndpoint(url)) {
             const site = typeof window !== "undefined" ? window.location.origin : "this site";
             throw new Error(
                 `${origin} refused the browser's request. A local AI server has to allow this site's ` +
@@ -1042,7 +1000,7 @@ async function resolveModel(provider, options = {}) {
 // A model discovered from a server's /models list, per entry, for the session.
 // Never written into the entry: a blank model means "whatever the server
 // serves", and should keep meaning that when the server's list changes.
-const discoveredModels = new Map(); // entry id -> model id
+const discoveredModels = new Map(); // entry id -> destination, connection revision and model
 
 async function resolveConfiguredModel(provider, { entrySettings, endpoint = "", headers = {}, fallbackModel = "", providerLabel, signal } = {}) {
     const configuredModel = String(entrySettings?.model ?? "").trim();
@@ -1067,7 +1025,8 @@ async function resolveConfiguredModel(provider, { entrySettings, endpoint = "", 
     }
 
     const cached = entrySettings?.id ? discoveredModels.get(entrySettings.id) : "";
-    if (cached) return cached;
+    const revision = playConnectionRevision();
+    if (cached && cached.endpoint === normalizedEndpoint && cached.revision === revision) return cached.model;
 
     try {
         const response = await providerFetch(`${normalizedEndpoint}/models`, { method: "GET", headers, signal });
@@ -1078,17 +1037,20 @@ async function resolveConfiguredModel(provider, { entrySettings, endpoint = "", 
         }
 
         const data = await response.json();
-        const discoveredModel = pickLikelyChatModel(data?.data ?? []);
+        const [discoveredModel] = modelCatalogIds(data?.data);
 
         if (!discoveredModel) {
             throw new Error(`No models were returned by ${providerLabel}.`);
         }
 
         console.log(`Auto-detected ${providerLabel} model:`, discoveredModel);
-        if (entrySettings?.id) discoveredModels.set(entrySettings.id, discoveredModel);
+        if (entrySettings?.id) discoveredModels.set(entrySettings.id, { endpoint: normalizedEndpoint, revision, model: discoveredModel });
         return discoveredModel;
     } catch (error) {
         if (signal?.aborted) throw signal.reason ?? error;
+        // Preserve the browser's sanitized connection hint (including
+        // Ollama origin permissions) when the catalogue is unreachable.
+        if (PLAY_BROWSER && isUnreachableError(error)) throw error;
         console.warn(`Could not auto-detect model for ${providerLabel}:`, error);
         // A server that cannot be reached may come back; one that answers
         // with no models needs the player.
@@ -1121,15 +1083,19 @@ const warnServedModelOnce = (key, message) => {
 };
 
 async function listServedModelIds(endpoint, headers, signal) {
+    const revision = playConnectionRevision();
     const cached = servedModelsCache.get(endpoint);
-    if (cached && Date.now() - cached.at < SERVED_MODELS_TTL_MS) return cached.ids;
+    if (cached && cached.revision === revision && Date.now() - cached.at < SERVED_MODELS_TTL_MS) return cached.ids;
     const response = await providerFetch(`${endpoint}/models`, { method: "GET", headers, signal });
-    if (!response.ok) return null;
+    if (!response.ok) {
+        if (PLAY_BROWSER) await response.body?.cancel();
+        return null;
+    }
     const data = await response.json();
     const ids = (data?.data ?? [])
         .map((entry) => entry?.id)
         .filter((id) => typeof id === "string" && id.trim());
-    servedModelsCache.set(endpoint, { at: Date.now(), ids });
+    servedModelsCache.set(endpoint, { at: Date.now(), revision, ids });
     return ids;
 }
 
@@ -1216,6 +1182,7 @@ async function callGemini(systemPrompt, history, {
             headers: { ...init.headers, "x-goog-api-key": apiKey },
             payload: JSON.parse(init.body),
             signal: init.signal,
+            taskKey,
             onTransport: observer,
             streamRequested,
         });
@@ -1426,6 +1393,18 @@ const forcedToolChoiceRefusals = new Set();
 // The models that refused a thinking budget this session (anthropicThinking.js):
 // asked to think "adaptive" from then on.
 const adaptiveThinkingLearned = new Set();
+
+// Some compatible models (e.g. Ollama's Qwen 2.5) reject thinking outright.
+// Learn that precise refusal per server and model in this tab. The player's
+// own settings always win and never trigger a retry with a different value.
+const browserReasoningRefusals = new Set();
+const reasoningOptions = ["reasoning_effort", "reasoning", "thinking", "enable_thinking", "thinking_budget", "think"];
+const customReasoning = params => reasoningOptions.some(name => Object.hasOwn(params, name));
+function refusesReasoning(payload, message) {
+    const param = errorParamOf(payload);
+    if (param) return reasoningOptions.includes(param);
+    return /(?:does not support|unsupported|not supported|unrecognized|unknown|unexpected|invalid)\b[^.\n]{0,50}\b(?:thinking|enable_thinking|reasoning_effort|reasoning)\b|\b(?:thinking|enable_thinking|reasoning_effort|reasoning)\b[^.\n]{0,50}(?:unsupported|not supported|not allowed|not available)/i.test(message);
+}
 const forcesToolChoice = (model, refusalKey) => !refusesForcedToolChoice(model) && !forcedToolChoiceRefusals.has(refusalKey);
 // Custom parameters that turn thinking on ({"thinking": {"type": "adaptive"}}):
 // the Messages API then refuses any temperature but 1, so none is sent.
@@ -1461,6 +1440,7 @@ async function callOpenAIStyleChatCompletions({
     politicalFactPreferJsonSchema = false,
     feedRetryMode,
     allowFastTurn = false,
+    preferTurnJson = false,
     onTransport,
     observerKey = "",
     maxTokens,
@@ -1502,7 +1482,12 @@ async function callOpenAIStyleChatCompletions({
         configured: configuredStructuredMode, compatible: allowJsonSchemaFallback,
         toolName: tool?.name, preferJsonSchema: politicalFactPreferJsonSchema,
     }));
-    let structuredMode = tool ? startedStructuredMode : "text";
+    let jsonTurn = shouldUseGemmaTurnJson({
+        eligible: preferTurnJson, compatible: allowJsonSchemaFallback, taskKey, tool, model,
+        configured: configuredStructuredMode, strict: toolStrict, customParams,
+    });
+    let structuredMode = jsonTurn ? "text_json" : tool ? startedStructuredMode : "text";
+    if (jsonTurn) logDebugEvent("ai-call", "Gemma turn using JSON output with optional lookups.", undefined, { verbose: true });
     // How much this request carries, for the context-window message below:
     // the number the player needs to compare against the model's limit.
     const requestChars = String(systemPrompt ?? "").length + (Array.isArray(history) ? history : []).reduce((total, message) => {
@@ -1539,7 +1524,10 @@ async function callOpenAIStyleChatCompletions({
     const providerManagesEffort = isCommandFlashX(endpoint, customParams?.model ?? model);
     let flashXTurnEffort = providerManagesEffort && allowFastTurn && fastFlashXTurnsEnabled()
         && shouldUseLowFlashXEffort({ taskKey, tool, wantsReasoning, customParams });
-    const sendDefaultEffort = wantsReasoning && !providerManagesEffort;
+    const reasoningKey = JSON.stringify([providerLabel, endpoint, customParams.model ?? model]);
+    const explicitEffort = PLAY_BROWSER && customReasoning(customParams);
+    let sendDefaultEffort = wantsReasoning && !providerManagesEffort && !explicitEffort
+        && !browserReasoningRefusals.has(reasoningKey);
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
@@ -1549,7 +1537,8 @@ async function callOpenAIStyleChatCompletions({
         // Declared while the model may still ask; left out on the round that
         // must answer, since the chat-completions API takes the earlier calls in
         // the history without the tools declared.
-        const chatTools = requireOutputTool ? [] : chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
+        const chatTools = requireOutputTool ? [] : jsonTurn ? lookupDeclarations
+            : chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
         if (disableToolReasoning) {
             delete requestCustomParams.reasoning;
         }
@@ -1560,9 +1549,12 @@ async function callOpenAIStyleChatCompletions({
         const baseSystemPrompt = structuredMode === "text_json" || structuredMode === "json_object"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
-        const requestSystemPrompt = insistedOnToolCall && structuredMode === "tool"
-            ? `${baseSystemPrompt}${TOOL_CALL_INSISTENCE}`
-            : baseSystemPrompt;
+        // i18n-ignore: instruction for the response format sent to the model.
+        const requestSystemPrompt = jsonTurn
+            ? baseSystemPrompt + "\nFor the final answer write the submit_jump_result arguments directly as compact JSON. Use functions only for available lookups."
+            : insistedOnToolCall && structuredMode === "tool"
+                ? `${baseSystemPrompt}${TOOL_CALL_INSISTENCE}`
+                : baseSystemPrompt;
         const streamLocalEndpoint = isLocalEndpoint(normalizeEndpoint(endpoint));
         const outputLimit = outputLimitFor({ maxTokens, customParams: requestCustomParams, koboldCpp });
         const koboldCppLimit = outputLimit.source === "koboldcpp" ? outputLimit.tokens : 0;
@@ -1586,6 +1578,7 @@ async function callOpenAIStyleChatCompletions({
         onSend?.();
         const response = await providerFetch(`${normalizeEndpoint(endpoint)}/chat/completions`, {
             headers: sessionHeaders(`${normalizeEndpoint(endpoint)}/chat/completions`, headers),
+            taskKey,
             signal,
             onTransport,
             payload: {
@@ -1613,7 +1606,7 @@ async function callOpenAIStyleChatCompletions({
                 // fields. Local endpoints only: strict cloud APIs reject
                 // unknown parameters. Sent only when the toggle is ON so a
                 // server-side --enable-thinking default is never overridden.
-                ...(streamLocalEndpoint && wantsReasoning && !disableToolReasoning ? { enable_thinking: true } : {}),
+                ...(streamLocalEndpoint && sendDefaultEffort && !disableToolReasoning ? { enable_thinking: true } : {}),
                 // No cap unless a caller asked for a specific budget: omit the field so
                 // the provider uses the model's own maximum (long turns aren't truncated).
                 //
@@ -1702,6 +1695,14 @@ async function callOpenAIStyleChatCompletions({
                 continue;
             }
 
+            if (PLAY_BROWSER && !providerManagesEffort && refusesReasoning(payload, errorMessage)) {
+                if (!sendDefaultEffort || signal?.aborted || !canRetryBeforeDeadline(deadline, 0))
+                    throw providerFailureError(errorMessage, failure);
+                sendDefaultEffort = false;
+                browserReasoningRefusals.add(reasoningKey);
+                continue;
+            }
+
             const sentOwnTemperature = Object.keys(ownTemperature).length > 0
                 && requestCustomParams.temperature === undefined;
             if (!disableTemperature && sentOwnTemperature && isTemperatureRefusal(errorMessage, payload)) {
@@ -1731,6 +1732,14 @@ async function callOpenAIStyleChatCompletions({
                 continue;
             }
 
+            // A gateway rejecting the optional lookup format gets its normal
+            // tool contract back. Never loop on this concession.
+            if (jsonTurn && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)) {
+                jsonTurn = false;
+                structuredMode = startedStructuredMode;
+                logDebugEvent("ai-call", "The gateway refused the JSON turn request. Returning to the normal tool format.", undefined, { verbose: true });
+                continue;
+            }
             if (structuredMode === "tool") {
                 // OpenAI names the refused parameter; a gateway relaying only
                 // its message ("Function tools with reasoning_effort are not
@@ -1887,7 +1896,7 @@ async function callOpenAIStyleChatCompletions({
                 return { rawText: text, toolInput, ...feedMode };
             }
             // Not the answer but a question: the model called lookup functions.
-            if (structuredMode === "tool" && lookupDeclarations.length) {
+            if ((jsonTurn && chatTools.length) || (structuredMode === "tool" && lookupDeclarations.length)) {
                 const lookupCalls = lookupCallsFromOpenAI(data, tool.name);
                 if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls, ...(keepDeclared ? { askedOnFinalRound: true } : {}) };
             }
@@ -1953,7 +1962,7 @@ async function callOpenAIStyleChatCompletions({
             // tool arguments just because the provider also supplied reasoning.
             // A genuinely empty answer returns to the native scheduler, which
             // may choose a different channel on its next budgeted attempt.
-            if ((!politicalFactTask || Boolean(text.trim() && !extractOpenAIToolRaw(data,tool))) && isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
+            if (!jsonTurn && (!politicalFactTask || Boolean(text.trim() && !extractOpenAIToolRaw(data,tool))) && isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
                 // The rung order lives in structuredMode.js, with the tests that
                 // pin it. Native OpenAI enforces tool_choice, so it never steps
                 // down out of tool mode - a deliberating model there is a
@@ -1984,7 +1993,7 @@ async function callOpenAIStyleChatCompletions({
             // with content is the endpoint telling us which method it honours —
             // recorded so the player can be offered it after a second sighting
             // rather than the game re-learning it on every call.
-            if (text) noteStructuredModeLanding(observerKey, startedStructuredMode, structuredMode, configuredStructuredMode);
+            if (text && !jsonTurn) noteStructuredModeLanding(observerKey, startedStructuredMode, structuredMode, configuredStructuredMode);
             if (structuredMode === "json_schema" && text) return { rawText: text, toolInput: null, ...feedMode };
             return { rawText: text, toolInput: null, ...thoughtOnly, ...feedMode };
         }
@@ -2093,13 +2102,14 @@ async function callOpenAI(systemPrompt, history, opts = {}) {
 async function callOpenAICompatible(systemPrompt, history, opts = {}) {
     const { entrySettings, ...rest } = opts;
     const settings = entrySettings;
-    const endpoint = normalizeEndpoint(settings.endpoint);
+    const endpoint = PLAY_BROWSER ? normalizePlayEndpoint("openai-compatible", settings.endpoint)
+        : normalizeEndpoint(settings.endpoint);
 
     if (!endpoint) {
         throw missingSetupError("Go to **settings** and enter the OpenAI Compatible endpoint (for example http://localhost:11434/v1).", "no endpoint set");
     }
 
-    if (PLAY_BROWSER && entrySettings.playKeyRequired && !settings.apiKey.trim())
+    if (PLAY_BROWSER && !settings.apiKey.trim() && (entrySettings.playKeyRequired || playNeedsKey("openai-compatible", endpoint)))
         throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     const headers = {
         "Content-Type": "application/json",
@@ -2258,10 +2268,11 @@ async function callAnthropicTransport(systemPrompt, history, {
     // Tool calls stream; this flips if the endpoint refuses to, so the call retries buffered.
     let streamingDisabled = false;
     const settings = entrySettings;
-    const endpoint = compatible ? normalizeEndpoint(settings.endpoint) : ANTHROPIC_API_ENDPOINT;
+    const endpoint = !compatible ? ANTHROPIC_API_ENDPOINT
+        : PLAY_BROWSER ? normalizePlayEndpoint(providerId, settings.endpoint) : normalizeEndpoint(settings.endpoint);
     const apiKey = settings.apiKey.trim();
 
-    if (PLAY_BROWSER && entrySettings.playKeyRequired && !apiKey)
+    if (PLAY_BROWSER && !apiKey && (entrySettings.playKeyRequired || playNeedsKey(providerId, endpoint)))
         throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     if (compatible) {
         if (!endpoint) {
@@ -2287,6 +2298,7 @@ async function callAnthropicTransport(systemPrompt, history, {
             "Content-Type": "application/json",
             "anthropic-version": "2023-06-01",
             ...(apiKey ? { "x-api-key": apiKey } : {}),
+            ...(PLAY_BROWSER && endpoint === ANTHROPIC_API_ENDPOINT ? { "anthropic-dangerous-direct-browser-access": "true" } : {}),
         }
         : {
             "Content-Type": "application/json",
@@ -2297,6 +2309,7 @@ async function callAnthropicTransport(systemPrompt, history, {
 
     const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const customParams = parseCustomParams(settings.customParams, providerName);
+    const reasoningKey = JSON.stringify([providerName, endpoint, customParams.model ?? model]);
     let requestedMaxTokens = Number(maxTokens) > 0
         ? Number(maxTokens)
         : Number(customParams.max_tokens) > 0
@@ -2321,7 +2334,8 @@ async function callAnthropicTransport(systemPrompt, history, {
         const useToolChannel = Boolean(tool) && (!compatible || structuredMode === "tool");
         const streamThisRequest = !streamingDisabled;
         const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-        const thinks = reasoning && !tool && !chatTools.length;
+        const thinks = reasoning && !tool && !chatTools.length
+            && !(PLAY_BROWSER && compatible && (customReasoning(customParams) || browserReasoningRefusals.has(reasoningKey)));
         const requestSystemPrompt = compatible && tool && structuredMode === "text_json"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
@@ -2361,7 +2375,7 @@ async function callAnthropicTransport(systemPrompt, history, {
         onSend?.();
         let response;
         if (compatible) {
-            response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport });
+            response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport, taskKey });
         } else {
             onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
             response = await fetchAI(`${endpoint}/messages`, {
@@ -2391,6 +2405,14 @@ async function callAnthropicTransport(systemPrompt, history, {
             if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
             if (failure?.kind === "tooBig") throw refusedRequestError(retryLabel, message, failure, requestChars);
             const concessionStatus = response.status === 400 || (compatible && response.status === 422);
+            if (PLAY_BROWSER && compatible && concessionStatus && refusesReasoning(payload, message)) {
+                if (!thinks || !canConcede() || signal?.aborted || !canRetryBeforeDeadline(deadline, 0))
+                    throw providerFailureError(message, failure);
+                browserReasoningRefusals.add(reasoningKey);
+                concessions += 1;
+                attempt -= 1;
+                continue;
+            }
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (concessionStatus && capMatch && Number(capMatch[1]) > 0
                 && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
@@ -2868,6 +2890,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // contract (roundCarrier.js CALL_CONTRACT: lookup rounds counted and kept,
     // the output limit, the failure's kind). No key leaves any device, and none
     // of this one's providers is asked.
+    const checkHistorySend = historySendGuard(providerOpts, () => isSharedMultiplayerSession() || roundCarried());
     const carried = carriedCall({ systemPrompt, history, opts: providerOpts, lookups, spender, onRequest: observeRequest, debugSink });
     if (carried) {
         logDebugEvent("ai-call", `${logLabel || "AI call"}: carried to the device of the player who pays this round.`, { promptChars: systemPrompt.length }, { verbose: true });
@@ -2885,7 +2908,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // answer, model, usage, latency — in memory and, while recording is on, in
     // IndexedDB. A task-runner call is judged by its validator afterwards, so
     // it stays "pending" until that outcome lands through the sink.
-    const record = isTelemetryEnabled()
+    // The eligibility packet can reveal unaired outcomes and model explanations.
+    const record = !checkHistorySend && isTelemetryEnabled()
         ? startAiRecord({
             ...(debugMeta && typeof debugMeta === "object" ? debugMeta : {}),
             taskKey: debugMeta?.taskKey ?? providerOpts.taskKey ?? (logLabel || "direct"),
@@ -2909,7 +2933,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
         tool: providerOpts.tool?.name || "(none — raw JSON expected)",
         lookupTools: Array.isArray(lookups?.tools) ? lookups.tools.length : 0,
         maxTokens: providerOpts.maxTokens ?? "(provider maximum)",
-        reasoning: getReasoningEnabled(),
+        reasoning: providerOpts.reasoningEnabled ?? getReasoningEnabled(),
     };
 
     // What the call actually cost, and how long it sat before answering.
@@ -3080,7 +3104,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         koboldCpp,
                         onActivity: timer.note,
                         onTransport: noteTransport,
-                        onSend: live?.sent,
+                        onSend: checkHistorySend ? () => { checkHistorySend(); live?.sent(); } : live?.sent,
                         onReceived: live?.received,
                         onAgentWait: live?.agentWaiting,
                         spender,
@@ -3417,8 +3441,9 @@ Example:
 // that count is, it answered "Germany holds 16 regions" when asked how strong
 // Germany is (a real-key test, 2026-10-28). Said here, at call time, and not in
 // the shipped template, so an author's own advisor text is not overruled.
+// i18n-ignore: advisory prompt data only.
 const ADVISOR_MILITARY_STRENGTH_DIRECTIVE = `[Military Strength]
-How many regions a power holds says how much land it has, never how strong it is: never measure, rank or compare military power by regions, and never give a region count as a sign of strength. Judge it from the forces on the map, the figures you are given, the record of its wars and what is known of its armed forces, and say when it is an estimate.`;
+Regions measure territory. Never use them as a sign of strength and never measure, rank or compare military power by regions. Military power measures national potential. Map markers cover only part of the forces and may overlap formation totals. Use recorded totals for counts, readiness for preparedness and war reports for performance. Identify estimates and unknowns.`;
 
 // Lets the advisor turn "put two divisions on the eastern frontier" into a real
 // button that places the unit, instead of the player reading coordinates off the
@@ -3487,7 +3512,7 @@ Example of a table that earns its place:
 // that if the advisor never opens one, nothing will — hence the instruction to
 // open one whenever a sustained effort is actually settled on, rather than
 // waiting to be asked.
-const buildAdvisorProjectsDirective = (projectsSummary, statDefinition) => `[Projects & Operations]
+const buildAdvisorProjectsDirective = (projectsSummary, statDefinition, projectSheet) => `[Projects & Operations]
 The player has a Projects & Operations board: their long-term efforts — research and industrial programmes, construction projects, military and covert operations, sustained political campaigns — and the projects of other countries their services know of. The engine runs every project by itself: each day its owner's budget pays its monthly cost, and the work moves at the pace its plan, its funding and the country's economy and stability allow. Its checkpoints, its completion and what it then does to the world (its effects) are the engine's. The player starts their own projects from the Projects tab (a name and a goal, then a plan they accept or discard), sets each one's funding — none, low, normal or high: what it costs a month and how fast it goes — and may call one off. Neither you nor they move a project's progress or its dates.
 
 You can change the board directly from this conversation, with no separate confirmation step, in a fenced \`\`\`projects block:
@@ -3498,8 +3523,8 @@ You can change the board directly from this conversation, with no separate confi
 That is all you can do to the board. You never move a project's progress, complete it, or set it back: the engine runs it, and only the world's events set a project back. You never open another country's project: the world opens those, in its time skips. Proactively RECOMMEND projects in prose during strategy discussions; a recommendation is not a board change. Never reopen an abandoned effort unless the player explicitly asks.
 
 [How a Plan Is Written]
-durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${PROJECT_EFFECTS_RULE}
-Scenario metric targets: ${describeProjectStatTargets(statDefinition) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
+durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${projectEffectsRule(militaryProjectTargets(projectSheet))}
+Scenario metric targets: ${describeProjectStatTargets(statDefinition, projectSheet) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
 
 [Whose project it is]
 A project the board marks with another country's name is THEIRS: the player only watches it. If they tell you to cancel, fund or otherwise steer another government's programme, REFUSE in one sentence — nobody here holds that lever — and send no op for it. Offer instead what they can do: their OWN effort against it (sabotage, a covert operation, diplomatic pressure, an embargo, outbuilding them), which is a project of theirs you may open once they settle on it. Their programme runs on until the world's events stop it.
@@ -3639,17 +3664,17 @@ ${lines.join("\n")}${more > 0 ? `\n…and ${more} more.` : ""}`;
 // country), with the scenario's own labels when it defines a custom sheet, and
 // the recorded samples its Advanced statistics chart. A definition that fails
 // to load still leaves the standard figures.
-async function describePlayerStatsForAdvisor(worldData, country, displayCurrency, definition) {
+async function describePlayerStatsForAdvisor(worldData, country, displayCurrency, definition, military) {
     const name = String(country || "").trim();
-    const sheet = polityEntry(worldData?.countryStats, name);
+    const sheet = polityEntry(worldData?.countryStats, military.country) ?? polityEntry(worldData?.countryStats, name);
     if (!sheet) return "";
     return describeCountryStatsForAdvisor(sheet, {
         name,
         definition,
         displayCurrency,
         intelligence: ratedIntelligenceOf(worldData, name),
-        militaryReadiness: definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryReadiness")) ? militaryReadinessOf(worldData, name) : null,
-        militaryPower: militaryPower(worldData, name),
+        militaryReadiness: military.readiness,
+        militaryPower: military.profile.power,
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
 }
@@ -3733,7 +3758,15 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     };
     const helperValues = resolveHelperValues(promptPack.helpers, variables);
     const statDefinition = await loadStatSheetDefinition().catch(() => null);
-    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "", gameData?.economicDisplayCurrency, statDefinition);
+    const country = gameData?.country || "";
+    const military = militaryOverview(worldData, country, {
+        date: gameData?.gameDate, startDate: gameData?.startDate, round: gameData?.round,
+        viewer: hasActorControl(gameData) ? "" : country,
+    });
+    const officialStats = await describePlayerStatsForAdvisor(worldData, country, gameData?.economicDisplayCurrency, statDefinition, military);
+    const { forces } = military;
+    const plansAllowed = typed ? requestMode === "project" : !discussionOnly;
+    const projectSheet = plansAllowed ? projectStatSheetOf(worldData, military.country || country) : null;
 
     // The briefing and the rules also ride inside the world summary; keep one
     // copy of each, as runJsonTask does for the gameplay tasks.
@@ -3774,8 +3807,28 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // extrapolate statistics from history; without the real sheet it
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
-        describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
+        describeOurFigures(worldData, country, { statistics: officialStats }),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
+        // i18n-ignore: bounded structured observations for the national adviser.
+        military.modifiers?.length && "Current military conditions (ratings already adjusted). Changes require a valid event or a completed approved reform. " + JSON.stringify({
+            effects: military.effects,
+            conditions: military.modifiers.slice(0, 12).map(({ name, effects, until, remedy }) => ({ name, effects, until, reformAvailable: !!remedy })),
+        }),
+        // i18n-ignore: own country figures for the national adviser.
+        forces?.equipment?.rows?.length && "National equipment. Opening values are totals. Stock is spare equipment. Serviceable is issued. " + JSON.stringify(forces.equipment),
+        forces?.formations != null && [
+            // i18n-ignore: advisory prompt data only.
+            "Our mobilised land formations (including those on the map): " + forces.formations,
+            forces.trainingFormations != null && "in training " + forces.trainingFormations,
+            // i18n-ignore: advisory prompt data only.
+            forces.personnel != null && "estimated mobilised personnel " + forces.personnel,
+            // i18n-ignore: advisory prompt data only.
+            forces.reserveMen != null && "available manpower " + forces.reserveMen,
+            // i18n-ignore: advisory prompt data only.
+            forces.standingRemaining > 0 && "additional standing formations " + forces.standingRemaining,
+            // i18n-ignore: advisory prompt data only.
+            forces.standingRemaining > 0 && forces.standingReady != null && "ready for call-up " + forces.standingReady,
+        ].filter(Boolean).join(", "),
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on
         // with conflicts and wars" (the owner, 2026-11-03). From the world as
@@ -3801,8 +3854,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
         typed ? [
             "[Current Projects & Operations]", variables.projectsSummary,
-            requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
-        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
+            requestMode === "project" ? projectEffectsRule(militaryProjectTargets(projectSheet)) + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition, projectSheet) || "[]") : "",
+        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition, projectSheet),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
         // subordination a still-unrevealed event installed is not on it yet —
@@ -4061,35 +4114,30 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // The panel passes its country objects; `- ${country}` of one read
     // "- [object Object]", and every leader was told that was the table.
     const participantList = countries.map(participantName).filter(Boolean).map((name) => `- ${name}`).join("\n");
-    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
         readJson(JSON_URLS.world, { defaultValue: {} }),
         readJson(JSON_URLS.events, { defaultValue: [] }),
-        readJson(JSON_URLS.advisor, { defaultValue: [] }),
     ]);
     // A leader answering the player mid-reveal speaks from the world the player
     // has been shown (runtime/unseenEvents.js), not the one the turn finished.
-    const { game: gameData, chats: chatData, world: worldData, events: eventData } = await viewAsSeen({
+    const seen = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
+    if (seen.revealIncomplete) return null;
+    const player = participantName(playerCountry || seen.game?.country).trim();
+    const available = countries.filter(entry => participantName(entry).trim()
+        && !polityMatches(entry, player) && !polityMatches(entry, seen.game?.country));
+    const recipient = speakingAs ? available.find(entry => polityMatches(entry, participantName(speakingAs))) : available[0];
+    const speaker = participantName(recipient).trim();
+    if (!player || !speaker) return null;
 
-    const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
-    const advisorData=hasActorControl(savedGame) ? [] : advisorOfSeat(savedAdvisor,"");
-    // A leader only knows the conversations they are actually in. The leader
-    // prompt carries the recent chat history, and this used to hand it EVERY
-    // chat — so the polity answering here could see, and react to, what the
-    // player had said to someone else. Diplomacy with others is private; the
-    // only way to learn it is the spy the game now lets the player plant.
-    //
-    // One rule, in chatVisibility.js — the same matcher promptContext applies
-    // again on the way into the transcript. The speaker is settled FIRST, so
-    // the filter never runs against a blank name: with no speaker at all a
-    // leader is shown no chats, never all of them.
-    const speaker = speakingAs || countries.find((country) => country !== playerCountry) || "";
-    const chats = Array.isArray(chatData) ? chatData : [];
-    const ownChats = speaker ? filterChatsVisibleTo(chats, speaker) : [];
+    // Apply the same reader boundary as idle diplomacy before expanding any
+    // template, including old event history and the global map summary.
+    const { game: gameData, world: worldData, events: eventData, chats: ownChats,
+        actions: actionData, advisor: advisorData } = buildIdleActorBundle({ ...seen, actions: savedActions }, speaker);
     const threadId = String(chatId || "");
     const otherOwnChats = threadId ? ownChats.filter((chat) => String(chat?.id || "") !== threadId) : ownChats;
     // Of this leader's older conversations kept on file (AI/chatArchive.js),
@@ -4129,7 +4177,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // turned gets the cover story the player wrote instead, and believes it.
     // The four most recently active, not the last four stored: the store lists
     // chats newest-created first, and an old thread can hold the newest cable.
-    const heldChats=playerChatsFor(chats,savedGame,savedWorld);
+    const heldChats = playerChatsFor(seen.chats, savedGame, seen.world);
+    const heldActions = playerActionsFor(savedActions, savedGame, seen.world);
     const otherChats = speaker ? heldChats.filter((chat) => !isChatVisibleTo(chat, speaker)) : heldChats;
     const stolen = [
         ...sortDiplomaticChatsByRecentActivity(otherChats).slice(0, 4).map((chat) => {
@@ -4137,9 +4186,9 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
             const last = (chat.messages || []).slice(-4).map((m) => (m.speaker || m.role) + ": " + m.text).join(" | ");
             return last ? "Talks between " + who + ": " + last : "";
         }),
-        ...(Array.isArray(actionData) ? actionData : []).filter((a) => a?.status === "planned").slice(-5).map((a) => "Planned by " + (playerCountry || "the player") + ": " + (a.title || a.text || a.description || "")),
+        ...(Array.isArray(heldActions) ? heldActions : []).filter((a) => a?.status === "planned").slice(-5).map((a) => "Planned by " + (playerCountry || "the player") + ": " + (a.title || a.text || a.description || "")),
     ].filter(Boolean).join("\n");
-    const agent = foreignAgentBrief(worldData, speakingAs, { playerPolity: playerCountry || gameData?.country || "", material: stolen });
+    const agent = foreignAgentBrief(seen.world, speaker, { playerPolity: playerCountry || gameData?.country || "", material: stolen });
     const espionage = agent ? "\n\n[Your Intelligence]\n" + agent : "";
 
     // The player's reputation and this leader's own, and its own government's
@@ -4150,7 +4199,9 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // owner, the holder or a claimant and those differ: a claim to press, an
     // occupation to protest. Empty when there are none.
     const territory = speaker
-        ? await describeTerritoryForConversation(worldData, loadRegionCatalog, [speaker, playerCountry || gameData?.country || ""])
+        ? await describeTerritoryForConversation(worldData, loadRegionCatalog,
+            [speaker],
+            { speaker, date: gameData?.gameDate })
         : "";
 
     // One copy each of the briefing and the rules (see buildAdvisorSystemPrompt).
@@ -4241,7 +4292,7 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
             .map(value => typeof value === "string" ? value : value?.name).filter(Boolean);
     };
     const identity = { speakingAs: participantName(speaker), playerCountry: toCountryName(playerName), speakerNames: officeNames(speaker), playerNames: officeNames(playerName), gameDate: gameData?.gameDate || "" };
-    onIdentity?.(identity);
+    onIdentity?.({ ...identity, replyActor: actorStamp(savedGame), replyKey: peaceReplyKey(worldData?.peaceOffers, speaker, playerName) });
     const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800 }) : "";
     const peaceTalk = speaker && playerName ? describePeaceTalk({ world: worldData, speaker, player: playerName, form: "line" }) : "";
 
@@ -4505,6 +4556,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     const priorMemoryTime = diplomaticMemoryThroughTime;
     let identity = {};
     const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
+    if (!freshPrompt) throw new Error("Diplomacy needs a current speaker and a consistent view of the turn.");
 
     const asked = { role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, time: opts.messageTime || identity.gameDate, text: withCatchUp(playerMessage, catchUp) }, formatDateReadable) }] };
     const history = compactConversationHistory([...priorHistory, asked]);
@@ -4556,7 +4608,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // PEACE line, "" for nothing (the panel carries it out: gameplay.js answerPeaceInChat).
         // `treaty`: what the leader decided of a treaty and the treaty itself, its hidden TREATY line
         // (gameplay.js answerTreatyInChat).
-        return { reply, reaction, memorySummary, peace, treaty };
+        return { reply, reaction, memorySummary, peace, treaty, replyKey: identity.replyKey, replyActor: identity.replyActor };
     } catch (err) {
         if (diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
         logDebugEvent("diplomacy", `${speakingAs} failed to reply after ${elapsedSeconds(startedAt)} — the message was rolled back off the history.`, err);
@@ -4576,6 +4628,7 @@ export async function buildDiplomaticEvaluationRequest({
 } = {}) {
     let identity = {};
     const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, onIdentity: value => { identity = value; } });
+    if (!systemPrompt) throw new Error("Diplomacy needs a current speaker and a consistent view of the turn.");
 
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     let history = priorMessages
@@ -4790,14 +4843,12 @@ export async function retrieveAIBatch(customId) {
     if (!batchId || !apiKey) return { status: "failed", payload: null, rawText: "" };
     const headers = anthropicBatchHeaders(apiKey);
 
+    const batchEndpoint = ANTHROPIC_API_ENDPOINT + "/messages/batches/" + encodeURIComponent(batchId);
     let batch;
     try {
-        const response = await fetchAI(`${ANTHROPIC_API_ENDPOINT}/messages/batches/${encodeURIComponent(batchId)}`, { headers });
-        if (response.status === 404) {
-            pendingBatchIds.delete(customId);
-            return { status: "failed", payload: null, rawText: "" };
-        }
+        const response = await fetchAI(batchEndpoint, { headers });
         if (!response.ok) {
+            if (PLAY_BROWSER) await response.body?.cancel();
             if (response.status === 429 || response.status >= 500) return { status: "pending", payload: null, rawText: "" };
             pendingBatchIds.delete(customId);
             return { status: "failed", payload: null, rawText: "" };
@@ -4810,10 +4861,13 @@ export async function retrieveAIBatch(customId) {
     if (batch?.processing_status !== "ended") return { status: "pending", payload: null, rawText: "" };
 
     try {
-        if (PLAY_BROWSER && new URL(batch.results_url).origin !== "https://api.anthropic.com")
-            throw new Error("Unexpected batch results address.");
+        if (PLAY_BROWSER && batch.results_url !== batchEndpoint + "/results") {
+            pendingBatchIds.delete(customId);
+            return { status: "failed", payload: null, rawText: "" };
+        }
         const resultsResponse = await fetchAI(batch.results_url, { headers });
         if (!resultsResponse.ok) {
+            if (PLAY_BROWSER) await resultsResponse.body?.cancel();
             if (resultsResponse.status === 429 || resultsResponse.status >= 500) {
                 return { status: "pending", payload: null, rawText: "" };
             }

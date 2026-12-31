@@ -19,7 +19,7 @@ Run `node community-services/browser/release.mjs` with the locked dependencies f
 | `ERAFIELD_BROWSER_PORT` | Service | Optional, defaults to 8788 |
 | `ERAFIELD_SUPABASE_PUBLISHABLE_KEY` | Service | Publishable key for the pinned production project. Never use an admin key. |
 | `ERAFIELD_BROWSER_BRIDGE_SECRET` | Service and encrypted Pages binding | Same fresh 32 random bytes encoded as 64 lowercase hex characters |
-| `ERAFIELD_PLAY_PROVIDERS` | Pages | `restricted` |
+| `ERAFIELD_PLAY_PROVIDERS` | Pages | `restricted` with the [dedicated provider worker](ERAFIELD_WEB_PRIVATE_PREVIEW.md#connecting-a-provider) |
 | `ERAFIELD_PLAY_ACCESS` | Pages production plain text and GitHub website environment variable | Defaults to `protected`. Set both to `public` only for an approved public launch. |
 | `ERAFIELD_PLAY_PASSWORD` | Encrypted Pages and protected website environment | Matching prelaunch password from [access setup](ERAFIELD_WEB_PRIVATE_PREVIEW.md) |
 

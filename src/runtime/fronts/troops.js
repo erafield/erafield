@@ -513,5 +513,5 @@ export const dropTheDead = (troops, named) => {
       if (troop.named && !names.some((entry) => entry.s === side && entry.i === index)) troop.named = false;
     });
   }
-  return { troops: kept, named: names };
+  return { troops: kept, named: names, moved };
 };

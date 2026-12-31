@@ -57,7 +57,7 @@ const { outputFiles } = buildSync({
     },
 });
 
-function openBrowser(useGemini, stored = new Map()) {
+function openBrowser(useGemini, stored = new Map(), customBase) {
     const credential = useGemini ? "fixture-gemini-secret" : "fixture-command-secret";
     const calls = [];
     const upstream = [];
@@ -95,6 +95,10 @@ function openBrowser(useGemini, stored = new Map()) {
         const document = /^\/api\/runtime\/json\/(\w+)$/.exec(url.pathname)?.[1];
         if (documents.has(document)) return Response.json(documents.get(document));
 
+        if (customBase && url.href.startsWith(customBase + "/")) {
+            calls.push([url.href,options]);
+            return answer(url,JSON.parse(options.body),false);
+        }
         if (url.href.startsWith(geminiBase)) {
             calls.push([url.href, options]);
             return answer(url, JSON.parse(options.body), true);
@@ -260,6 +264,53 @@ for (const useGemini of [true, false]) {
         assert.equal(documents.get("game").round,2);
         assert.equal(documents.get("game").gameDate,jump.stopDate);
         assert.ok(documents.get("events").some(event => event.title === jump.events[0].title));
+    });
+}
+
+for (const [label, provider, base, model] of [
+    ["OpenRouter", "openai-compatible", "https://openrouter.ai/api/v1", "openai/gpt-oss-20b"],
+    ["Ollama", "openai-compatible", "http://localhost:11434/v1", "qwen2.5:7b"],
+    ["OpenAI", "openai", "https://api.openai.com/v1", "gpt-4.1"],
+    ["Anthropic", "anthropic", "https://api.anthropic.com/v1", "claude-sonnet-4-5"],
+    ["Custom Messages", "anthropic-compatible", "https://example.test/gateway/v1", "custom-chat"],
+]) {
+    test(label + " commits a structured browser turn on the chosen connection", async () => {
+        const fixture = openBrowser(false, new Map(), base);
+        const {game, calls, commits, documents, stored} = fixture;
+        const key = label === "Ollama" ? "" : "fixture-custom-key";
+        const messages = provider.startsWith("anthropic");
+        game.applyQuickAiSetup({provider,endpoint:base,apiKey:key,model});
+        await game.refreshLibraryCatalog();
+        const tool = game.getGameplayTool("jumpForward");
+        fixture.reply((url,body) => {
+            assert.equal(url.href,base + (messages ? "/messages" : "/chat/completions"));
+            assert.equal(body.model,model);
+            assert.ok(body.tools.some(t => (t.function ?? t).name === tool.name));
+            if (!messages) return answerWith(jump,tool)(url,body,false);
+            const block = {type:"tool_use",id:"toolu_fixture",name:tool.name,input:jump};
+            const response = {type:"message",role:"assistant",content:[block],stop_reason:"tool_use"};
+            if (!body.stream) return Response.json(response);
+            const events = [
+                {type:"message_start",message:{...response,content:[],stop_reason:null}},
+                {type:"content_block_start",index:0,content_block:{...block,input:{}}},
+                {type:"content_block_delta",index:0,delta:{type:"input_json_delta",partial_json:JSON.stringify(jump)}},
+                {type:"content_block_stop",index:0},
+                {type:"message_delta",delta:{stop_reason:"tool_use"}},
+                {type:"message_stop"},
+            ];
+            return new Response(events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""),
+                {headers:{"content-type":"text/event-stream"}});
+        });
+        await game.simulateTimelineJump({days:10,cannedTurn:false});
+        assert.equal(calls.length,1);
+        const [,request]=calls[0];
+        assert.equal(request.credentials,"omit");
+        assert.equal(request.headers.get("authorization"),key && !messages ? "Bearer " + key : null);
+        assert.equal(request.headers.get("x-api-key"),messages ? key : null);
+        assert.equal(commits.length,1);
+        assert.equal(documents.get("game").gameDate,jump.stopDate);
+        assert.ok(documents.get("events").some(event => event.title === jump.events[0].title));
+        if (key) assert.ok(!JSON.stringify([[...stored],commits,fixture.diagnostics]).includes(key));
     });
 }
 

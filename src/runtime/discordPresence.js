@@ -1,30 +1,24 @@
 /*! Open Historia — what Discord shows the player playing © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Tells the server on this computer what is on screen, for Discord's "Playing
-// Open Historia" (server/discordPresence.js does the talking to the Discord app).
-// The desktop app and the downloadable local server only: the website and the
-// Android app have no server beside a Discord app to talk through, so the
-// request is never made there.
-//
-// The player can turn it off (Settings → General → Privacy, "Show what I am
-// playing on Discord"; on unless turned off). Off, nothing is reported, and the
-// goodbye is sent once so that what Discord is showing comes down at once.
+// erafield uses a desktop-only status bridge with explicit consent. The
+// inherited server transport and invites stay separate from this capability.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatGameDateReadable } from "./gameDates.js";
-import { MAP_SETTING_KEYS, getMapSettingDefaultOn } from "./mapSettings.js";
+import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn } from "./mapSettings.js";
 
 // Held back this long, so a burst of changes (a game opening, a jump landing)
 // is one request.
 export const PRESENCE_DEBOUNCE_MS = 1500;
 
 // Editor surfaces override the base menu/game scene without a second reporter.
-const isEditorScene = scene => scene === "scenario-editor" || scene === "map-editor";
+const overlays = ["flag-editor", "map-editor", "scenario-editor", "community"];
+const isEditorScene = scene => overlays.includes(scene);
 export const editorPresenceScene = ({ mapOpen, scenarioOpen } = {}) =>
   mapOpen ? "map-editor" : scenarioOpen ? "scenario-editor" : null;
 const editorScenes = new Map();
 const editorListeners = new Set();
 export const readEditorPresence = () => {
   const scenes = [...editorScenes.values()];
-  return editorPresenceScene({ mapOpen: scenes.includes("map-editor"), scenarioOpen: scenes.includes("scenario-editor") });
+  return overlays.find(scene => scenes.includes(scene)) ?? null;
 };
 const subscribeEditorPresence = listener => {
   editorListeners.add(listener);
@@ -59,7 +53,7 @@ export const presenceFor = ({ activeGame, playerName = "", scenarioName = "", ga
   };
 };
 
-import { PRIVATE_BUILD } from "./privateBuild.js";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./privateBuild.js";
 
 const onLocalServer = () => {
   if (PRIVATE_BUILD) return false;
@@ -70,13 +64,17 @@ const onLocalServer = () => {
   }
 };
 
-// Whether this build has a Discord app to talk to at all, for Settings: the
-// switch is not shown where it could do nothing.
+// Only the old download supports invitations. The desktop status capability
+// does not give DiscordInvites access to the private multiplayer routes.
 export const presenceAvailable = onLocalServer;
-
-// The player's switch. Stored with the other on/off settings (mapSettings.js),
-// and on by default: only a stored "0" is off.
-export const presenceAllowed = () => getMapSettingDefaultOn(MAP_SETTING_KEYS.discordPresence);
+const desktopStatus = () => PRIVATE_DESKTOP_BUILD && typeof globalThis.window?.erafieldDiscordPresence?.update === "function";
+export const discordStatusAvailable = () => desktopStatus() || onLocalServer();
+export const presenceAllowed = () => {
+  try {
+    return PRIVATE_BUILD ? getMapSetting(MAP_SETTING_KEYS.discordPresence)
+      : getMapSettingDefaultOn(MAP_SETTING_KEYS.discordPresence);
+  } catch { return false; }
+};
 
 // The switch, followed live: Settings announces a change in this window
 // ("mapSettings:updated"), and the browser announces one made in another
@@ -116,7 +114,7 @@ const subscribeParty = (listener) => {
 const readParty = () => party;
 
 // The presence with the shared game's party on it, where there is one.
-export const withParty = (presence, current) => (current && presence && !isEditorScene(presence.scene) ? { ...presence, party: current } : presence);
+export const withParty = (presence, current) => (!PRIVATE_BUILD && current && presence && !isEditorScene(presence.scene) ? { ...presence, party: current } : presence);
 
 // Said again this often while the page is open. The server takes the activity
 // down when the reports stop (PRESENCE_STALE_MS in server/discordPresence.js),
@@ -129,6 +127,11 @@ export const PRESENCE_HEARTBEAT_MS = 60000;
 export const PRESENCE_GONE = { scene: "none" };
 
 const postPresence = (body) => {
+  if (desktopStatus()) {
+    try { window.erafieldDiscordPresence.update(body); } catch { /* closing */ }
+    return;
+  }
+  if (!onLocalServer()) return;
   fetch("/api/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
 };
 
@@ -139,7 +142,7 @@ export const useDiscordPresence = (basePresence) => {
   const currentParty = useSyncExternalStore(subscribeParty, readParty, readParty);
   const body = JSON.stringify(withParty(presence, currentParty));
   useEffect(() => {
-    if (!onLocalServer() || !allowed) return undefined;
+    if (!discordStatusAvailable() || !allowed) return undefined;
     const timer = setTimeout(() => postPresence(body), PRESENCE_DEBOUNCE_MS);
     const heartbeat = setInterval(() => postPresence(body), PRESENCE_HEARTBEAT_MS);
     return () => {
@@ -154,7 +157,7 @@ export const useDiscordPresence = (basePresence) => {
   // switch that was already off when the page opened: nothing was reported.
   const wasAllowed = useRef(allowed);
   useEffect(() => {
-    if (wasAllowed.current && !allowed && onLocalServer()) postPresence(JSON.stringify(PRESENCE_GONE));
+    if (wasAllowed.current && !allowed && discordStatusAvailable()) postPresence(JSON.stringify(PRESENCE_GONE));
     wasAllowed.current = allowed;
   }, [allowed]);
 
@@ -163,6 +166,11 @@ export const useDiscordPresence = (basePresence) => {
   // refused a beacon Blob typed application/json, and the server reads a body
   // it does not parse as JSON as nothing to show, which is the goodbye anyway.
   useEffect(() => {
+    if (desktopStatus()) {
+      const clear = () => { if (presenceAllowed()) postPresence(JSON.stringify(PRESENCE_GONE)); };
+      window.addEventListener("pagehide", clear);
+      return () => { window.removeEventListener("pagehide", clear); clear(); };
+    }
     if (!onLocalServer() || typeof window === "undefined") return undefined;
     const leave = () => {
       // Switched off: nothing was reported, so there is nothing to take back.

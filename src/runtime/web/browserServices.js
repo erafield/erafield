@@ -41,17 +41,19 @@ export function connectBrowser() {
 
   // Bind setup and logout to an incomplete account without granting the
   // presentation capabilities reserved for a fully verified profile.
-  let reset, setupEpoch, verification = 0;
+  let reset, setupEpoch, authenticatorEpoch, verification = 0;
   async function verify() {
     const generation = ++verification;
-    setupEpoch = null;
-    const { setupEpoch: binding, ...view } = await send("session");
+    setupEpoch = authenticatorEpoch = null;
+    const { setupEpoch: binding, authenticatorEpoch: challenge, ...view } = await send("session");
+    if (generation === verification && view.phase === "session_invalid" && view.assurance === null &&
+        typeof challenge === "string" && /^[a-f0-9]{32}$/.test(challenge)) authenticatorEpoch = challenge;
     if (generation === verification && view.phase === "verified" && !view.presentationEpoch &&
         typeof binding === "string" && /^[a-f0-9]{32}$/.test(binding)) setupEpoch = binding;
     return view;
   }
   const controller = createErafieldAssuranceController({
-    sessionClient: { verify, invalidate() { verification++; setupEpoch = null; } },
+    sessionClient: { verify, invalidate() { verification++; setupEpoch = authenticatorEpoch = null; } },
     subscribeSessionChange(fn) {
       reset = fn;
       return () => {
@@ -88,7 +90,23 @@ export function connectBrowser() {
     return authenticated("flag", body, snapshot);
   }
 
+  async function continueSignIn(code) {
+    const snapshot = controller.getSnapshot();
+    if (!authenticatorEpoch || snapshot.phase !== "session_invalid") return sessionChanged();
+    if (code !== null && (typeof code !== "string" || !/^[0-9]{6}$/.test(code))) return {phase:"invalid_input"};
+    const result = await send(code === null ? "logout" : "verify-authenticator", code === null ? {} : {code},
+      { snapshot, epoch: authenticatorEpoch });
+    if (result.phase === "complete") {
+      channel.postMessage("refresh");
+      refresh();
+    }
+    return {phase:result.phase};
+  }
+
   const connection = {
+    authenticatorRequired: () => !!authenticatorEpoch,
+    verifyAuthenticator: code => continueSignIn(code),
+    cancelAuthenticator: () => continueSignIn(null),
     workshop: {
       action: input => authenticated("workshop", input),
       savedScenarios: input => authenticated("workshop", input),

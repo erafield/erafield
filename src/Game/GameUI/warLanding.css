@@ -1,0 +1,16 @@
+/*! erafield | Naval invasion planning. AGPL-3.0-or-later (see LICENSE). */
+.ewa-landing { color:var(--paper,#e9e1d2); font:inherit; line-height:1.4; padding:.62em 0; border-bottom:1px solid var(--line,#385356); margin-bottom:.62em }
+.ewa-landing label, .ewa-landing button { display:flex; gap:.45em; justify-content:space-between; align-items:center }
+.ewa-landing label { flex-wrap:wrap; margin-top:.62em }
+.ewa-landing button, .ewa-landing select { font:inherit; color:inherit; background:#192e30; border:1px solid var(--line,#385356); border-radius:.25em; padding:.46em .58em; cursor:pointer }
+.ewa-landing select { width:56%; max-width:100%; min-width:0; text-overflow:ellipsis }
+.ewa-landing button { flex:1; justify-content:center; font-weight:600 }
+.ewa-landing>button { width:100% }
+.ewa-landing button:hover:not(:disabled), .ewa-landing button[aria-expanded=true] { border-color:var(--gold,#e2c680); color:var(--gold,#e2c680) }
+.ewa-landing button:disabled { opacity:.55; cursor:default }
+.ewa-landing p { color:var(--dim,#b6c7c2); margin:.5em 0; font-size:.91em }
+.ewa-landing [role=alert] { color:#ffb4a8 }
+.ewa-landing-trip { display:grid; gap:.2em; overflow-wrap:anywhere; margin:.6em 0 }
+.ewa-landing-actions { display:flex; gap:.45em; margin-top:.64em }
+.ewa-landing-actions button+button { flex:2; color:#152326; background:var(--gold,#e2c680) }
+.ewa-landing-actions button+button:hover:not(:disabled) { color:#152326; background:#f0d998 }

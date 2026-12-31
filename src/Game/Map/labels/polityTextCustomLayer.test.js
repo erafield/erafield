@@ -171,6 +171,14 @@ test("N029: adjust the close-zoom cutoff live without replacing the existing PTR
   assert.deepEqual(frameOwners(), ["Bulgaria"]);
   const texture = label.texture;
   const ribbon = label.ribbonBuffer;
+  const original = layer._visibleOpacity[0];
+  visibility = { ...visibility, opacity: 0.30 };
+  assert.deepEqual(frameOwners(), ["Bulgaria"]);
+  assert.ok(original > 0 && Math.abs(layer._visibleOpacity[0] - original * .30) < 1e-6);
+  visibility = polityLabelVisibilityFor("");
+  assert.deepEqual(frameOwners(), ["Bulgaria"]);
+  assert.equal(layer._visibleOpacity[0], original, "campaign contrast restored without reloading");
+  assert.equal(label.texture, texture);
   zoom = 7;
   assert.deepEqual(frameOwners(), []);
   visibility = polityLabelVisibilityFor(9);

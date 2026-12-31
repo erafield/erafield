@@ -52,6 +52,8 @@ import {
   isProjectOpen,
   sortProjects,
 } from "../../runtime/projects.js";
+import { availableMilitaryReforms, reformExpiresTooSoon } from "../../runtime/militaryReform.js";
+import { EFFECT_LABELS, ModifierIcon, effectText } from "./MilitaryModifierLabels.jsx";
 import { ProjectBudgetEditor, ProjectBudgetInput } from "./projectBudgetControls.jsx";
 import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
@@ -682,6 +684,7 @@ const ProjectCard = memo(({ project, inspector = false, fundingMode, displayCurr
       {showOverview && <>
       {!detailsOpen && mine && open && project.plan && <PlannedEffects plan={project.plan} owner={ownerKey} statDefinition={statDefinition} settled={Boolean(project.effectsAppliedAt)} compact />}
       {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} settled={Boolean(project.effectsAppliedAt)} />}
+      {mine && project.militaryReform && <ReformDetails reform={project.militaryReform} closed={!open} />}
       {mine && <BenefitResults project={project} owner={ownerKey} statDefinition={statDefinition} compact={!detailsOpen} />}
       {detailsOpen && project.plan && <Milestones plan={project.plan} />}
 
@@ -810,7 +813,29 @@ const ProjectCard = memo(({ project, inspector = false, fundingMode, displayCurr
 
 // ---- a new project: a name, a goal, one request for its plan ------------------------
 
-const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, busy, editing, onStart, onDiscard, onEdit }) => (
+const ReformDetails = ({ reform, closed = false }) => {
+  const title = reform.result === "removed" ? uiString("Condition removed")
+    : reform.result === "lapsed" ? uiString("Condition changed or expired")
+    : closed ? uiString("Reform unfinished") : uiString("Removed on completion");
+  return (
+    <div style={{ borderLeft: "2px solid " + ACCENT_EDGE, paddingLeft: ".6rem", margin: ".45rem 0", fontSize: ".76rem" }}>
+      <div style={{ display: "flex", gap: ".4rem", alignItems: "center", color: "var(--ef-accent, #dfc089)" }}>
+        <ModifierIcon icon={reform.icon} />
+        <strong>{title}</strong>
+      </div>
+      <div data-no-translate="">{reform.name}</div>
+      <div>{reform.remedy}</div>
+      {!closed && reform.until && <div>{uiString("Finish before {{date}}. The condition expires on that day.", { date: readableDate(reform.until) })}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: ".25rem .7rem", marginTop: ".25rem" }}>
+        {Object.entries(reform.effects).map(([key, amount]) => (
+          <span key={key}>{uiString(EFFECT_LABELS[key])} <b data-no-translate="">{effectText(key, amount)}</b></span>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const PlanCard = ({ draft, expiresTooSoon, owner, fundingMode, displayCurrency, statDefinition, busy, editing, onStart, onDiscard, onEdit }) => (
   <div style={{ ...cardStyle, border: `1px solid ${ACCENT_EDGE}`, marginTop: "0.55rem" }}>
     <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem" }}>
       <span aria-hidden="true">{draft.kind === "operation" ? "⚔" : "🔬"}</span>
@@ -820,11 +845,13 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, 
       <p style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.75rem", lineHeight: 1.45, margin: "0.35rem 0 0" }}>{draft.summary}</p>
     )}
     <PlanFacts plan={draft.plan} owner={owner} displayCurrency={displayCurrency} statDefinition={statDefinition} costShown={fundingMode === "nonmonetary"} />
-    {!draft.plan.effects?.length && !draft.plan.yields?.length && <div style={{ fontSize: "0.72rem", marginTop: "0.45rem", color: "var(--oh-ui-muted, rgba(255,255,255,0.65))" }}>{uiString("No effects written")}</div>}
+    {draft.militaryReform && <ReformDetails reform={draft.militaryReform} />}
+    {expiresTooSoon && <div role="alert" style={{ fontSize: ".8rem", color: "#f6ca92" }}>{uiString("Even at full funding, this reform cannot finish before the condition expires.")}</div>}
+    {!draft.militaryReform && !draft.plan.effects?.length && !draft.plan.yields?.length && <div style={{ fontSize: "0.72rem", marginTop: "0.45rem", color: "var(--oh-ui-muted, rgba(255,255,255,0.65))" }}>{uiString("No effects written")}</div>}
     <Milestones plan={draft.plan} />
     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.65rem" }}>
-      <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...accentButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onStart}>
-        {uiString("Start")}
+      <button type="button" className="oh-tap-row" disabled={busy || editing || expiresTooSoon} style={{ ...accentButtonStyle, opacity: busy || editing || expiresTooSoon ? 0.5 : 1 }} onClick={onStart}>
+        {draft.militaryReform ? uiString("Start reform") : uiString("Start")}
       </button>
       <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onEdit}>
         {uiString("Edit")}
@@ -836,8 +863,9 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, 
   </div>
 );
 
-const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, sharedSession, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round }) => {
+const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, sharedSession, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round, reforms = [] }) => {
   const [name, setName] = useState(existingProject?.name || "");
+  const [selectedReform, setSelectedReform] = useState(null);
   const [goal, setGoal] = useState(existingProject?.summary || "");
   const [budgetAmount,setBudgetAmount]=useState("");
   const [budgetCurrency,setBudgetCurrency]=useState(displayCurrency);
@@ -866,6 +894,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
 
   const reset = () => {
     setName(existingProject?.name || "");
+    setSelectedReform(null);
     setGoal(existingProject?.summary || "");
     setBudgetAmount("");
     setBudgetCurrency(displayCurrency);
@@ -885,9 +914,10 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
     setError("");
     try {
       const monthlyCeilingMinor = fundingMode === "nonmonetary" || sharedSession ? null : parseProjectBudgetInput(budgetAmount,budgetCurrency) ?? null;
+      const reformChoice = { allowReforms: !existingProject, selectedReform: draft?.militaryReform || selectedReform };
       const planned = draft
-        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), monthlyCeilingMinor, signal: controller.signal })
-        : await planProject({ name: name.trim(), goal: goal.trim(), monthlyCeilingMinor, signal: controller.signal });
+        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), monthlyCeilingMinor, signal: controller.signal, ...reformChoice })
+        : await planProject({ name: name.trim(), goal: goal.trim(), monthlyCeilingMinor, signal: controller.signal, ...reformChoice });
       if (alive.current && !controller.signal.aborted) {
         setDraft(existingProject ? { ...planned, name: existingProject.name } : planned);
         setEditing(false);
@@ -903,8 +933,9 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
     }
   };
 
+  const expiresTooSoon = reformExpiresTooSoon(draft?.militaryReform, draft?.plan);
   const start = async () => {
-    if (!draft || savingRef.current || planController.current) return;
+    if (!draft || expiresTooSoon || savingRef.current || planController.current) return;
     if (editing) return;
     if (draft.plan.plannedAt !== gameDate || draft.plannedRound !== round) {
       setError(uiString("Campaign changed. Refresh before reviewing again."));
@@ -913,6 +944,14 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
     savingRef.current = true;
     setSaving(true);
     try {
+      if (draft.militaryReform) {
+        const terms = { name: draft.militaryReform.name, days: draft.plan.durationDays,
+          amount: formatMoney(draft.plan.monthlyCost, displayCurrency) };
+        const message = fundingMode === "nonmonetary"
+          ? uiString("Approve {{days}} days of work to remove {{name}} on completion?", terms)
+          : uiString("Approve {{amount}} a month for {{days}} days of work to remove {{name}} on completion?", terms);
+        if (!await confirmDialog(message) || !alive.current) return;
+      }
       const secrecy = secrecyChoice === "auto" ? draft.secrecy : secrecyChoice;
       if (existingProject) await writeOps([{
         op: "update", projectId: existingProject.id, name: existingProject.name,
@@ -927,6 +966,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
         tags: draft.tags,
         ...(draft.focus ? { focus: draft.focus } : {}),
         plan: draft.plan,
+        ...(draft.militaryReform ? { approvedReform: draft.militaryReform } : {}),
       }]);
       if (alive.current) { reset(); onClose(); onStarted?.(); }
     } catch (failure) {
@@ -948,6 +988,22 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
       <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "0.7rem" }}>
       {!draft && (
         <>
+          {(reforms.length > 0 || selectedReform) && (
+            <label style={{ display: "grid", gap: ".35rem", fontSize: ".75rem" }}>
+              {uiString("Military reform")}
+              <select style={inputStyle} value={selectedReform?.instance || ""} disabled={planning}
+                onChange={event => {
+                  const next = reforms.find(row => row.instance === event.target.value) || null;
+                  if (!name || name === selectedReform?.name) setName(next?.name || "");
+                  if (!goal || goal === selectedReform?.remedy) setGoal(next?.remedy || "");
+                  setSelectedReform(next);
+                  setError("");
+                }}>
+                <option value="">{uiString("No reform selected")}</option>
+                {reforms.map(item => <option data-no-translate="" key={item.instance} value={item.instance}>{item.name}</option>)}
+              </select>
+            </label>
+          )}
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -994,7 +1050,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
           <option value="covert">{uiString("Covert")}</option>
         </select>
       </label>
-      {draft && <PlanCard draft={draft} owner={owner} fundingMode={fundingMode} displayCurrency={displayCurrency} statDefinition={statDefinition}
+      {draft && <PlanCard draft={draft} expiresTooSoon={expiresTooSoon} owner={owner} fundingMode={fundingMode} displayCurrency={displayCurrency} statDefinition={statDefinition}
         busy={saving || planning} editing={editing} onStart={start}
         onEdit={() => { setEditing(true); setError(""); }}
         onDiscard={() => { setDraft(null); setRevision(""); setEditing(false); setError(""); }} />}
@@ -1391,7 +1447,13 @@ const selectArchivedProjects = (world) => (Array.isArray(world?.projectRecoveryA
 const selectPolities = (world) => world?.polityOverrides ?? {};
 const selectCountryStats = (world) => world?.countryStats ?? {};
 const selectProjectFundingMode = (world) => world?.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy";
+const selectReformState = world => ({
+  warSettings: { militaryModifiers: world?.warSettings?.militaryModifiers },
+  militaryModifierChanges: world?.militaryModifierChanges,
+  militaryModifierStartDate: world?.militaryModifierStartDate,
+});
 const selectGameStamp = (game) => ({
+  startDate: game?.startDate,
   country: game?.country || "",
   gameDate: String(game?.gameDate ?? ""),
   round: Number(game?.round) || 0,
@@ -1414,7 +1476,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const polityOverrides = useRuntimeState("world", selectPolities);
   const countryStats = useRuntimeState("world", selectCountryStats);
   const projectFundingMode = useRuntimeState("world", selectProjectFundingMode);
-  const { country, gameDate, round,playerRevision } = useRuntimeState("game", selectGameStamp);
+  const { country, gameDate, round,playerRevision, startDate } = useRuntimeState("game", selectGameStamp);
+  const reformState = useRuntimeState("world", selectReformState);
   const { activeGameId, token } = useLibraryState();
   const creationKey = JSON.stringify([activeGameId, token, country]);
   const [statPresentation, setStatPresentation] = useState(null);
@@ -1454,6 +1517,9 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   // game.country is the picker's `code` ("GBR" on a stock scenario); every
   // project's ownerCode has been through toCountryName ("United Kingdom").
   const playerCountry = useMemo(() => toCountryName(String(country ?? "")), [country]);
+  const reforms = useMemo(() => creationOpen
+    ? availableMilitaryReforms({ ...reformState, projects, polityOverrides }, playerCountry, gameDate, startDate)
+    : [], [creationOpen, reformState, projects, polityOverrides, playerCountry, gameDate, startDate]);
   // A landless player's own cards show neutral initials rather than borrow the
   // flag of the country their name resolves to (isPolityLandless).
   const playerLandless = useRuntimeState(
@@ -1656,6 +1722,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
           world,
           statDefinition,
           reviewedPlan: true,
+          approvedReform: ops[0]?.approvedReform,
+          startDate: current.startDate,
         });
         if (refusedProjectIds.length > 0) throw new Error(uiString("Project change refused: not authorized or the board is full."));
         return nextWorld;
@@ -1863,7 +1931,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
 
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
+      <NewProject key={creationKey} open={creationOpen} reforms={reforms} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
       {reviewTarget && <NewProject key={JSON.stringify([creationKey, reviewTarget.id])} open={reviewOpen} active={isOpen} onClose={closeReview}
         existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}

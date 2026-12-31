@@ -181,6 +181,11 @@ jobs:
           fi
           node scripts/erafield-website-delivery.mjs check "$WEB_WORK/delivery" "$MODE" "$live"
 
+      - name: Recheck active main, repository visibility and browser access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/stable/site-access.mjs deploy
+
       - name: Deploy complete website to Erafield Pages
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

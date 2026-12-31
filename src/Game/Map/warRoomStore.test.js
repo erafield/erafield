@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   closeWarRoom,
   getWarRoom,
+  mayLeaveWarRoom,
   onWarRoomWay,
   openWarRoom,
   reportWarRoomWay,
@@ -13,6 +14,16 @@ import {
   subscribeWarRoom,
   takeTool,
 } from "./warRoomStore.js";
+
+test("campaign unit navigation is cleared when leaving the War Room",()=>{
+  closeWarRoom();
+  openWarRoom("",-1);
+  setWarRoom({independent:"corps",wing:"wing",fleet:"fleet"});
+  assert.equal(getWarRoom().independent,"corps");
+  assert.equal(getWarRoom().wing,"wing");
+  closeWarRoom();
+  for(const key of ["independent","wing","fleet"])assert.equal(getWarRoom()[key],"");
+});
 
 const watching = () => {
   let told = 0;
@@ -113,4 +124,100 @@ test("a way drawn on the map is handed to whoever is listening, and to nobody on
   } finally {
     console.error = quiet;
   }
+});
+
+test("pending routes survive changing tools and prevent accidental exits", () => {
+  closeWarRoom();
+  openWarRoom("Alba", 0);
+  setWarRoom({ routeDrafts: [{ troops: [3], way: [[1, 2], [4, 5]] }] });
+  const drafts = getWarRoom().routeDrafts;
+  for (const tool of ["select", "pan", "fortify", "route"]) {
+    takeTool(tool);
+    assert.equal(getWarRoom().routeDrafts, drafts);
+    assert.equal(mayLeaveWarRoom(), false);
+    assert.match(getWarRoom().routeWarning, /Issue or discard/);
+  }
+  setWarRoom({ reviewDay: 0 });
+  assert.equal(getWarRoom().reviewDay, null);
+  setWarRoom({ routeDrafts: [], issuingRoutes: true });
+  assert.equal(mayLeaveWarRoom(), false);
+  setWarRoom({ issuingRoutes: false });
+  assert.equal(mayLeaveWarRoom(), true);
+  closeWarRoom();
+});
+
+test("day zero of a review clears the live selection and consumes the first exit", () => {
+  closeWarRoom();
+  openWarRoom("Alba", 0);
+  setWarRoom({ selected: [1, 2], tool: "route" });
+  setWarRoom({ reviewDay: 0 });
+  setWarRoom({ selected: [3] });
+  takeTool("deploy");
+  assert.deepEqual(getWarRoom().selected, []);
+  assert.equal(getWarRoom().tool, "pan");
+  assert.equal(mayLeaveWarRoom(), false);
+  assert.equal(getWarRoom().reviewDay, null);
+  assert.equal(mayLeaveWarRoom(), true);
+  closeWarRoom();
+});
+
+test("a counter roster lasts through individual picks and clears on a box, a review or a new front", () => {
+  closeWarRoom();
+  openWarRoom("Alba", 0);
+  const stack = [{ index: 2 }, { index: 5 }];
+  setWarRoom({ selected: [2, 5], stack });
+  setWarRoom({ selected: [2], stack });
+  assert.deepEqual(getWarRoom().stack, stack);
+  setWarRoom({ selected: [2, 3] });
+  assert.deepEqual(getWarRoom().stack, []);
+  setWarRoom({ selected: [5], stack });
+  setWarRoom({ reviewDay: 2 });
+  assert.deepEqual(getWarRoom().stack, []);
+  setWarRoom({ reviewDay: null });
+  setWarRoom({ selected: [2, 5], stack });
+  showBattlefield("Other", 0);
+  assert.deepEqual(getWarRoom().stack, []);
+  closeWarRoom();
+  setWarRoom({ reviewDay: 1 });
+  assert.equal(getWarRoom().reviewDay, null);
+});
+
+test("turn playback and battle focus cannot leak across days, fronts or exit", () => {
+  openWarRoom("North", 0);
+  setWarRoom({ reviewPlaying: true, reviewDuration: 640 });
+  assert.equal(getWarRoom().reviewPlaying, false);
+  setWarRoom({ reviewDay: 0, reviewPlaying: true, reviewDuration: 640, focusedBattle: "first" });
+  assert.equal(getWarRoom().reviewPlaying, true);
+  setWarRoom({ reviewDay: 1 });
+  assert.equal(getWarRoom().focusedBattle, "");
+  setWarRoom({ reviewDay: 2, focusedBattle: "last" });
+  assert.equal(getWarRoom().focusedBattle, "last");
+  assert.equal(mayLeaveWarRoom(), false);
+  assert.equal(getWarRoom().reviewPlaying, false);
+  assert.equal(getWarRoom().reviewDuration, 0);
+  setWarRoom({ focusedBattle: "inspected" });
+  showBattlefield("South", 1);
+  assert.equal(getWarRoom().focusedBattle, "");
+  closeWarRoom();
+});
+
+test("Air and Supply cannot mix, and neither current report follows a replay", () => {
+  closeWarRoom();
+  try {
+    openWarRoom("North", 0);
+    setWarRoom({ aircraft: true, airspace: { front: "North" } });
+    setWarRoom({ supply: true });
+    assert.equal(getWarRoom().aircraft, false);
+    assert.equal(getWarRoom().airspace, null);
+    setWarRoom({ aircraft: true });
+    assert.equal(getWarRoom().supply, false);
+    setWarRoom({ fieldShade: { features: [] } });
+    showBattlefield("South", 1);
+    assert.equal(getWarRoom().fieldShade, null);
+    setWarRoom({ supply: true, fieldShade: { features: [] } });
+    setWarRoom({ reviewDay: 0 });
+    assert.equal(getWarRoom().supply, false);
+    assert.equal(getWarRoom().fieldShade, null);
+    assert.equal(getWarRoom().aircraft, false);
+  } finally { closeWarRoom(); }
 });

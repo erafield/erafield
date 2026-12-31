@@ -1,6 +1,6 @@
 /*! Open Historia — battlefields on the map: taken ground, troops and the ways they came © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// A battlefield (runtime/fronts/record.js) is drawn as three things, and no
-// front line is one of them. The ground a side has taken is painted in the
+// A battlefield (runtime/fronts/record.js) follows the displayed day. The
+// contact line traces the same field as the ground a side has taken, in the
 // colour of whose troops took it; the troops are counters, each where it
 // stands; and behind each is an arrow in its side's colour, raised off the
 // map, along the way it has come in the last few days, with a faint line
@@ -28,7 +28,9 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
-import { getNationColors } from "../../runtime/assets.js";
+import { getNationColors, getNationFlags } from "../../runtime/assets.js";
+import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { CartographyContext } from "./useCartography.js";
 import { useDiplomaticView } from "./useDiplomaticView.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
@@ -40,6 +42,10 @@ import { enforceMapLayerOrder } from "./mapLayerOrder.js";
 import { POLITICAL_FILL_OPACITY_STOPS, diplomaticFillOpacityAtZoom, politicalFillOpacityAtZoom } from "./vnext/presentationPolicy.js";
 import { getFrontTargets, settleFront, startFrontsSync, subscribeFronts } from "./frontsController.js";
 import { arrowDetailAt, frontArrowFeatures, frontArrowRgb, frontAt, frontShownOn, frontTroopFeatures, stageOf } from "./frontGeometry.js";
+import { publishCampaignDays, publishCampaignAir } from "./frontCampaignReport.js";
+import { campaignStandards } from "./frontCampaignStandards.js";
+import { campaignCounters, campaignSample, campaignLevel } from "./frontCampaign.js";
+import { ensureFormationIcons } from "./frontCampaignIcons.js";
 import { createFrontField, createPaintPlayer, landMask, paintPixels, paintScaleFor, pictureCorners, pictureFits, touchedCells, viewWithin, writeFrontField } from "./frontPaint.js";
 import { FRONT_BASEMAP_PUT_LAYER_ID, FRONT_BASEMAP_TAKE_LAYER_ID, createFrontBasemapLayers, markPicturePainted, picturePaintedTimes } from "./frontBasemapLayer.js";
 import { FRONT_GROUND_LAYER_ID, createFrontGroundLayer } from "./frontGroundLayer.js";
@@ -47,9 +53,12 @@ import { getGroundHeldIds, getGroundMeshes, setGroundAreas, setGroundWantedIds, 
 import { drawnOwnersOf, setFrontShownOwners } from "./frontOwnership.js";
 import { shortUnitLabel } from "./unitLabels.js";
 import { useEveryTroopShown } from "./troopDetail.js";
-import { useWarRoom } from "./warRoomStore.js";
+import { getWarRoom, useWarRoom } from "./warRoomStore.js";
+import { foldBattlefieldName } from "../../runtime/fronts/record.js";
 
 const EMPTY_FEATURE_COLLECTION = { type: "FeatureCollection", features: [] };
+const selectDate = game => String(game?.gameDate ?? "");
+const selectCountry = (game) => String(game?.country ?? "");
 
 export const FRONT_ARROW_SOURCE = "fronts-arrows-source";
 export const FRONT_TROOP_SOURCE = "fronts-troops-source";
@@ -134,6 +143,9 @@ const TROOP_LIT_RADIUS = [
 // data, not of the interface).
 const DUG_IN = TROOP_STATES[4];
 const IS_TROOP = ["==", ["get", "what"], "troop"];
+const IS_CONTACT = ["==", ["get", "what"], "contact"];
+const IS_BATTLE = ["==", ["get", "what"], "battle"];
+const IS_FORMATION = ["==", ["get", "what"], "formation"];
 const IS_SIDE = ["==", ["get", "what"], "side"];
 // On the map at large the troops of a side are a marker a general, with their
 // number on it, and a counter each only from really close in: hundreds of
@@ -297,10 +309,17 @@ const FrontLayers = ({ midnight = false }) => {
   // the troops picked out (warRoomStore.js).
   const warRoomOpen = useWarRoom((state) => state.open);
   const everyTroopWanted = useEveryTroopShown();
+  const country = useRuntimeState("game", selectCountry);
+  const date = useRuntimeState("game", selectDate);
+  const [flags, setFlags] = useState(null);
+  const campaignRef = useRef(null);
+  campaignRef.current = { country, everyTroopWanted, date, flags, polityOverrides };
   const warRoomField = useWarRoom((state) => state.battlefield);
+  const showFront = useWarRoom((state) => state.showFront);
   const warRoomSide = useWarRoom((state) => state.side);
   const warRoomLit = useWarRoom((state) => state.highlight);
   const warRoomPicked = useWarRoom((state) => state.selected);
+  const reviewDay = useWarRoom((state) => state.reviewDay);
 
   const colors = useMemo(() => {
     const resolveOwnerRgb = createOwnerRgbResolver(colorMap, polityOverrides);
@@ -512,6 +531,26 @@ const FrontLayers = ({ midnight = false }) => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!anyPainted) return undefined;
+    let generation = 0;
+    const refresh = (event) => {
+      const mine = ++generation;
+      if (event) setFlags(null);
+      getNationFlags({ force: !!event }).then(next => {
+        if (mine === generation) setFlags(next || {});
+      }).catch(() => { /* Keep locally bundled defaults. */ });
+    };
+    refresh();
+    window.addEventListener("oh:flags-updated", refresh);
+    window.addEventListener("oh:active-game-changed", refresh);
+    return () => {
+      generation++;
+      window.removeEventListener("oh:flags-updated", refresh);
+      window.removeEventListener("oh:active-game-changed", refresh);
+    };
+  }, [anyPainted]);
+
   // A new palette repaints a settled map; a playing reads the ref every frame.
   useEffect(() => {
     colorRef.current = colors;
@@ -582,29 +621,62 @@ const FrontLayers = ({ midnight = false }) => {
     // rebuilds the style they come back as new, empty objects; styledata below
     // refills them.
     let painted = [null, null];
+    const campaign = {};
+    let iconFrame = 0;
+    const standards = campaignStandards(mapInstance, () => {
+      if (iconFrame || rafRef.current) return;
+      iconFrame = requestAnimationFrame(() => {
+        iconFrame = 0;
+        if (!rafRef.current) repaintRef.current();
+      });
+    });
     // The zoom the arrows were last drawn for: their width, and which troops
     // share one, are worked out for it.
     let arrowsAtZoom = -1;
     // Draws every battlefield at the day it stands on. `atRest` is false for a
     // frame of a playing.
-    const paint = (atRest, attempt = 0) => {
+    let finishTimer = 0;
+    const paint = (atRest, attempt = 0, closing = false) => {
+      clearTimeout(finishTimer);
       const drawn = [];
-      const days = [];
+      const days = [], fields = [], records = [], advancing = [];
+      const motion = (!atRest || closing) && !reduceMotionEnabled();
       // Whose each region being fought over is drawn as on the day shown: the
       // political map holds its colour, border and labels to that
       // (frontOwnership.js) until the region is held in full.
       const shownOwners = [];
       let waiting = false;
+      const room = getWarRoom();
+      const field = room.open ? foldBattlefieldName(room.battlefield) : "";
+      if (campaign.focus !== field) {
+        campaign.focus = field;
+        campaign.previous = campaign.anchors = null;
+      }
       for (const entry of playRef.current.values()) {
-        drawn.push(frontAt(entry.stage, entry.day));
-        days.push(entry.day);
-        shownOwners.push(drawnOwnersOf(entry.target.record, entry.day));
+        // A review changes only the displayed day, never the running clock
+        // or the other fronts. WarCounters owns the selected field's troops
+        // and movement ink. Replaying a campaign arrow as well doubles it.
+        const current = entry.target.name === field;
+        const day = current && room.reviewDay != null ? room.reviewDay : entry.day;
+        if (!current) {
+          drawn.push(frontAt(entry.stage, day));
+          days.push(day);
+          fields.push(entry.picture.front);
+          records.push(entry.target.record);
+          advancing.push(motion && day > entry.start && (closing || day < entry.until));
+        }
+        shownOwners.push(drawnOwnersOf(entry.target.record, day));
         const { picture } = entry;
         const redressed = picture.stale;
         if (picture.stale) dress(entry);
         const { context, target, player } = picture;
-        if (frontShownOn(entry.stage, entry.day) && player.bounds) {
-          player.seek(entry.day);
+        const shown = frontShownOn(entry.stage, day);
+        if (shown) player.seek(day);
+        // Initial contact is meaningful before any ground changes hands.
+        // The contour is available with or without the WebGL ground layer.
+        const contour = !current && entry.target.view.status === "active";
+        if (shown && contour) writeFrontField(player, picture.front, true);
+        if (shown && player.bounds) {
           target.data = target.pixels.data;
           // A frame of a playing whose cells are as the last frame left them needs no painting or upload.
           const area = paintPixels(player, picture.palette, target, null, { unlessUnchanged: !atRest && !redressed && !picture.blank });
@@ -613,7 +685,7 @@ const FrontLayers = ({ midnight = false }) => {
             markPicturePainted(picture.canvas);
           }
           // The front's field at this day, for the border the ground's own layer draws.
-          if (groundOnRef.current) writeFrontField(player, picture.front, true);
+          if (groundOnRef.current && room.open && !contour) writeFrontField(player, picture.front, true);
           picture.blank = false;
         } else if (!picture.blank) {
           context.clearRect(0, 0, target.width, target.height);
@@ -623,6 +695,8 @@ const FrontLayers = ({ midnight = false }) => {
         }
         if (!handOver(entry, !atRest)) waiting = true;
       }
+      publishCampaignAir(room.open ? [] : playRef.current.values(), campaignRef.current.country, campaignRef.current.date);
+      publishCampaignDays(room.open || !campaignRef.current.everyTroopWanted ? [] : playRef.current.values());
       setFrontShownOwners(shownOwners);
       const arrows = source(FRONT_ARROW_SOURCE);
       const troops = source(FRONT_TROOP_SOURCE);
@@ -635,7 +709,8 @@ const FrontLayers = ({ midnight = false }) => {
         const zoom = mapInstance?.getZoom?.() ?? 5;
         const detail = arrowDetailAt(zoom);
         const cellsOf = (px) => (drawing) => (px * 360) / (drawing.frame.cell * WORLD_PX * 2 ** zoom);
-        arrows.setData(frontArrowFeatures(drawn, arrowColorsOf, {
+        // In the room only the selected battlefield has movement overlays.
+        arrows.setData(room.open ? EMPTY_FEATURE_COLLECTION : frontArrowFeatures(drawn, arrowColorsOf, {
           day: days,
           halfWidthOf: cellsOf(detail.halfWidth),
           reachOf: cellsOf(detail.reach),
@@ -644,8 +719,37 @@ const FrontLayers = ({ midnight = false }) => {
           share: detail.share,
           days: detail.days,
         }));
-        troops.setData(frontTroopFeatures(drawn, colorOf, { labelOf: shortUnitLabel }));
         painted = [arrows, troops];
+        const counters = drawn.map((item, index) => campaignSample(item, days[index]));
+        // The selected front never enters this source. Other fronts share
+        // campaign sampling and use compact standards while the room is open.
+        const { country, date, flags, polityOverrides } = campaignRef.current;
+        const tactics = campaignCounters(counters, {
+          zoom, country, days, fields, records, date, animate: advancing, context: room.open,
+        }, campaign);
+        if (standards.ensure(tactics.features, flags, polityOverrides) && ensureFormationIcons(mapInstance, tactics.features)) {
+          troops.setData(tactics);
+          // The last day (often the only day) is first seen at rest.
+          // Finish its flashes once, without repainting the map or
+          // reading any more days. A seek or a new turn cancels them.
+          if (closing && tactics.features.some(f => f.properties.phase === 0)) {
+            const cool = (phase) => {
+              if (source(FRONT_TROOP_SOURCE) !== troops) return;
+              if (document.hidden || reduceMotionEnabled() || phase >= 5) phase = -1;
+              const features = tactics.features.map(f => f.properties.phase === 0
+                ? { ...f, properties: { ...f.properties, phase, icon: "ef-battle-" + phase } } : f);
+              if (!standards.ensure(features, flags, polityOverrides)) return;
+              troops.setData({ ...tactics, features });
+              if (phase >= 0) finishTimer = setTimeout(() => cool(phase + 1), 115);
+            };
+            finishTimer = setTimeout(() => cool(1), 115);
+          }
+        } else if (room.open) {
+          // A style reload can temporarily lose its image atlas. Retain the
+          // front line and retry without flashing raw troop dots or names.
+          troops.setData({ ...tactics, features: tactics.features.filter(f => f.properties.what === "contact") });
+          waiting = true;
+        } else troops.setData(frontTroopFeatures(counters, colorOf, { labelOf: shortUnitLabel }));
         arrowsAtZoom = zoom;
       } else {
         waiting = true;
@@ -674,7 +778,7 @@ const FrontLayers = ({ midnight = false }) => {
       if (part >= 1) {
         rafRef.current = 0;
         for (const entry of playRef.current.values()) entry.day = entry.until;
-        paint(true);
+        paint(true, 0, true);
         settle();
         return;
       }
@@ -688,6 +792,7 @@ const FrontLayers = ({ midnight = false }) => {
     };
 
     const stop = () => {
+      clearTimeout(finishTimer);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (retryHandle) cancelAnimationFrame(retryHandle);
       for (const handle of pauseHandles) cancelAnimationFrame(handle);
@@ -881,7 +986,7 @@ const FrontLayers = ({ midnight = false }) => {
 
       stop();
       // Nothing to play, or nobody watching: draw where it ends.
-      if (!(longest > 0) || typeof document === "undefined" || document.visibilityState !== "visible") {
+      if (!(longest > 0) || reduceMotionEnabled() || typeof document === "undefined" || document.visibilityState !== "visible") {
         for (const entry of next.values()) entry.day = entry.until;
         paint(true);
         settle();
@@ -899,14 +1004,27 @@ const FrontLayers = ({ midnight = false }) => {
     // it is handed over again when the map has moved.
     // An arrow drawn for another zoom is the wrong width at this one, and
     // stands for the wrong troops.
+    const changedLevel = (zoom) => {
+      const room = getWarRoom().open;
+      return campaignLevel(zoom, room) !== campaignLevel(arrowsAtZoom, room);
+    };
     const onMoveEnd = () => {
       if (rafRef.current) return;
-      if (playRef.current.size > 0 && Math.abs((mapInstance?.getZoom?.() ?? arrowsAtZoom) - arrowsAtZoom) > 0.12) {
+      const zoom = mapInstance?.getZoom?.() ?? arrowsAtZoom;
+      if (playRef.current.size > 0 && (Math.abs(zoom - arrowsAtZoom) > 0.12 || changedLevel(zoom))) {
         paint(true);
         return;
       }
       if (!copiesHiddenRef.current) for (const entry of playRef.current.values()) handOver(entry, false);
     };
+    // Cross density bands during the gesture itself. Waiting for
+    // moveend leaves a whole zoomed-out country buried under local stacks.
+    const onZoom = () => {
+      if (rafRef.current || !playRef.current.size || arrowsAtZoom < 0) return;
+      const zoom = mapInstance?.getZoom?.() ?? arrowsAtZoom;
+      if (changedLevel(zoom) || Math.abs(zoom - arrowsAtZoom) > 0.32) paint(true);
+    };
+    mapInstance?.on?.("zoom", onZoom);
     mapInstance?.on?.("styledata", onStyleData);
     mapInstance?.on?.("moveend", onMoveEnd);
     handOverAllRef.current = () => {
@@ -959,6 +1077,7 @@ const FrontLayers = ({ midnight = false }) => {
     const unsubscribe = subscribeFronts(sync);
     sync();
     return () => {
+      mapInstance?.off?.("zoom", onZoom);
       mapInstance?.off?.("styledata", onStyleData);
       mapInstance?.off?.("moveend", onMoveEnd);
       mapInstance?.off?.("idle", remaskWhenStill);
@@ -967,12 +1086,21 @@ const FrontLayers = ({ midnight = false }) => {
       repaintRef.current = () => {};
       handOverAllRef.current = () => {};
       stop();
+      if (iconFrame) cancelAnimationFrame(iconFrame);
+      standards.clear();
+      publishCampaignAir([]);
+      publishCampaignDays([]);
       setFrontShownOwners([]);
       unsubscribe();
       stopSync();
       if (probe && window.__OH_FRONTS__ === probe) delete window.__OH_FRONTS__;
     };
   }, [map]);
+
+  // Restore normal paint and troop layers immediately on leaving a review.
+  useLayoutEffect(() => {
+    if (playRef.current.size) repaintRef.current();
+  }, [warRoomOpen, warRoomField, reviewDay, everyTroopWanted, country, date, flags]);
 
   // The map's own copies were not kept up while hidden: they are given the pictures before they show.
   useLayoutEffect(() => {
@@ -1015,6 +1143,7 @@ const FrontLayers = ({ midnight = false }) => {
     "country-labels-live-managed", "country-labels", "polity-text-renderer", "cities-shapes",
   ]);
   const troopBefore = firstPresent(["units-fill", "units-icons", "units-name"]);
+  const contactFilter = warRoomOpen && !showFront ? NOTHING : IS_CONTACT;
   // Every troop from far off: in the war room, and while the Events panel is
   // open (troopDetail.js).
   const everyTroop = warRoomOpen || everyTroopWanted;
@@ -1127,7 +1256,52 @@ const FrontLayers = ({ midnight = false }) => {
         />
       </Source>
 
-      <Source id={FRONT_TROOP_SOURCE} type="geojson" data={EMPTY_FEATURE_COLLECTION}>
+      <Source id={FRONT_TROOP_SOURCE} type="geojson" data={EMPTY_FEATURE_COLLECTION} tolerance={0.2}>
+        <Layer
+          id="fronts-contact-casing"
+          type="line"
+          beforeId={arrowBefore}
+          filter={contactFilter}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": "#0a1921", "line-opacity": 0.9,
+            "line-width": warRoomOpen ? ["interpolate", ["linear"], ["zoom"], 2, 2.5, 6, 4.5, 10, 6]
+              : ["interpolate", ["linear"], ["zoom"], 2, 4, 6, 8, 10, 11],
+          }}
+        />
+        <Layer
+          id="fronts-contact-left"
+          type="line"
+          beforeId={arrowBefore}
+          filter={warRoomOpen ? NOTHING : IS_CONTACT}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": ["case", ["get", "leftFriendly"], "#87f0db", "#ffae5d"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 2, 1.2, 6, 2.6, 10, 3.8],
+            "line-offset": ["interpolate", ["linear"], ["zoom"], 2, -0.75, 6, -1.6, 10, -2.35],
+          }}
+        />
+        <Layer
+          id="fronts-contact-right"
+          type="line"
+          beforeId={arrowBefore}
+          filter={warRoomOpen ? NOTHING : IS_CONTACT}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+          paint={{
+            "line-color": ["case", ["get", "leftFriendly"], "#ffae5d", "#87f0db"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 2, 1.2, 6, 2.6, 10, 3.8],
+            "line-offset": ["interpolate", ["linear"], ["zoom"], 2, 0.75, 6, 1.6, 10, 2.35],
+          }}
+        />
+        <Layer
+          id="fronts-contact-seam"
+          type="line"
+          beforeId={arrowBefore}
+          filter={contactFilter}
+          layout={{ "line-join": "round" }}
+          paint={{ "line-color": warRoomOpen ? "#dccfb0" : "#10212a",
+            "line-width": warRoomOpen ? ["interpolate", ["linear"], ["zoom"], 2, 1, 6, 1.8, 10, 2.5] : 1.2 }}
+        />
         <Layer
           id="fronts-sides"
           type="circle"
@@ -1274,17 +1448,80 @@ const FrontLayers = ({ midnight = false }) => {
           }}
         />
         <Layer
+          id="fronts-formation-leaders"
+          type="line"
+          beforeId={troopBefore}
+          filter={["==", ["get", "what"], "leader"]}
+          paint={{ "line-color": "#152529", "line-width": warRoomOpen ? 1.2 : 1.65, "line-opacity": 0.88 }}
+        />
+        <Layer
+          id="fronts-formation-counters"
+          type="symbol"
+          beforeId={troopBefore}
+          filter={IS_FORMATION}
+          layout={{
+            "icon-image": ["get", "icon"],
+            "icon-size": warRoomOpen ? 0.72 : ["interpolate", ["linear"], ["zoom"], 2, 0.78, 6, 1],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "text-field": ["get", "caption"],
+            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+            "text-offset": [warRoomOpen ? 0.94 : 1.06, 0],
+            "text-size": warRoomOpen ? 10 : ["interpolate", ["linear"], ["zoom"], 2, 8.6, 6, 11],
+            "text-line-height": warRoomOpen ? 1.04 : 1.18,
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+          }}
+          paint={{ "text-color": "#fff7e2" }}
+        />
+        <Layer
+          id="fronts-campaign-standards"
+          type="symbol"
+          beforeId={troopBefore}
+          filter={["==", ["get", "what"], "summary"]}
+          layout={{
+            "icon-image": ["get", "icon"],
+            "icon-size": warRoomOpen ? 0.75 : ["interpolate", ["linear"], ["zoom"], 1, 0.76, 5, 1],
+            "icon-allow-overlap": true,
+          }}
+        />
+        <Layer
+          id="fronts-campaign-battles"
+          type="symbol"
+          beforeId={troopBefore}
+          filter={IS_BATTLE}
+          layout={{
+            "icon-image": ["get", "icon"],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.65, 6, 1],
+            "icon-allow-overlap": true, "icon-ignore-placement": true,
+          }}
+        />
+        <Layer
+          id="fronts-campaign-dates"
+          type="symbol"
+          beforeId={troopBefore}
+          minzoom={5.8}
+          filter={IS_BATTLE}
+          layout={{
+            "text-field": ["get", "label"], "text-size": 11,
+            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+            "text-offset": [0, 2.1], "text-allow-overlap": true,
+          }}
+          paint={{ "text-color": ["case", ["==", ["get", "favorable"], true], "#adf4e3", "#ffc89e"],
+            "text-halo-color": "#11252b", "text-halo-width": 1.8 }}
+        />
+        <Layer
           id="fronts-troops-name"
           type="symbol"
           beforeId={troopBefore}
           minzoom={troopNameMinZoom}
-          filter={["all", IS_TROOP, ["get", "named"], ["!=", ["get", "label"], ""]]}
+          filter={warRoomOpen ? NOTHING : ["all", ["any", IS_TROOP, IS_FORMATION], ["get", "named"], ["!=", ["get", "label"], ""]]}
           layout={{
             "symbol-sort-key": ["-", ["get", "strength"]],
             "text-field": ["get", "label"],
             "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
             "text-padding": 2,
-            "text-offset": [0, 1.2],
+            "text-offset": [0, warRoomOpen ? 1.2 : 2.45],
             "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 10, 12],
           }}
           paint={{

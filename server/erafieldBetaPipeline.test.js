@@ -33,27 +33,53 @@ test("every builder returns a matching receipt, run, architecture and installer"
  await assert.rejects(load(),/signed builder receipt/);
 });
 import {privateRepository} from "../scripts/erafield-private-repository.mjs";
-test("private release stays unpublished on stale source, incomplete uploads or changed head",()=>{
- const rows=[{path:installerName(version,"win32-x64"),bytes:35,sha256:"e".repeat(64)}],files=["test.exe"];
- for(const fault of ["none","partial","moved","public","wrong-id","duplicate","existing-tag","wrong-head"]){
+test("beta publication requires an unchanged visibility, source, tag and complete uploads",()=>{
+ const rows=Object.keys(formats).map(target=>({path:installerName(version,target),bytes:35,sha256:"e".repeat(64)}));
+ const files=rows.map(r=>r.path);
+ for(const visibility of ["private","public"])
+ for(const fault of ["none","partial","moved","visibility","changed","inconsistent","fork","archived","wrong-id","duplicate","existing-tag","wrong-head"]){
   let draft=false,published=false;
   const release=()=>({draft:!published,prerelease:true,target_commitish:commit,id:42,html_url:"ok",tag_name:"beta-v"+version,
-   assets:fault==="partial"?[]:[{state:"uploaded",size:35,digest:"sha256:"+rows[0].sha256,name:rows[0].path}]});
+   assets:(fault==="partial"?rows.slice(1):rows).map(r=>({state:"uploaded",size:r.bytes,digest:"sha256:"+r.sha256,name:r.path}))});
   const run=args=>{
-   if(args[0]==="release"){assert.ok(args.includes("--draft"));draft=true;return "";}
-   if(args.includes("PATCH")){published=true;return JSON.stringify(release());}
+   if(args[0]==="release"){
+    assert.ok(args.includes("--draft")&&args.includes("--prerelease"));
+    const notes=args[args.indexOf("--notes")+1];
+    assert.ok(notes.startsWith("## Download erafield"));
+    const links=[...notes.matchAll(/\]\((https:\/\/github\.com\/[^)]+)\)/g)].map(m=>m[1]);
+    assert.deepEqual(links,["exe","command","run"].map(ext=>
+     "https://github.com/erafield/erafield/releases/download/beta-v"+version+"/erafield-beta-"+version+"-setup."+ext));
+    assert.ok(notes.includes("Windows installer (.exe)")&&notes.indexOf("Windows installer (.exe)")<notes.indexOf("Setup is unsigned"));
+    assert.ok(notes.includes("e".repeat(64))&&notes.includes(commit));
+    assert.equal(notes.includes("Private beta"),visibility==="private");
+    assert.equal(notes.includes("Sign in to GitHub"),visibility==="private");
+    assert.equal(notes.includes("https://github.com/login/device"),visibility==="private");
+    draft=true;return "";
+   }
+   if(args.includes("PATCH")){
+    assert.ok(args.includes("make_latest=false")&&args.includes("prerelease=true"));
+    published=true;return JSON.stringify(release());
+   }
    const call=args.at(-1);
    if(call.endsWith("/branches/beta"))return JSON.stringify({commit:{sha:fault==="wrong-head"||draft&&fault==="moved"?"a".repeat(40):commit}});
    if(call.includes("matching-refs"))return JSON.stringify(fault==="existing-tag"?[{ref:"refs/tags/beta-v"+version}]:[]);
    if(call.endsWith("/releases/42"))return JSON.stringify(release());
    if(call.endsWith("?per_page=100"))return JSON.stringify([draft||fault==="duplicate"?[release()]:[]]);
    assert.equal(call,"repos/"+privateRepository());
-   return JSON.stringify({id:fault==="wrong-id"?1:1481630439,private:fault!=="public",full_name:privateRepository(),archived:false});
+   const observed=fault==="visibility"||draft&&fault==="changed"?(visibility==="private"?"public":"private"):visibility;
+   return JSON.stringify({id:fault==="wrong-id"?1:1481630439,visibility:observed,
+    private:fault==="inconsistent"?observed!=="private":observed==="private",full_name:privateRepository(),
+    archived:fault==="archived",fork:fault==="fork"});
   };
-  const publish=()=>publishVerified({version,commit},{rows,files},run);
-  if(fault==="none")assert.equal(publish(),"ok");
+  if(visibility==="public"){
+   assert.throws(()=>publishVerified({version,commit,visibility},{rows,files},run),/Private test certificates/);
+   assert.equal(draft,false);
+  }
+  const publish=()=>publishVerified({version,commit,visibility,privateCertificate:false},{rows,files},run);
+  const success=fault==="none"&&(visibility==="private"||privateRepository()==="erafield/erafield");
+  if(success)assert.equal(publish(),"ok");
   else assert.throws(publish);
-  assert.equal(published,fault==="none",fault);
+  assert.equal(published,success,fault);
  }
 });
 test("POSIX installers pin the compressed image, executable archive and every local map",()=>{

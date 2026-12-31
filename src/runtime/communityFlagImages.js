@@ -105,7 +105,9 @@ export function createFlagImages({origin,request,disk=null,convert=decode,now=Da
  }
  async function originalBase64(row,signal=AbortSignal.timeout(30000)){
   // Metadata edits must preserve the published PNG, not re-encode a thumbnail.
-  const bytes=await restore(keyOf(row),row,signal)||await download(row,signal);
+  // A cached preview cannot establish current visibility for a new copy.
+  if(!isFlagImagePath(pathOf(row)))throw Error('Invalid public flag');
+  const bytes=await download(row,signal);
   let raw="";
   for(let offset=0;offset<bytes.length;offset+=8192)raw+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
   return btoa(raw);

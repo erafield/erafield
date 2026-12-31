@@ -1,3 +1,4 @@
+import {CommunityIndicators,PublicationActions} from "./ErafieldCommunityAdministration.jsx";
 import PublishFlag from "./PublishFlag.jsx";
 import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useEffect,useRef,useState} from "react";
@@ -74,6 +75,22 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     }catch{message("Could not save this flag.");return;}
     if(activity){try{await activity(row.flagId,"save");}catch{/* The local copy is independent of the count. */}}
   }
+  const [checking,setChecking]=useState(false);
+  const using=useRef(false);
+  async function checkPublication(row,pick){
+    if(using.current||disabled)return;
+    const {signal}=controller.current;
+    using.current=true;setChecking(true);message("Checking publication…");
+    try{
+      // The preview may be a memory or disk hit. Revalidate the exact image
+      // before passing a copy into the editor or personal library.
+      await communityFlagImages().originalBase64(row,signal);
+      signal.throwIfAborted();message("");
+      if(pick)await onPick(row.dataUrl,row.title);
+      else await save(row);
+    }catch{if(!signal.aborted)message("Could not verify this flag. Refresh the catalogue.");}
+    finally{using.current=false;setChecking(false);}
+  }
   const refresh=()=>search(applied,page);
   const refine=(key,value)=>search({...applied,[key]:value});
   return <>
@@ -104,7 +121,9 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     <div className="fs-gallery fs-community">{rows.filter(row=>!selected||selected===row.flagId).map(row=>{
       return <FlagCard key={row.flagId+"."+row.assetSha256} item={row}
         owner={!!(verified&&username===row.creatorUsername&&!onPick&&flagActions()?.publish)} refresh={refresh}
-        {...{selected,show,message,basic,refine,activity,rating,disabled,vote,save,onPick}}/>;
+        {...{selected,show,message,basic,refine,activity,rating,vote}}
+        disabled={disabled||checking} save={item=>checkPublication(item,false)}
+        onPick={onPick?item=>checkPublication(item,true):null}/>;
     })}</div>
     {!selected&&!basic&&(page>0||rows.length===12)&&<div className="fs-actions">
       <button type="button" disabled={!page} onClick={()=>search(applied,page-1)}>Previous</button>
@@ -153,7 +172,7 @@ function FlagCard({item,owner,refresh,selected,show,message,basic,refine,activit
           <span data-no-translate="">{row.title}</span>
         </button>
         {failed&&<button type="button" onClick={()=>{fail(false);retry(n=>n+1);}}>Retry image</button>}
-        <p data-no-translate="">{c?.countries.map(x=>x.name).join(", ")||row.subjectName} · {row.creatorUsername}</p>
+        <p data-no-translate="">{c?.countries.map(x=>x.name).join(", ")||row.subjectName} · {row.creatorUsername}</p><CommunityIndicators row={row}/>
         <p>{label(row.classification)} · {label(c?.usage||row.flagType)}</p>
         {!basic&&<p>{row.downloads} saves · {row.votes?row.score.toFixed(1)+" / 5 ("+row.votes+")":"Unrated"}</p>}
         {selected?<div>
@@ -167,6 +186,7 @@ function FlagCard({item,owner,refresh,selected,show,message,basic,refine,activit
           {!!c?.aliases.length&&<p>Also known as {c.aliases.join(", ")}</p>}
           {(row.validFromYear||row.validToYear)&&<p>{row.validFromYear||"..."} - {row.validToYear||"..."}</p>}
           <p>{row.attribution} · {row.sourceReference} · {row.licenseReference}</p>
+          <PublicationActions row={row} own={owner} onRemoved={refresh}/>
           {activity&&!owner&&<div className="fs-options">Rate this flag
             {[1,2,3,4,5].map(n=><button type="button" disabled={rating||disabled} key={n} onClick={()=>vote(row,n)}>{n} ★</button>)}
           </div>}
@@ -179,7 +199,7 @@ function FlagCard({item,owner,refresh,selected,show,message,basic,refine,activit
         <div className="fs-actions fs-card-actions">
         {!selected&&<button type="button" onClick={()=>show(row.flagId)}>Details</button>}
         <button type="button" disabled={disabled||!row.dataUrl} onClick={()=>save(row)}>Save a copy</button>
-        {onPick&&<button type="button" disabled={disabled||!row.dataUrl} onClick={()=>onPick(row.dataUrl,row.title)}>Preview flag</button>}
+        {onPick&&<button type="button" disabled={disabled||!row.dataUrl} onClick={()=>onPick(row)}>Preview flag</button>}
         </div>
       </article>;
 }

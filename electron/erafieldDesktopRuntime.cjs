@@ -44,7 +44,7 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
 
   const appRoot = path.join(__dirname, "..");
   let desktopBrand = Object.freeze({channel:"stable",name:"erafield"});
-  let networkPolicy;
+  let networkPolicy, installDiscordPresence, disposePresence;
   let installRendererNetworkPolicy;
   let log = () => {};
   let displayMode;
@@ -79,6 +79,7 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
   };
   app.on("before-quit", event => {
     quitting = true;
+    disposePresence?.();
     shutdown.beforeQuit(event);
     revokeMicrophone?.();
     if (globalThis.__ohDisplayMode === displayMode) delete globalThis.__ohDisplayMode;
@@ -90,7 +91,9 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
       title: desktopBrand.name, width: 1440, height: 900, minWidth: 1024, minHeight: 640,
       autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
       icon: loadDesktopIcon(appRoot, nativeImage, desktopBrand.channel),
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(onWindowReady?["--erafield-desktop-updates"]:[]), ...(connectedHost?.asyncCustody===true?["--erafield-account-event-presentation"]:[]), ...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...((typeof accountRuntime.accountStatus==="function"||typeof accountRuntime.readPresentationDetails==="function")&&typeof accountRuntime.renameAccount==="function"?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]),...(connectedHost?.ordinaryWorkshop?["--erafield-ordinary-workshop"]:[]),...(connectedHost?.ordinaryWorkshop?.backup?["--erafield-portable-saves"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: ["--erafield-presence", ...(onWindowReady?["--erafield-desktop-updates"]:[]), ...(connectedHost?.asyncCustody===true?["--erafield-account-event-presentation"]:[]), ...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...((typeof accountRuntime.accountStatus==="function"||typeof accountRuntime.readPresentationDetails==="function")&&typeof accountRuntime.renameAccount==="function"?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]),...(connectedHost?.ordinaryWorkshop?["--erafield-ordinary-workshop"]:[]),...(connectedHost?.ordinaryWorkshop?.backup?["--erafield-portable-saves"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {
+        preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: ["--erafield-presence-only"]
+      }) },
     });
     try {
       installRendererNetworkPolicy(win.webContents.session, networkPolicy);
@@ -124,6 +127,7 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
       if(nativeWorkshop)workshopBridge=installWorkshopBridge({ipcMain,webContents:win.webContents,accountRuntime,...nativeWorkshop});
       if(connectedHost?.ordinaryWorkshop){const w=connectedHost.ordinaryWorkshop;ordinaryBridge=installOrdinaryBridge({ipcMain,webContents:win.webContents,parent:win,dialog,accountRuntime,workshop:w,readFile:w.readFile,decodeFile:w.decodeFile,normalizeMetadata:w.normalizeMetadata});}
       if (contentEnabled) contentBridge = installContentBridge({ ipcMain, webContents: win.webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary, workshopContentOnly:connectedHost?.workshopContentOnly===true });
+      disposePresence = installDiscordPresence({ ipcMain, webContents: win.webContents, origin });
       revokeMicrophone = installPrivateMicrophone(win, { origin, dialog, systemPreferences });
       attachEditingMenu(win, Menu);
       attachRecovery(win, { app, dialog, log, isQuitting: () => quitting });
@@ -207,6 +211,7 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
           try { await pendingCommunity; } finally { pendingCommunity = null; }
         }
         ({ installRendererNetworkPolicy } = await import("../server/erafieldNetworkPolicy.js"));
+        ({ installDiscordPresence } = await import("../server/erafieldDiscordPresence.js"));
         if (communityCatalogueTransport) {
           const { registerNativePublicCatalogueTransport } = await import("../server/erafieldNativePublicCatalogueTransport.js");
           registerNativePublicCatalogueTransport(communityCatalogueTransport);

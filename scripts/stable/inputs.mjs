@@ -12,7 +12,7 @@ import {readReleaseExpectation} from "../erafield-release-delivery.mjs";
 import {clientRepository as repo,repositoryId} from "../erafield-private-repository.mjs";
 import {verifyHead,github,fileRow} from "../erafield-stable-release.mjs";
 import {versionOrder} from "../../src/runtime/erafieldVersion.js";
-import {identity,small,checkFile,verifySignedReleaseManifest,describeGeography,windows100Warning} from "../../electron/erafieldReleaseVerification.mjs";
+import {identity,small,checkFile,verifySignedReleaseManifest,describeGeography,windowsUnsignedWarning} from "../../electron/erafieldReleaseVerification.mjs";
 
 const env=process.env;
 export function dispatch(env,expected){
@@ -28,13 +28,21 @@ export function dispatch(env,expected){
   return env.ERAFIELD_REPOSITORY_VISIBILITY==="private";
 }
 
+// This workflow deliberately ships the original compiler output until SignPath is integrated.
+// A missing setting, failed signature or signed predecessor must never select this mode.
+export function requireUnsignedWindows(config, previous=null){
+  assert.equal(config.ERAFIELD_WINDOWS_PUBLISHER,"unsigned","Expected an explicit Windows publisher policy");
+  assert(!config.ERAFIELD_STABLE_CERT_SHA256,"Conflicting Windows certificate pin");
+  if(previous)assert.equal(previous.evidence?.windowsPublisher,"unsigned","Refusing to downgrade a publisher-signed release");
+}
+
 export function checkLanding(html,version){
   const origin="https://github.com/"+repo+"/releases/";
   for(const ext of ["exe","run","command"]){
     assert(html.includes('href="'+origin+"download/v"+version+"/erafield-stable-"+version+'-setup.'+ext+'"'),"Update stable installer links before release");
   }
   assert(html.includes('href="'+origin+'tag/v'+version+'"'),"Update release notes link");
-  assert.equal(html.includes(windows100Warning),version==="1.0.0","Incorrect Windows publisher disclosure");
+  assert.deepEqual(html.match(/The Windows [0-9.]+ installer is unsigned\.[^<]*/g),[windowsUnsignedWarning(version)],"Incorrect Windows publisher disclosure");
 }
 
 export function latest(releases,version){
@@ -105,6 +113,7 @@ async function main(mode){
   }else if(mode==="resolve"){
     const {verifyAuthority}=await import("./sign.mjs");
     verifyAuthority(env.ERAFIELD_RELEASE_PUBLIC_KEY,env.ERAFIELD_RELEASE_KEY_SHA256);
+    requireUnsignedWindows(env);
     checkLanding(fs.readFileSync("erafield-site/index.html","utf8"),expected.gameVersion);
     const api=github(repo,isPrivate);
     const state=api.state("v"+expected.gameVersion);
@@ -127,12 +136,11 @@ async function main(mode){
         expectedKeySha256:env.ERAFIELD_RELEASE_KEY_SHA256,manifestBytes:get("release-manifest.json",8*1024**2),
         signature:get("release-manifest.sig",64)});
       prior=priorState(manifest,get("stable-review.json",1024**2));
-      assert.match(env.ERAFIELD_STABLE_CERT_SHA256??"",/^[a-f0-9]{64}$/,"Configure Windows publisher signing before upgrading 1.0.0");
+      requireUnsignedWindows(env,manifest);
     }
     fs.writeFileSync(file("prior/state.json"),encode(prior),{flag:"wx"});
     output("version",expected.gameVersion);
     output("fingerprint",env.ERAFIELD_RELEASE_KEY_SHA256);
-    output("certificate",prev?env.ERAFIELD_STABLE_CERT_SHA256:"");
   }else if(mode==="smoke"){
     const state=JSON.parse(small(file("prior/state.json"),1024**2));
     if(state.predecessor){

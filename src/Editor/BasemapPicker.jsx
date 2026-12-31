@@ -165,7 +165,7 @@ const BasemapCard = ({ title, imageUrl, imageFilter, active, activeLabel = "✓ 
         </span>
       )}
       {fromCommunity && <CommunitySourceBadge url={communityUrl} />}
-      {onPublish && !fromCommunity && (
+      {!PRIVATE_BUILD && onPublish && !fromCommunity && (
         <button
           type="button"
           title="Share this basemap to the community"
@@ -765,16 +765,17 @@ const BasemapPicker = ({
                 <button type="button" style={tabBtn(communityFilter === "painted")} onClick={() => setCommunityFilter("painted")}>Basemaps</button>
                 <button type="button" style={tabBtn(communityFilter === "detailed")} onClick={() => setCommunityFilter("detailed")}>Detailed maps</button>
                 <div style={{ flex: 1 }} />
-                {/* Open and closed alike: the hub closes a post once it has
-                    released its file. */}
-                <a
-                  href="https://github.com/Open-Historia/Open-historia-scenarios/issues?q=is%3Aissue+label%3Abasemap"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ ...tabBtn(false), textDecoration: "none" }}
-                >
-                  Open hub ↗
-                </a>
+                {/* Both this link and the share buttons lead to the upstream GitHub hub. */}
+                {!PRIVATE_BUILD && (
+                  <a
+                    href="https://github.com/Open-Historia/Open-historia-scenarios/issues?q=is%3Aissue+label%3Abasemap"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ ...tabBtn(false), textDecoration: "none" }}
+                  >
+                    Open hub ↗
+                  </a>
+                )}
                 <button type="button" style={tabBtn(false)} onClick={() => { loadCommunity(true); loadOfficial(true); }}>↻ Refresh</button>
               </div>
               {communityFilter !== "painted" && (
@@ -795,7 +796,7 @@ const BasemapPicker = ({
               {communityLoading ? (
                 <div style={dim}>Loading community basemaps…</div>
               ) : community.length === 0 && !communityError ? (
-                <div style={dim}>No community basemaps yet — share one of yours with the ⤴ button on a “Your basemaps” card in My Maps.</div>
+                <div style={dim}>No community basemaps yet.</div>
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(11rem, 1fr))", gap: "0.8rem" }}>
                   {community.map((post) => {

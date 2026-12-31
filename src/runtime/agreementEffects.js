@@ -56,6 +56,7 @@
 //
 // Pure and import-light: the world normalizer keeps these on every agreement.
 
+import { normalizeDefence } from "./defenceAgreements.js";
 import { READINESS_PROJECT_STAT, STAT_BOUNDS, normalizeProjectEffect, statMeasure } from "./projectEngine.js";
 import { MONTHS_A_YEAR, EFFECTS_MOST, PAYMENT_MOST, EFFECT_CAPS } from "./agreementEffectLimits.js";
 export { MONTHS_A_YEAR, EFFECTS_MOST, PAYMENT_MOST, EFFECT_CAPS } from "./agreementEffectLimits.js";
@@ -174,8 +175,10 @@ export const normalizeAgreementEffects = (value) => {
   const lists = Object.fromEntries(AGREEMENT_EFFECT_LISTS.map((list) => [list, normalizeAgreementEffectList(value[list], { scale: scaleOfList(list) })]));
   const any = AGREEMENT_EFFECT_LISTS.some((list) => lists[list].length);
   const term = Number.isFinite(months) && months > 0 ? Math.min(MONTHS_MOST, months) : 0;
-  if (!any && !term) return null;
+  const defence = normalizeDefence(value.defence);
+  if (!any && !term && !defence) return null;
   return {
+    ...(defence ? { defence } : {}),
     ...(term ? { months: term } : {}),
     ...Object.fromEntries(AGREEMENT_EFFECT_LISTS.filter((list) => lists[list].length).map((list) => [list, lists[list]])),
   };
@@ -237,6 +240,7 @@ export const canonicalizeAgreementEffects = (value, resolve = (name) => name, { 
     }
   };
   const out = { ...(normalized.months ? { months: normalized.months } : {}) };
+  if (normalized.defence && (!allowed || allowed.size === 2)) out.defence = normalized.defence;
   for (const listName of AGREEMENT_EFFECT_LISTS) {
     if (!normalized[listName]?.length) continue;
     const kept = normalized[listName].map(mapEffect).filter((effect) => keepEffect(effect, listName));

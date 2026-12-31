@@ -10,6 +10,7 @@ import {runtimePlan} from "../scripts/erafield-runtime-manifest.mjs";
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
 const sha="a".repeat(40);
 const read=p=>fs.readFileSync(path.join(ROOT,p),"utf8");
+const geminiCredit="Google, Gemini and the Gemini logo are trademarks of Google LLC.";
 
 test("legacy game versions preserve their original stage and channel",()=>{
   for(const [v,stage,channel] of [["0.1.0-alpha.0","development","beta"],["0.1.0-alpha.1","alpha","beta"],["0.1.0-beta.1","beta","beta"],["0.1.0-rc.1","rc","beta"],["0.1.0","stable","stable"],["1.2.3","stable","stable"]]){
@@ -61,6 +62,9 @@ test("version stamp is in both menu layouts and the in-campaign menu; about expo
   assert.match(settings,/<ErafieldVersionStamp placement="game"\/>/);
   assert.match(about,/<ErafieldVersionDetails\/>/);
   assert.match(about,/Based on Open Historia by Nicholas Krol and contributors/);
+  for(const file of ["README.md","public/brands/README.md"]) {
+    assert.ok(read(file).includes(geminiCredit), file + " lacks the Gemini credit");
+  }
 });
 
 test("compiled game version UI presents the same game version in desktop and web",async t=>{
@@ -106,6 +110,7 @@ test("compiled game version UI presents the same game version in desktop and web
     assert.ok(actual.about.includes(platform==="desktop"?"Desktop":"Web"));
     assert.ok(actual.about.includes(actual.identity.sourceState==="clean"?actual.identity.sourceCommit:actual.identity.sourceState==="modified"?"Uncommitted changes":"Unavailable"));
     assert.ok(actual.about.includes("Based on Open Historia"));
+    assert.ok(actual.about.includes(geminiCredit), platform + " About panel lacks the Gemini credit");
   }
 });
 

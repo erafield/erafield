@@ -42,9 +42,9 @@ export const roleForTask = (task) => {
   return AGENT_ROLES.quick.tasks.includes(base) ? "quick" : "writer";
 };
 
-const AGENTS_MD = `# Open Historia: answering what the player starts
+const AGENTS_MD = `# erafield: answering what the player starts
 
-This folder belongs to the Open Historia game. The player plays in the game and
+This folder belongs to the erafield game. The player plays in the game and
 opens their own Agent here (Claude Code, Codex, OpenCode or Antigravity CLI). When the
 game shows something waiting (a time skip, an advisor message, a foreign
 leader's reply, a Game Master command, an interactive event), the player types
@@ -80,15 +80,15 @@ The game is reached through its MCP server, \`${AGENT_MCP_SERVER_NAME}\`, which 
   restarted since this session began. Tell the player to start the Agent again
   in this folder.
 
-## Models for Open Historia
+## Models for erafield
 
-The player chooses the models that answer Open Historia's requests, in
+The player chooses the models that answer erafield's requests, in
 \`${AGENT_MODELS_FILE}\` in this folder: \`{ "writer": "<model>", "quick": "<model>", "chat": "<model>" }\`.
 The writer answers a time skip's jump and history; quick answers the checks
 after it (the turn review, stat sheets, institution ballots); chat writes the
 replies (the advisor, foreign leaders, the Game Master, interactive events), and
 uses the quick model when none is named for it. The file is the player's: the
-game never writes it. Their choice here is for Open Historia only and comes
+game never writes it. Their choice here is for erafield only and comes
 before any general rule they keep about which models sub-agents use. In Claude
 Code the game writes it into the \`skip-writer\`, \`skip-quick\` and \`chat-writer\`
 sub-agents, and \`/answer\` also starts each sub-agent on it. In another Agent,
@@ -122,9 +122,9 @@ the player keeps on their own model is left out of the file.
    player in one line and stop.
 `;
 
-const ANSWER_STEPS = `Answer what Open Historia is waiting on: everything the player started (a time skip, advisor messages, foreign leaders' replies, Game Master commands, interactive events). Follow "What \`/answer\` does" in AGENTS.md:
+const ANSWER_STEPS = `Answer what erafield is waiting on: everything the player started (a time skip, advisor messages, foreign leaders' replies, Game Master commands, interactive events). Follow "What \`/answer\` does" in AGENTS.md:
 
-0. If \`${AGENT_MODELS_FILE}\` is missing from this folder, or the player asked for "models": ask the player which model should write time skips (the biggest job), which should do the quick checks after them, and which should write chat replies (default: the quick one), offering every model you can run (in Claude Code: opus, sonnet or haiku, or "my own" to keep this session's), including any that a general rule of the player's leaves out of their sub-agents: this choice is theirs to make for Open Historia. Write \`{ "writer": "<model>", "quick": "<model>", "chat": "<model>" }\` to \`${AGENT_MODELS_FILE}\`, leaving out a role the player keeps on their own model. This choice is for Open Historia only, and comes before any general rule about which models sub-agents use. Then go on.
+0. If \`${AGENT_MODELS_FILE}\` is missing from this folder, or the player asked for "models": ask the player which model should write time skips (the biggest job), which should do the quick checks after them, and which should write chat replies (default: the quick one), offering every model you can run (in Claude Code: opus, sonnet or haiku, or "my own" to keep this session's), including any that a general rule of the player's leaves out of their sub-agents: this choice is theirs to make for erafield. Write \`{ "writer": "<model>", "quick": "<model>", "chat": "<model>" }\` to \`${AGENT_MODELS_FILE}\`, leaving out a role the player keeps on their own model. This choice is for erafield only, and comes before any general rule about which models sub-agents use. Then go on.
 1. Call \`list_requests\`. If its status is \`idle\`, say "Nothing is waiting" and stop.
 2. For each listed request, oldest first, start a fresh sub-agent of the kind its \`subagent\` names, with only the request id, in the foreground, and wait for it to finish. If \`${AGENT_MODELS_FILE}\` names a model for the request's \`role\` (chat falls back to quick), start the sub-agent on that model. Do not read the prompt file yourself: it is large, and the sub-agent keeps it out of this session. If you cannot start sub-agents, answer each request yourself as that sub-agent would.
 3. Call \`list_requests\` again. Answer whatever is \`waiting\`; while it says \`running\`, ask again.
@@ -136,7 +136,7 @@ Never answer anything the player did not start, and never keep watching once not
 // `playerOnly`: Claude Code's skills are started by the player alone.
 const skillFile = ({ name, playerOnly, firstName = false }) => `---
 name: ${name}
-description: Answer what the Open Historia game is waiting on (time skips, chats, Game Master, events). Only when the player ${playerOnly ? "types" : "asks for"} /${name}.${firstName ? " The same command as /answer, under its first name." : ""}
+description: Answer what the erafield game is waiting on (time skips, chats, Game Master, events). Only when the player ${playerOnly ? "types" : "asks for"} /${name}.${firstName ? " The same command as /answer, under its first name." : ""}
 ${playerOnly ? "disable-model-invocation: true\n" : ""}---
 
 ${ANSWER_STEPS}`;
@@ -150,7 +150,7 @@ description: ${description}
 tools: ${TOOL("read_request")}, ${TOOL("lookup")}, ${TOOL("answer_request")}, Read, Write
 ${model ? `model: ${model}\n` : ""}---
 
-You answer one request from the Open Historia game. You are given its id.
+You answer one request from the erafield game. You are given its id.
 
 1. Call \`read_request\` with the id. It returns \`promptFile\`, \`answerFile\` and
    what the answer must look like.
@@ -169,9 +169,9 @@ Never edit any other file.
 `;
 
 const SUBAGENT_DESCRIPTIONS = {
-  writer: "Writes one Open Historia time-skip request (the jump, or the history), given its id. Used by /answer.",
-  quick: "Answers one of Open Historia's quick checks after a time skip (review, stat sheets, ballots), given its id. Used by /answer.",
-  chat: "Writes one Open Historia chat reply (the advisor, a foreign leader, the Game Master, an interactive event), given its id. Used by /answer.",
+  writer: "Writes one erafield time-skip request (the jump, or the history), given its id. Used by /answer.",
+  quick: "Answers one of erafield's quick checks after a time skip (review, stat sheets, ballots), given its id. Used by /answer.",
+  chat: "Writes one erafield chat reply (the advisor, a foreign leader, the Game Master, an interactive event), given its id. Used by /answer.",
 };
 
 // A plain model name or id ("sonnet", "claude-haiku-4-5", "gpt-5-mini"): it is
@@ -212,7 +212,7 @@ export const writeAgentSubagents = (folder) => {
 };
 
 const openCodeCommand = ({ name, firstName = false }) => `---
-description: Answer what the Open Historia game is waiting on (time skips, chats, Game Master, events).${firstName ? " The same command as /answer, under its first name." : ""}
+description: Answer what the erafield game is waiting on (time skips, chats, Game Master, events).${firstName ? " The same command as /answer, under its first name." : ""}
 ---
 
 ${ANSWER_STEPS}

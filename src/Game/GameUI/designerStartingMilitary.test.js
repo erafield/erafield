@@ -116,3 +116,36 @@ test("mini-map creation and relocation are explicit scoped draft operations",()=
  assert.deepEqual(planDeploymentDraftSave(prior,prior.units,relocated.draft).worldPatch.units[0],{...unit,regionId:"",lng:24,lat:56});
 
 });
+
+test("map assignments are unique, land-only, owner-checked and protected on deployment save",()=>{
+ const placed={mode:"placed",ids:[unit.id]};
+ const fill={mode:"fill",ids:[other.id]};
+ const row={...front,troops:[1,5],deployment:[placed,fill]};
+ const scenario={...world,scenarioFronts:[row]};
+ assert.deepEqual(planStartingFrontSave(world,[front],[row]).worldPatch.scenarioFronts,[row]);
+ assert.deepEqual(startingFrontsDraft(JSON.parse(JSON.stringify([row]))),[row]);
+ assert.ok(planStartingFrontSave(world,[front],[row,row]).error);
+ for(const deployment of [[placed,placed],[{mode:"placed",ids:[]},fill],[fill,placed],[{mode:"placed",ids:["missing"]},fill]]){
+  assert.ok(planStartingFrontSave(world,[front],[{...row,deployment}]).error);
+ }
+ assert.ok(planStartingFrontSave(world,[front],[{...row,troops:[1,0]}]).error);
+ assert.ok(planDeploymentSave(scenario,world.units,[other]).error);
+ assert.ok(planDeploymentSave(scenario,world.units,[unit,{...other,type:"air"}]).error);
+ assert.ok(planDeploymentSave(scenario,world.units,[unit,{...other,ownerCode:"A"}]).error);
+ assert.equal(planDeploymentSave(scenario,world.units,[unit,{...other,name:"East"}]).worldPatch.units[1].name,"East");
+});
+
+test("polity rename keeps assignments, aid, air losses and dated capability rules linked",()=>{
+ const wing={owner:"A",arm:true,strength:80};
+ const source={...world,warSettings:{era:2,capabilities:[{country:"A",year:2022,drones:8},{country:"",preset:"date"}]},
+ militaryAid:[{id:"help",donor:"A",recipient:"B"},{id:"two",donor:"B",recipient:"A"}],
+ airCampaign:{stocks:[{owner:"A",lost:2}],wings:[{...wing,id:"national-air|a|2"},{...wing,id:"delivered-air|a"},{...wing,id:"plane-1",arm:false}],priorities:[{owner:"A",priority:"auto"}]}};
+ const renamed=renamePolityInWorld(source,"A","New A").world;
+ assert.deepEqual(renamed.warSettings,{era:2,capabilities:[{country:"New A",year:2022,drones:8},{country:"",preset:"date"}]});
+ assert.deepEqual(renamed.militaryAid,[{id:"help",donor:"New A",recipient:"B"},{id:"two",donor:"B",recipient:"New A"}]);
+ assert.deepEqual(renamed.airCampaign.stocks,[{owner:"New A",lost:2}]);
+ assert.deepEqual(renamed.airCampaign.wings.map(w=>w.id),["national-air|new a|2","delivered-air|new a","plane-1"]);
+ assert.ok(renamed.airCampaign.wings.every(w=>w.owner==="New A"));
+ assert.equal(renamed.airCampaign.priorities[0].owner,"New A");
+ assert.equal(source.airCampaign.stocks[0].owner,"A");
+});

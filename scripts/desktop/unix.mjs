@@ -4,12 +4,9 @@ import {createHash} from "node:crypto";
 import {execFileSync as exec} from "node:child_process";
 import assert from "node:assert/strict";
 import {pipeline} from "node:stream/promises";
-const pins={
- "darwin-arm64":"a8711350df6d9bafb8348f11fa7310a8d580edff476caafbf69d50dbf2d8043b",
- "linux-x64":"043327f5bf2c492f744a806544d1aabd0dbec8674f10d3043ef0c455291b3a33"
-};
+import {downloadElectron,verifyElectronZip} from "./electron.mjs";
 export async function packageUnix({target,version,temp,archive,digest,adm,map,renderPosix,file,predecessors,channel="beta",electronZip,verifyResources}){
- assert(Object.hasOwn(pins,target));
+ assert(target==="darwin-arm64"||target==="linux-x64");
  assert(channel==="beta"||channel==="stable");
  const mac=target==="darwin-arm64",join=path.join;
  const zip=join(temp,"electron.zip"),dir=join(temp,"electron"),image=join(temp,"image");
@@ -19,9 +16,8 @@ export async function packageUnix({target,version,temp,archive,digest,adm,map,re
   const stat=fs.lstatSync(electronZip);
   assert(stat.isFile()&&stat.nlink===1&&stat.size>0&&stat.size<2**31&&fs.realpathSync.native(electronZip)===electronZip,"Expected a canonical Electron ZIP");
   fs.copyFileSync(electronZip,zip,fs.constants.COPYFILE_EXCL);
- }else exec("curl",["-fsSL","--proto","=https","--retry","3","-o",zip,
-  "https://github.com/electron/electron/releases/download/v44.1.1/electron-v44.1.1-"+target+".zip"]);
- assert.equal(createHash("sha256").update(fs.readFileSync(zip)).digest("hex"),pins[target]);
+  verifyElectronZip(target,zip);
+ }else downloadElectron(target,zip);
  exec("unzip",["-q",zip,"-d",dir]);
  fs.renameSync(mac?join(dir,"Electron.app"):dir,image);
  fs.unlinkSync(join(resources,"default_app.asar"));

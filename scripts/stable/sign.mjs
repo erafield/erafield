@@ -6,13 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {authority as betaKey} from "../../electron/erafieldDesktopIndex.mjs";
-import {directory,verifySignedReleaseManifest,identity,small,windows100Warning} from "../../electron/erafieldReleaseVerification.mjs";
+import {directory,verifySignedReleaseManifest,identity,small,windowsUnsignedWarning} from "../../electron/erafieldReleaseVerification.mjs";
 import {readReleaseExpectation} from "../erafield-release-delivery.mjs";
 import {validateInventory,validateInstallImageInventory} from "../erafield-payload-stage.mjs";
 import {deriveReviewedImageRows,verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
 import {basePlan,hash,encode} from "../desktop/policy.mjs";
 import {hostedCscHash} from "../desktop/compiler.mjs";
-import {workshopPlan} from "../desktop/workshop-pins.mjs";
+import {reviewRuntimeDependencies} from "../desktop/runtime-dependencies.mjs";
+import {desktopPlan} from "../desktop/electron.mjs";
 import {audience,checkDocument} from "../../tools/stable-signing/worker.mjs";
 import {stableEvidence} from "./build-evidence.mjs";
 
@@ -33,7 +34,7 @@ export function verifyAuthority(pem,pin) {
 
 export function reviewFoundation(plan,base,prior,tree) {
   assert.equal(hash(base),basePlan,"Unexpected build foundation");
-  const foundation=workshopPlan(JSON.parse(base));
+  const foundation=desktopPlan(JSON.parse(base));
   assert.equal(plan.sourceTree,tree);
   assert.equal(plan.cscSha256,hostedCscHash);
   for (const field of ["admissionSha256","nsis","electronDistribution"])
@@ -43,7 +44,8 @@ export function reviewFoundation(plan,base,prior,tree) {
   assert.deepEqual(staticImage(plan),staticImage(foundation),"Unreviewed native runtime change");
   deriveReviewedImageRows(plan);
   validateInventory(plan.archiveInventory);
-  const held=r=>/^(?:node_modules|fmg\/dist|dist\/audio)\//.test(r.path);
+  reviewRuntimeDependencies(plan.archiveInventory,foundation.archiveInventory);
+  const held=r=>/^(?:fmg\/dist|dist\/audio)\//.test(r.path);
   assert.deepEqual(plan.archiveInventory.filter(held),foundation.archiveInventory.filter(held),
     "Unreviewed bundled runtime change");
   const fixed=r=>r.path.endsWith(".geojson") ||
@@ -77,7 +79,8 @@ export function reviewManifest(doc,approval,reviewBytes,runId) {
   assert.equal(doc.evidence.webAcceptanceSha256,hash(reviewBytes));
   assert.equal(review.windowsPublisher,doc.evidence.windowsPublisher);
   if (review.windowsPublisher==="unsigned") {
-    assert.equal(review.unsignedWarning,windows100Warning);
+    assert.equal(review.unsignedWarning,windowsUnsignedWarning(doc.gameVersion));
+    assert(!Object.hasOwn(doc.evidence,"installerSignatureSha256"));
     assert.equal(review.signerCertificateSha256,null);
     assert.equal(doc.evidence.installerReviewSha256,hash(reviewBytes));
   } else {

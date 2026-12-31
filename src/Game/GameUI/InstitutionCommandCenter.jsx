@@ -98,7 +98,7 @@ export default function InstitutionCommandCenter({
       {[["briefing", "Briefing", null], ["my", "My delegations", model.memberships], ["world", "World directory", allRows.length]]
         .map(([key, label, count]) => <button key={key} type="button" className="oh-ic-nav-button oh-tap-row"
           aria-current={view === key ? "page" : undefined} onClick={() => navigate(key)}>
-          {label}{count !== null && <span className="oh-ic-nav-count">{count}</span>}
+          {label}{count !== null && <span className="oh-ic-nav-count">&nbsp;({count})</span>}
         </button>)}
     </nav>
 

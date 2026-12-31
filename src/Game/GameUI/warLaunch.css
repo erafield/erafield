@@ -1,0 +1,25 @@
+/* The same footprint and baseline as the collapsed map search. */
+button.ef-war-launch {
+  position: fixed;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 0;
+  color: #efd18b;
+  background: #162d33;
+  border: 1px solid #96845e;
+  border-radius: 4px;
+  box-shadow: var(--oh-hud-shadow-soft);
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+button.ef-war-launch:is(:hover, [aria-pressed="true"]) {
+  background: #2b4748;
+  color: #ffdf97;
+  border-color: currentColor;
+}
+button.ef-war-launch:focus-visible {
+  outline: 2px solid #ffdf97;
+  outline-offset: 3px;
+}
+button.ef-war-launch:active { background: #0e2226; }

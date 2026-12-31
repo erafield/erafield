@@ -226,13 +226,16 @@ export const buildSuggestionComment = (suggestion, { fileName = "" } = {}) => {
   const lines = summarizeChangesForComment(suggestion.changes);
   const total = counts.details + counts.map;
   return [
-    `**Suggested changes** to this scenario (${total} ${total === 1 ? "change" : "changes"}), made with Open Historia's Suggest changes.`,
+    `**Suggested changes** to this scenario (${total} ${total === 1 ? "change" : "changes"}), exported from erafield.`,
     ...(suggestion.note ? ["", suggestion.note] : []),
     "",
     ...lines.map((line) => `- ${line}`),
     "",
     `<!-- Drag the file${fileName ? ` ${fileName}` : ""} into this comment before you post it: the author's game reads the changes from it. -->`,
     "",
+    // Keep the legacy marker on its own line for older readers, hidden in rendered Markdown.
+    "<!--",
     `${SUGGESTION_MARKER}: ${suggestion.id}`,
+    "-->",
   ].join("\n");
 };

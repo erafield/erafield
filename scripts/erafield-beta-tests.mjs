@@ -1,5 +1,5 @@
 // Release regressions stay explicit. Retain the broader historical suite in npm test.
-import {spawnSync} from "node:child_process";
+import {execFileSync,spawnSync} from "node:child_process";
 import {existsSync,readdirSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -16,7 +16,22 @@ const core=[
 // Source-only runners do not have licensed, untracked geography. Run these
 // integration contracts separately on the provisioned packaging checkout.
 const provisioned=["erafieldModernDay2016Seed.test.js","erafieldPayloadStage.test.js"];
-const files=new Set([...core,
+// Keep campaign creation, consent, deployments and turn persistence in every release run.
+const warfare=[
+ "src/Game/AI/frontApply.test.js","src/Game/AI/frontTurn.test.js",
+ "src/Game/AI/frontTurnApply.test.js","src/Game/AI/warAndPeace.test.js",
+ "src/runtime/startingArmies.test.js","src/runtime/nationalRoster.test.js",
+ "src/runtime/formationIntake.test.js","src/runtime/serviceIntake.test.js",
+ "src/runtime/unassignedForces.test.js","src/runtime/warSettings.test.js",
+ "src/runtime/treatyOffers.test.js","src/runtime/defenceAgreements.test.js",
+ "src/runtime/foreignForces.test.js","src/runtime/foreignVolunteerMobilization.test.js",
+ "src/runtime/fronts/manpower.test.js","src/runtime/fronts/groundEquipment.test.js",
+ "src/runtime/fronts/airBases.test.js","src/runtime/fronts/airCampaign.test.js",
+ "src/runtime/fronts/airLocal.test.js","src/runtime/naval/fleetRegistry.test.js",
+ "src/runtime/naval/maritimeTraffic.test.js","src/runtime/naval/seaControl.test.js",
+ "src/runtime/warArchive.test.js","src/runtime/warRoomWrites.test.js",
+];
+const files=new Set([...core,...warfare,
  "electron/erafieldConnectedAdmission.test.mjs","electron/erafieldCommunityShutdown.test.mjs",
  "electron/erafieldAccountOnlyNetworkAdmission.test.mjs","electron/erafieldAuthLaneCustody.test.mjs",
  "electron/erafieldAsyncRememberedSessionVault.test.mjs","electron/erafieldOrdinaryWorkshopBoundaries.test.mjs",
@@ -30,7 +45,11 @@ for(const dir of ["server","src/runtime","src/Game/GameUI"]){
 // Keep the release budget independent of the size of a PR. Each file runs
 // once, even if a changed source file also selects a release regression.
 export function selectPrTests(changed) {
- const additional=new Set(["src/Game/GameUI/browserSource.test.js"]);
+ const additional=new Set([
+  "src/Game/GameUI/browserSource.test.js",
+  // These cross-cutting tests live outside the changed-file search roots.
+  "tests/communityAdministrationUI.test.mjs","tests/communityStaff.test.mjs","tests/communityDiscordBot.test.mjs"
+ ]);
  for(const name of readdirSync(path.join(root,"community-services/browser")).sort()){
   if(name.endsWith(".test.mjs"))additional.add("community-services/browser/"+name);
  }
@@ -50,6 +69,23 @@ export function selectPrTests(changed) {
   }
  }
  return additional;
+}
+
+// Partition the already deduplicated selection. No directory is excluded and
+// every non-empty suite uses the same test-count and failure checks as core.
+export function groupPrTests(selected) {
+ const groups=new Map();
+ for(const file of selected){
+  let suite;
+  if(file.startsWith("src/Game/AI/"))suite="AI and turns";
+  else if(file.startsWith("src/Game/")||file.startsWith("src/Editor/"))suite="Interface and map";
+  else if(/^src\/runtime\/(forces|fronts|naval|warDiplomacy)\//.test(file))suite="Forces and combat";
+  else if(file.startsWith("src/"))suite="Runtime and multiplayer";
+  else suite="Services and tooling";
+  if(!groups.has(suite))groups.set(suite,new Set());
+  groups.get(suite).add(file);
+ }
+ return groups;
 }
 
 function changedFiles(base){
@@ -79,5 +115,9 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  const pr=process.argv[2]!==undefined||process.env.GITHUB_EVENT_NAME==="pull_request";
  const additional=pr?selectPrTests(changedFiles(process.argv[2])):null;
  runSuite(pr?"Core checks":"Beta checks",files);
- if(additional)runSuite("Additional PR checks",additional);
+ if(additional){
+  // The portable save and editor tests import the browser defaults on a clean checkout.
+  execFileSync(process.execPath,["scripts/seed-web-defaults.mjs"],{cwd:root,stdio:"inherit"});
+  for(const [suite,checks] of groupPrTests(additional))runSuite("PR "+suite,checks);
+ }
 }

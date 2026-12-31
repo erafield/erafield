@@ -73,6 +73,7 @@ export const changeManualAgreementType = (draft, index, type) => {
   const roles = type === "guarantee" ? { guarantor: "", beneficiary: "" }
     : type === "military_access" ? { grantor: "", grantee: "" } : { parties: [] };
   const changed = { ...rest, type, ...roles };
+  delete changed.defence;
   return { ...record, updates: { ...record.updates,
     canonicalUpdates: record.updates.canonicalUpdates.map((row, at) => at === index ? changed : row) } };
 };
@@ -172,7 +173,7 @@ export const dayOneEditorProblems = (draft, { startDate = "", world = {}, verify
     return [error(match ? Number(match[1]) : -1, text)];
   };
   const candidate = { contractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION, facts };
-  const shapeError = validatePregameBootstrapCandidateShape(candidate);
+  const shapeError = validatePregameBootstrapCandidateShape(candidate, { authored: true });
   if (shapeError) return reportError(shapeError);
   if (!verifyWorld) return [];
 
@@ -192,6 +193,7 @@ export const dayOneEditorProblems = (draft, { startDate = "", world = {}, verify
     return cleaned;
   });
   const compiled = compilePregameBootstrapCandidate({
+    authored: true,
     candidate: { contractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION, facts: candidateFacts },
     world, startDate, eventIdsByRef,
   });

@@ -1,24 +1,20 @@
 /*! Open Historia — aircraft over the battlefields © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The aircraft airFeatures.js places, drawn: a silhouette in the tone of whose
-// they are, with a shadow under it, over the troops and the transporters
-// (mapLayerOrder.js). They circle slowly, moved a few times a second rather
-// than every frame (the map is redrawn for them no more than that: "its SOO
-// LAGGY while in war", the owner, 2026-10-15), and stand still with Reduce
-// motion on or while the window is hidden. Nothing is declared while no
-// battlefield has aircraft over it.
+// Draw a short, single pass only after the recorded day's assignment
+// has been revealed. A save opened at rest shows the destination.
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
-import { useActiveGameCountry } from "../../runtime/library.js";
-import { airPlanesOf } from "./airFeatures.js";
-import { getFrontTargets, subscribeFronts } from "./frontsController.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { campaignFlights, flightFrame } from "./airFeatures.js";
+import { readCampaignAir, watchCampaignAir } from "./frontCampaignReport.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
 import { TRANSPORT_TONES } from "./transportIcons.js";
 
 export const AIR_SOURCE = "fronts-air-source";
 // How often they are moved along, in ms.
-const STEP_MS = 140;
+const STEP_MS = 64;
+const selectAir = world => world?.airCampaign;
 const SIZE = 48;
 const EDGE = "rgba(5, 8, 13, 0.92)";
 // A fuselage, swept wings and a tailplane, nose to the north (transportIcons.js draws the same aircraft).
@@ -61,15 +57,14 @@ const SIZE_AT_ZOOM = ["interpolate", ["linear"], ["zoom"], 3, 0.32, 6, 0.5, 9, 0
 
 const AirLayers = () => {
   const { current: mapRef } = useMap();
-  const mine = useActiveGameCountry();
-  const [targets, setTargets] = useState(() => getFrontTargets());
-  useEffect(() => subscribeFronts(() => setTargets(getFrontTargets())), []);
-  const flying = useMemo(() => targets.some((target) => {
-    const air = target?.record?.brief?.air;
-    return air && [0, 1].some((side) => Number(air.wings?.[side]) > 0 && air.missions?.[side] !== "grounded");
-  }), [targets]);
-  const [seconds, setSeconds] = useState(0);
-  const data = useMemo(() => (flying ? airPlanesOf(targets, { mine, seconds }) : null), [flying, targets, mine, seconds]);
+  const roster = useRuntimeState("world", selectAir);
+  const shown = useSyncExternalStore(watchCampaignAir, readCampaignAir, readCampaignAir);
+  const paths = useMemo(() => campaignFlights(shown, roster), [shown, roster]);
+  const flying = paths.length > 0;
+  const [frame, setFrame] = useState(null);
+  const animated = flying && paths.some(path => path.animate) && !reduceMotionEnabled();
+  const progress = animated ? frame?.shown === shown ? frame.t : 0 : 1;
+  const data = useMemo(() => flying ? flightFrame(paths, progress) : null, [paths, progress, flying]);
 
   // The pictures, on the map's style and again on each new one.
   useEffect(() => {
@@ -87,28 +82,30 @@ const AirLayers = () => {
     return () => map.off("styledata", add);
   }, [mapRef, flying]);
 
-  // Moved along a few times a second, while anything flies and motion is wanted.
   useEffect(() => {
-    if (!flying || reduceMotionEnabled()) return undefined;
-    let timer = null;
-    const step = () => {
-      if (globalThis.document?.visibilityState !== "hidden") setSeconds(performance.now() / 1000);
-    };
-    timer = setInterval(step, STEP_MS);
+    if (!animated) return undefined;
+    const start = performance.now();
+    const timer = setInterval(() => {
+      const t = document.hidden || reduceMotionEnabled() ? 1 : Math.min(1, (performance.now() - start) / 1450);
+      setFrame({ shown, t });
+      if (t >= 1) clearInterval(timer);
+    }, STEP_MS);
     return () => clearInterval(timer);
-  }, [flying]);
+  }, [animated, shown]);
 
   if (!data) return null;
   return (
     <Source id={AIR_SOURCE} type="geojson" data={data}>
       <Layer
         id="fronts-air-shadow"
+        minzoom={5.8}
         type="symbol"
         layout={{ "icon-image": "air-plane-shadow", "icon-size": SIZE_AT_ZOOM, "icon-rotate": ["get", "heading"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true }}
         paint={{ "icon-translate": [3, 4], "icon-opacity": 0.8 }}
       />
       <Layer
         id="fronts-air"
+        minzoom={5.8}
         type="symbol"
         layout={{ "icon-image": ["concat", "air-plane-", ["get", "tone"]], "icon-size": SIZE_AT_ZOOM, "icon-rotate": ["get", "heading"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true }}
       />

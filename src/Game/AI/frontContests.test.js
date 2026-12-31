@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { withoutClaimants } from "../../runtime/gameState.js";
+import { applyEventImpactsToWorld, normalizeEvents, normalizeWorldState, withoutClaimants } from "../../runtime/gameState.js";
 import { buildWorldGrid } from "../../runtime/fronts/worldGrid.js";
 import { checkContests, regionNeighbours } from "./frontTurn.js";
 
@@ -97,4 +97,42 @@ test("with no contest and no claimant on a battlefield, nothing is asked of the 
   const checked = checkContests({ ...base({ fieldOf: () => { asked += 1; return null; } }), events: [event("e1", [{ op: "control", regionId: "b1", fromCode: "Borduria", toCode: "Aland" }])], claimants: { a1: ["Borduria"] } });
   assert.equal(checked.notes.length, 0);
   assert.equal(asked, 1, "only the one claimant is weighed");
+});
+
+const applyDispute = (world, impacts) => applyEventImpactsToWorld({ world, colors: {},
+  events: normalizeEvents([{id:"contest",date:"1941-02-02",title:"A dispute",description:"A dispute.",impacts}]),
+}).world;
+const disputeWorld = () => ({
+  regionOwnershipOverrides: { b4:"Borduria", b3:"Borduria" },
+  regionClaimants: { b4:["Cisland"] },
+  polityOverrides:Object.fromEntries(["Aland","Borduria","Cisland"].map(name=>[name,{code:name,name,aliases:[]}]))
+});
+
+test("distance expires a temporary contest, never a scenario claim or a second claimant", () => {
+  const active = applyDispute(disputeWorld(),{regionControlOps:[contest("b4","Cisland"),contest("b4","Aland")]});
+  const restored = normalizeWorldState(JSON.parse(JSON.stringify(active)));
+  assert.deepEqual(restored.regionClaimants.b4,["Cisland","Aland"]);
+  assert.deepEqual(restored.regionContests,{b4:["Aland"]});
+  const {expired}=checkContests({...base({fieldOf:()=>({contested:[]})}),claimants:restored.regionContests});
+  assert.deepEqual(expired,[{regionId:"b4",claimant:"Aland"}]);
+  const after = withoutClaimants(restored,expired,{contestsOnly:true});
+  assert.deepEqual(after.regionClaimants.b4,["Cisland"]);
+  assert.deepEqual(after.regionContests,{});
+  assert.deepEqual(restored.regionContests.b4,["Aland"]);
+  const legacy=normalizeWorldState(disputeWorld());
+  assert.deepEqual(legacy.regionContests,{});
+  assert.equal(withoutClaimants(legacy,[{regionId:"b4",claimant:"Cisland"}],{contestsOnly:true}),legacy);
+});
+
+test("a permanent declaration during the turn supersedes a pending expiry, and settlement drops the marker", () => {
+  const active=applyDispute(disputeWorld(),{regionControlOps:[contest("b3","Aland")]});
+  assert.deepEqual(active.regionContests.b3,["Aland"]);
+  const claimed=applyDispute(active,{regionClaims:[{regionId:"b3",claimantCode:"Aland"}]});
+  assert.deepEqual(claimed.regionContests,{});
+  assert.deepEqual(claimed.regionClaimants.b3,["Aland"]);
+  assert.equal(withoutClaimants(claimed,[{regionId:"b3",claimant:"Aland"}],{contestsOnly:true}),claimed);
+  const cleared=applyDispute(active,{regionControlOps:[{op:"clear_contest",regionId:"b3",claimantCode:"Aland"}]});
+  assert.equal(cleared.regionClaimants.b3,undefined);
+  assert.deepEqual(cleared.regionContests,{});
+  assert.deepEqual(normalizeWorldState({...cleared,regionContests:{b3:["Aland"]}}).regionContests,{});
 });

@@ -13,10 +13,10 @@
 // every check that would ask a model switched off — the events were checked
 // when they were made.
 //
-// Imports only the game-date rules (runtime/gameDates.js, itself import-free):
-// the rules on the journal, tested on their own.
+// Synchronous journal operations depend only on game dates. The opt-in
+// verification path loads the evidence and projection checks on demand.
 
-import { compareGameDates, isGameDate } from "../../runtime/gameDates.js";
+import { addGameDays, compareGameDates, isGameDate } from "../../runtime/gameDates.js";
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
 const asText = (value) => String(value ?? "").trim();
@@ -130,6 +130,14 @@ export const truncateTurn = (journal, keptCount, { originDate = "", minimumDate 
         throw new Error("Intervene cannot split a day containing a pending scripted native outcome. Reveal that outcome first, or use Undo.");
     }
     const receipts = journal?.scriptedEventState;
+    const hasHistory = Object.values(receipts || {}).some(entry => entry?.mode === "history");
+    // An independent same-day headline may have no native requirement or even
+    // a retained scriptedBeat tag. Keep the entire decision day atomic.
+    if (hasHistory && Object.values(receipts).some(entry => entry?.mode === "history"
+        && isGameDate(entry.date) && compareGameDates(entry.date, closingDate) <= 0
+        && dropped.some(event => isGameDate(event.date) && compareGameDates(event.date, entry.date) <= 0))) {
+        throw new Error("Intervene cannot split a day with a scripted history decision. Reveal the rest of that day first, or use Undo.");
+    }
     const scriptedEventState = receipts && typeof receipts === "object"
         ? Object.fromEntries(Object.entries(receipts).filter(([,entry])=>isGameDate(entry?.date)&&compareGameDates(entry.date,closingDate)<=0)) : undefined;
     return {
@@ -157,6 +165,7 @@ export const truncateTurn = (journal, keptCount, { originDate = "", minimumDate 
             scriptedNativeOutcomes: nativeOutcomes.filter(req=>keptIds.has(req.eventId)),
             electionAttention: asArray(journal?.electionAttention).filter(row => !row.originDate || compareGameDates(row.originDate, closingDate) < 0),
             ...(scriptedEventState ? {scriptedEventState} : {}),
+            ...(hasHistory ? {intervenedHistory: true} : {}),
         },
         kept,
         dropped,
@@ -175,3 +184,43 @@ export const describeIntervention = ({ kept = [], dropped = [], closingDate = ""
         + `The ${count === 1 ? "event" : `${count} events`} you wrote after it ${count === 1 ? "was" : "were"} discarded and never happened (${titles}${count > 3 ? ", …" : ""}). `
         + `The world stands at ${closingDate}; nothing after that date is history, and the player's orders now come before it.`;
 };
+
+// Intervene applies an already accepted prefix as a shorter turn. Its stored
+// references are the original round's canonical IDs. Only the kept prefix is
+// reassigned IDs; receipts from older rounds retain their original identities.
+export async function remapIntervenedHistory({ state, base = {}, before, kept, after, idMap, campaignId }) {
+    const { normalizeScriptedEventState } = await import("./scriptedEventResolution.js");
+    const { remapHistoryRefs } = await import("./scriptedHistoryEvidence.js");
+    const prior = normalizeScriptedEventState(base);
+    // Truncating a full 4096-record journal can restore older entries that
+    // fell out only because the abandoned future had taken their slots.
+    const next = normalizeScriptedEventState({ ...prior, ...state });
+    const firedDates = new Set();
+    let lastDate = "";
+    for (const [id, entry] of Object.entries(next)) {
+        if (!entry.history || Object.hasOwn(prior, id)) continue;
+        if (entry.outcome === "fired") firedDates.add(entry.date);
+        if (!lastDate || compareGameDates(lastDate, entry.date) < 0) lastDate = entry.date;
+        const context = { before, after, date: entry.date, campaignId, idMap };
+        for (const decision of [entry.history, ...Object.values(entry.history.outcomes)]) {
+            if (decision.refs?.length) decision.refs = remapHistoryRefs(decision.refs, context);
+        }
+    }
+    if (lastDate) {
+        const { historyProjectionProof, verifyHistoryProjection } = await import("./historyProjection.js");
+        const prefix = kept ?? before.filter(row => idMap.has(row.id));
+        const retained = new Map(after.map(row => [row.id, row.date]));
+        // Canonical timeline rows no longer carry scriptedBeat. Preserve
+        // every kept telling on the decision day, including non-native ones.
+        for (const date of firedDates) {
+            const day = prefix.filter(row => row.date === date);
+            if (!day.length || day.some(row => retained.get(idMap.get(row.id)) !== date)) {
+                throw new Error("Intervene lost a history-checked event during timeline review.");
+            }
+        }
+        const earlier = prefix.filter(row => isGameDate(row.date) && compareGameDates(row.date, lastDate) < 0);
+        const proof = await historyProjectionProof(earlier, [{ stopDate: addGameDays(lastDate, -1) }]);
+        await verifyHistoryProjection(proof, after, idMap);
+    }
+    return next;
+}

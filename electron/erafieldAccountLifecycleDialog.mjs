@@ -100,10 +100,10 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
    screen=args.screen;return result("ready");
   }
   if(action==="profile_check"&&exact(args,[])&&["profile_check","sign_in"].includes(screen))return chosenEnabled&&screen==="profile_check"?finishChosen({fallback:true}):checkProfile({initial:screen==="sign_in"});
-  if(action==="sign_in"&&screen==="sign_in"&&signInArgs(args,["email","password"])){
+  if(action==="sign_in"&&screen==="sign_in"&&(signInArgs(args,["email","password"])||chosenEnabled&&signInArgs(args,["email","password","authenticator"])&&typeof args.authenticator==="string"&&args.authenticator.length===6&&/^[0-9]{6}$/.test(args.authenticator))){
    if(!email(args.email)||!password(args.password))return result("invalid_input");
    return challenge(async captcha=>{
-    const p=phaseOnly(await (chosenEnabled?runtime.signInChosen(args.email,args.password,captcha,args.remember):runtime.signIn(args.email,args.password,captcha)));
+    const p=phaseOnly(await (chosenEnabled?runtime.signInChosen(args.email,args.password,captcha,args.remember,...(args.authenticator?[args.authenticator]:[])):runtime.signIn(args.email,args.password,captcha)));
     if(closed)return result("outcome_unknown");
     if(chosenEnabled&&["signed_in_unverified","signed_in_session_only","profile_required","profile_unconfirmed"].includes(p))return chosenResult(p);
     if(p==="signed_in_unverified"){keepSignedIn=rememberEnabled&&args.remember===true;return checkProfile();}

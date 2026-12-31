@@ -1,4 +1,4 @@
-import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from "react";
+import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {getNativeWorkshopPresentation, getWorkshopAccountScope} from "../../runtime/erafieldNativeWorkshopPresentation.js";
 import "./erafieldCommunityAdministration.css";
 import {BadgeStrip, CommunityBadge, Insignia, badgeNames, recognition} from "./ErafieldCommunityBadges.jsx";
@@ -64,17 +64,17 @@ function useRead(call, payload) {
 // The server owns authorization, validation and the idempotency ledger.
 const pending = new WeakMap();
 function useWrite(onDone) {
-  const {call, scope} = useContext(Access);
+  const {call, authority, account} = useContext(Access);
   const lock = useRef(false);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   async function send(payload) {
-    if (lock.current) return;
+    if (lock.current || account.busy) return;
     lock.current = true;
     setBusy(true);
     setError("");
-    if (!pending.has(scope)) pending.set(scope, new Map());
-    const requests = pending.get(scope), key = JSON.stringify(payload);
+    if (!pending.has(authority)) pending.set(authority, new Map());
+    const requests = pending.get(authority), key = JSON.stringify(payload);
     const requestId = requests.get(key) ?? crypto.randomUUID();
     requests.set(key,requestId);
     const reply = await call({...payload,requestId});
@@ -88,7 +88,7 @@ function useWrite(onDone) {
       setError(message(reply.code));
     }
   }
-  return {send, busy, feedback:busy ? <p role="status">Saving…</p> : error && <p role="alert">{error}</p>};
+  return {send, busy, checking:account.busy, feedback:busy ? <p role="status">Saving…</p> : error && <p role="alert">{error}</p>};
 }
 
 function ReadState({read}) {
@@ -97,42 +97,76 @@ function ReadState({read}) {
 }
 
 export function CommunityAccess({controller, children}) {
-  const scope = getWorkshopAccountScope(controller);
+  const authority = getWorkshopAccountScope(controller);
   const api = getNativeWorkshopPresentation(controller);
-  const available = scope?.phase === "verified" && scope.assurance?.emailVerified === true &&
-    scope.assurance.profileComplete === true && typeof api?.community === "function";
-
+  const available = authority?.phase === "verified" && authority.assurance?.emailVerified === true &&
+    authority.assurance.profileComplete === true && typeof api?.community === "function";
+  const epoch = controller?.getPresentationEpoch?.();
+  const quiet = authority?.phase === "checking" && !!epoch;
+  const assured = authority?.assurance?.mfaSatisfied === true;
+  // A quiet browser check carries an opaque presentation epoch, never authority.
+  // Unbound snapshots cannot preserve a view across credential changes.
+  const presentation = epoch ?? authority;
+  const session = useMemo(() => ({controller,api,presentation}), [controller,api,presentation]);
   const request = useCallback(async payload => {
     const changed = {ok:false,code:"SESSION_INVALID"};
-    if (!available || getWorkshopAccountScope(controller) !== scope) return changed;
+    if (!available || getWorkshopAccountScope(controller) !== authority) return changed;
     try {
       const result = await api.community(payload);
-      if (getWorkshopAccountScope(controller) !== scope) return changed;
+      if (getWorkshopAccountScope(controller) !== authority) return changed;
       return result?.ok || result?.code ? result : {ok:false,code:"COMMUNITY_UNAVAILABLE"};
     } catch {return {ok:false,code:"COMMUNITY_UNAVAILABLE"};}
-  }, [scope, controller, available, api]);
-  const account = useRead(request, available ? {operation:"self"} : undefined);
-  const {reload} = account;
-  const self = account.value;
-  const call = useCallback(async payload => {
-    const reply = await request(payload);
-    if (["SESSION_INVALID","session_changed","sign_in_required"].includes(reply.code)) reload();
-    // A conflict of interest may also be forbidden. Preserve the refusal and
-    // draft if staff status is unchanged, and never retry the original action.
-    if (reply.code === "COMMUNITY_FORBIDDEN" && staffRole(self?.role)) {
-      const current = await request({operation:"self"});
-      if (!current.ok || current.value.role !== self.role) reload();
-    }
-    return reply;
-  }, [request,reload,self]);
+  }, [authority, controller, available, api]);
+
+  const [record,setRecord] = useState(null);
+  const [revision,setRevision] = useState(0);
+  const serial = useRef(0);
+  const admitted = useRef(null);
+  const reload = useCallback(() => {
+    admitted.current = null;
+    setRevision(++serial.current);
+  }, []);
   useEffect(() => {
     if (!available) return;
-    // A resumed window must recheck both staff access and public markers.
-    // Coalesce focus and visibility events without a polling timer.
+    let active = true;
+    request({operation:"self"}).then(reply => {
+      if (active && serial.current === revision)
+        setRecord({session,request,revision,assured,reply});
+    });
+    return () => {active = false;};
+  }, [available,session,request,revision,assured]);
+
+  // Keep the mounted draft during an identity check. A new owner, revoked
+  // role, loss of MFA or failed lookup discards it. Never authorize from it.
+  const prior = record?.session === session && (quiet || available && record.assured === assured) ? record : null;
+  const current = available && prior && prior.request === request && prior.revision === revision;
+  const self = prior?.reply.ok ? prior.reply.value : null;
+  const account = {reload,busy:!current,error:current ? prior.reply.code : null};
+  const concealed = quiet || !!prior && prior.request !== request;
+  const staff = staffRole(self?.role) && prior.assured;
+  const identity = self && JSON.stringify([self.accountId,self.role,staff]);
+  const scope = useMemo(() => ({session,identity}), [session,identity]);
+  useLayoutEffect(() => {
+    if (current && self && serial.current === revision) admitted.current = {scope,request};
+    return () => {admitted.current = null;};
+  }, [current,self,revision,scope,request]);
+
+  // Preserve read callbacks for the same actor so a focus check does not
+  // refetch every record, clear unsubmitted text or retry any write.
+  const call = useCallback(async payload => {
+    const live = admitted.current;
+    if (live?.scope !== scope) return {ok:false,code:"busy"};
+    const reply = await live.request(payload);
+    if (live === admitted.current && ["SESSION_INVALID","session_changed","sign_in_required","COMMUNITY_FORBIDDEN"].includes(reply.code)) reload();
+    return reply;
+  }, [scope,reload]);
+  useEffect(() => {
+    if (!available) return;
     let wake;
     const visible = () => {
-      clearTimeout(wake);
-      if (!document.hidden) wake = setTimeout(reload, 0);
+      if (document.hidden || wake !== undefined) return;
+      reload();
+      wake = setTimeout(() => {wake = undefined;}, 0);
     };
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("focus", visible);
@@ -142,9 +176,8 @@ export function CommunityAccess({controller, children}) {
       window.removeEventListener("focus", visible);
     };
   }, [available,reload]);
-  const staff = staffRole(self?.role) && scope?.assurance?.mfaSatisfied === true;
   const batch = useMemo(() => self && makeBatch(call), [call, self]);
-  return <Access.Provider value={available ? {scope, self, staff, account, call, batch} : null}>
+  return <Access.Provider value={available || quiet ? {scope,authority,self,staff,account,call,batch,concealed} : null}>
     {children}
   </Access.Provider>;
 }
@@ -191,7 +224,7 @@ export function CommunityIndicators({row}) {
 
 export function CommunityLinks({section,select}) {
   const access = useContext(Access);
-  if (!access?.self) return null;
+  if (!access?.self || access.concealed) return null;
   return <>
     <button type="button" aria-pressed={section==="profile"} onClick={() => select("profile")}>Notices &amp; badges</button>
     {access.staff && <button type="button" aria-pressed={section==="staff"} onClick={() => select("staff")}>Staff</button>}
@@ -206,7 +239,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
   const [text,setText] = useState("");
   const [days,setDays] = useState("7");
   const [review,setReview] = useState(false);
-  const {busy,send,feedback} = useWrite(onDone);
+  const {busy,checking,send,feedback} = useWrite(onDone);
   const report = operation === "report";
   const requireRule = operation === "decide" || operation === "direct";
   const appeal = operation === "appeal" || operation === "sanctionAppeal";
@@ -215,7 +248,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
   const label = actionNames[choice] || confirm;
   function submit(e) {
     e.preventDefault();
-    if (!valid || busy) return;
+    if (!valid || busy || checking) return;
     if (!review && !report && !appeal) return setReview(true);
     const payload = {operation,...base,[report || operation==="appeal" ? "explanation" : "reason"]:text.trim()};
     if (badgeAccount) {payload.badge=badge; payload.action=choice;}
@@ -255,7 +288,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
     {operation==="feature"&&<p>A placement needs a free slot for the full 30 days. Remove an existing pick first if all five slots are in use.</p>}
     {feedback}
     <div className="ef-community-actions">
-      <Button type="submit" data-variant="primary" disabled={!valid || busy}>{review ? "Confirm" : report || appeal ? confirm : "Review action"}</Button>
+      <Button type="submit" data-variant="primary" disabled={!valid || busy || checking}>{review ? "Confirm" : report || appeal ? confirm : "Review action"}</Button>
       {review && <Button disabled={busy} onClick={() => setReview(false)}>Edit</Button>}
       <Button disabled={busy} onClick={onCancel}>Cancel</Button>
     </div>
@@ -266,7 +299,7 @@ export function ScenarioCuration({row,onChanged}) {
   const access = useContext(Access);
   if (!access?.staff || !validId(row.creatorId)) return null;
   if (row.creatorId===access.self.accountId && access.self.role!=="administrator") return null;
-  return <EditorialActions row={row} onChanged={onChanged} access={access}/>;
+  return <EditorialActions key={access.scope.identity} row={row} onChanged={onChanged} access={access}/>;
 }
 function EditorialActions({row,access,onChanged}) {
   const {scenarioId,versionId}=row;
@@ -276,7 +309,7 @@ function EditorialActions({row,access,onChanged}) {
   const read=useRead(access.call,open ? {operation:"editorial",target} : undefined);
   const current=read.value;
   const action=draft?.scope===access.scope && draft.record===current ? draft.action : null;
-  return <section className="ef-com-actions ef-editorial-actions" aria-label="Scenario curation">
+  return <section hidden={access.concealed} aria-busy={access.account.busy} className="ef-com-actions ef-editorial-actions" aria-label="Scenario curation">
     {!open ? <Button onClick={()=>setOpen(true)}>Manage scenario tags</Button> : <>
       <Title>Scenario tags</Title>
       <ReadState read={read}/>
@@ -308,7 +341,7 @@ export function PublicationActions({row,revisionId,own=false,onRemoved,legacy=nu
   const options = revisionId ? ["content","harassment","spam","other"] : ["content","metadata","rights","other"];
   if (mode === "sent") return <p role="status">Report submitted.</p>;
   if (mode === "removed") return <p role="status">Removed from Community.</p>;
-  return <div className="ef-com-actions">
+  return <div hidden={access.concealed} aria-busy={access.account.busy} className="ef-com-actions">
     {access.staff && !revisionId && validId(row.creatorId) &&
       <details><summary>Creator account ID</summary><Detail>{row.creatorId}</Detail></details>}
     {mode === "report" || mode === "direct" && access.staff
@@ -360,7 +393,7 @@ function Case({item,operation,done}) {
       {item.reviewReason && <Detail>{item.reviewReason}</Detail>}
     </>}
     {(!(sanction || notice) || canAppeal) && (open
-      ? <ActionForm {...form} confirm="Submit appeal" onCancel={() => setOpen(false)} onDone={done}/>
+      ? <ActionForm {...form} confirm="Submit appeal" onCancel={() => setOpen(false)} onDone={() => {setOpen(false);done();}}/>
       : <Button onClick={() => setOpen(true)}>{report ? "Review report" : notice || sanction ? "Appeal decision" : "Review appeal"}</Button>)}
   </article>;
 }
@@ -470,7 +503,7 @@ function BadgeChoice() {
   const [selected,select] = useState(self.displayed);
   const visible = earned.filter(kind=>selected.includes(kind));
   const dirty = earned.some(kind=>selected.includes(kind)!==self.displayed.includes(kind));
-  const {busy,send,feedback} = useWrite(account.reload);
+  const {busy,checking,send,feedback} = useWrite(account.reload);
   return <article className="ef-panel ef-com-case">
     <Title>Profile badges</Title>
     {staffRole(self.role) && <div className="ef-badge-options">
@@ -490,7 +523,7 @@ function BadgeChoice() {
       {(visible.length>0 || staffRole(self.role)) && <>
         <span className="ef-caption">Beside your name</span><BadgeStrip role={self.role} displayed={visible}/>
       </>}
-      <Button disabled={busy || !dirty} onClick={() => send({operation:"selectBadges",
+      <Button disabled={busy || checking || !dirty} onClick={() => send({operation:"selectBadges",
         revision:self.badgeRevision,badges:visible})}>Save display choice</Button>
       {feedback}
     </> : !staffRole(self.role) && <p>You have no badges to display.</p>}
@@ -498,10 +531,11 @@ function BadgeChoice() {
 }
 
 function Profile() {
-  const {self,account} = useContext(Access);
+  const {self,account,staff} = useContext(Access);
   return <>
     <div className="ef-community-heading"><h2 className="ef-heading">Notices &amp; badges</h2>
       <Button onClick={account.reload}>Refresh account</Button></div>
+    {staffRole(self.role) && !staff && <p className="ef-panel ef-com-case">To open Staff, sign out of erafield. If you haven't paired an authenticator, choose Set up authenticator in the desktop sign-in window. Then sign in with your email, password and a fresh code.</p>}
     <div className="ef-com-columns">
       <div className="ef-com-list">
         <Title>Your account ID</Title><Detail>{self.accountId}</Detail>
@@ -524,7 +558,7 @@ function Profile() {
 
 export function CommunityDesk({section,onBack}) {
   const access = useContext(Access);
-  return <section className="ef-com-desk">
+  return <section key={access?.scope.identity} hidden={access?.concealed} aria-busy={access?.account.busy} className="ef-com-desk">
     {access?.self && (section==="profile" || access.staff)
       ? section === "profile" ? <Profile/> : <Staff/>
       : <><ReadState read={access?.account || {}}/>

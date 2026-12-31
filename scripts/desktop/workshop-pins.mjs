@@ -8,8 +8,8 @@ export const workshopPins=[
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/connectedContentRuntime.mjs",
-    "bytes": 21540,
-    "sha256": "2643f276306be14abdaf0b601a6e5773d9f87205faf1e232146c9bf3bb60cb6b"
+    "bytes": 22129,
+    "sha256": "aca57f4293bd49a1d8f62935d307bf5085f1acdb4f497660cc85ae6c812ea038"
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/workshopLifecycleClient.mjs",
@@ -28,8 +28,8 @@ export const workshopPins=[
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/alphaPlayerSessionRuntime.mjs",
-    "bytes": 77089,
-    "sha256": "088044f7015c3fa5ce46887405da5b90625453adba54895db8c89affcb726c80"
+    "bytes": 80437,
+    "sha256": "38b9d182a783f64b2fea4157de8b32344f434a6ef4e299b35d5b54bb26df4a17"
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/connectedContentTransport.mjs",
@@ -47,31 +47,44 @@ export const workshopPins=[
     "sha256": "d4b8b9f43640e9cd0c212eaff3adb8c0ed14493c26c97a7bcd9e8a9afa56f2df"
   },
   {
+    "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/connectedAuthTransport.mjs",
+    "bytes": 14440,
+    "sha256": "9f4428134c9d08aa3548be6f5bb1dfec6fed2cf9a26b9d2f02b3313036d8d601"
+  },
+  {
+    "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/mfaSetupFlow.mjs",
+    "bytes": 9713,
+    "sha256": "e9f3ea27767d579ccd59a0e518ac2c3637cb304f977306313518dc92f30b5f48"
+  },
+  {
     "path": "resources/erafield-connected-admission/trusted-stage-receipt.json",
-    "bytes": 182854,
-    "sha256": "8dd3cd6d35c7302b3bb6d0bad280544e0e5fcb7651d31ebc1aaee0c10c218b99"
+    "bytes": 183076,
+    "sha256": "4f4241d7b41951b5ca04d855383b65e37b7ad5f456e048d803700518c0889c1f"
   },
   {
     "path": "resources/erafield-connected-admission/ordinary-workshop-evidence.json",
-    "bytes": 1236,
-    "sha256": "ad329df07195cd9431e3c871ef874cdb91013ee494fe19159e99d856887afb19"
+    "bytes": 1263,
+    "sha256": "e97655ee5cdd0b3564bcbf647012bcd1c57ef1a9db555c7a198b8199acb97c8d"
   },
   {
     "path": "resources/erafield-connected-admission/admission.json",
     "bytes": 1550,
-    "sha256": "80bac51292225a02d144fdeea165bba711d5ee3dddae435f85563e91ca04b6a5"
+    "sha256": "60c488556234a2eae42b9137185fdbcad04b9752d165b906fda97b777479f8ef"
   },
   {
     "path": "electron/erafield-connected-launch.json",
     "bytes": 159,
-    "sha256": "2416571e61ad5e88830ca5be82960b32b23e80650ee42bd5954b944e66b1ee2f"
+    "sha256": "a6018573afb99bb1454710e15e469bae681f10ddff825d0c4c2962aa91f34877"
   }
 ];
-export const closureSha256="c3c49966b3947c7e34d4fcbbccbe290cc968abbc3e57a86415c73a27d52ac22a";
+export const closureSha256="94c74769ae9fd76b5db60fb04b7be2235ee913df0a1ae43ea07d37ee745b3c2f";
 
 export function workshopPlan(base){
  const pins=new Map(workshopPins.map(r=>[r.path,r]));
  const replace=r=>pins.get(r.path)??r;
+ const image=base.image.map(replace);
+ const setupPath="resources/erafield-connected-admission/trusted-runtime-stage/client/mfaSetupFlow.mjs";
+ if(!image.some(r=>r.path===setupPath))image.push(pins.get(setupPath));
  return {...base,admissionSha256:pins.get("resources/erafield-connected-admission/admission.json").sha256,
-  image:base.image.map(replace),archiveInventory:base.archiveInventory.map(replace)};
+  image,archiveInventory:base.archiveInventory.map(replace)};
 }

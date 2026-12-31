@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "789da662ba61774f3fdff0e90f05e0af638165a104c0c7bae6d0349fff9715e5",
+  "sourceClosureInventory": "9c8b095fcaaa13106fe9a5ff8d01821a77edb2f12b880ded2941f0eb9f6d35bd",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
@@ -89,8 +89,8 @@
     },
     {
       "path": "client/alphaPlayerSessionRuntime.mjs",
-      "bytes": 77089,
-      "sha256": "088044f7015c3fa5ce46887405da5b90625453adba54895db8c89affcb726c80",
+      "bytes": 80437,
+      "sha256": "38b9d182a783f64b2fea4157de8b32344f434a6ef4e299b35d5b54bb26df4a17",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -103,8 +103,8 @@
     },
     {
       "path": "client/connectedAuthTransport.mjs",
-      "bytes": 13594,
-      "sha256": "398ab6ce659d29ceb89c8fa02f0d831bb618984c2919720923e7a785d1df7a8a",
+      "bytes": 14440,
+      "sha256": "9f4428134c9d08aa3548be6f5bb1dfec6fed2cf9a26b9d2f02b3313036d8d601",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -117,8 +117,8 @@
     },
     {
       "path": "client/connectedContentRuntime.mjs",
-      "bytes": 21540,
-      "sha256": "2643f276306be14abdaf0b601a6e5773d9f87205faf1e232146c9bf3bb60cb6b",
+      "bytes": 22129,
+      "sha256": "aca57f4293bd49a1d8f62935d307bf5085f1acdb4f497660cc85ae6c812ea038",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -182,6 +182,13 @@
       "path": "client/mfaSetupAdmission.mjs",
       "sha256": "fa5642e7d1b2a121671da2863cb6ebe02868f13f02b831ff5e457e33626b66ec",
       "bytes": 1510,
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "client/mfaSetupFlow.mjs",
+      "bytes": 9713,
+      "sha256": "e9f3ea27767d579ccd59a0e518ac2c3637cb304f977306313518dc92f30b5f48",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },

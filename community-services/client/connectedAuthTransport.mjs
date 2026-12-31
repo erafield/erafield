@@ -66,6 +66,10 @@ function lookupFor(lookup,signal){
   });
  };
 }
+// Supabase embeds an SVG in a successful TOTP enrollment response. No other
+// route (including errors, login, challenge or verify) gets the larger budget.
+const enrollmentReply=(r,status)=>status===200&&r.lifecycleMode==='mfa-setup'&&r.method==='POST'&&r.p==='/auth/v1/factors';
+const responseLimit=(r,status)=>enrollmentReply(r,status)?2*1024*1024:262144;
 // Pure projection of response metadata, also exercised independently of network I/O.
 export function projectAuthResponseMetadata(res,r,mark){
  mark('response_header_shape');
@@ -92,7 +96,7 @@ export function projectAuthResponseMetadata(res,r,mark){
  mark('response_cookie');check(!h.has('set-cookie'));
  mark('response_encoding');check(!h.has('content-encoding'));
  mark('response_transfer_framing');check((!h.has('transfer-encoding')||h.get('transfer-encoding')==='chunked')&&!(h.has('transfer-encoding')&&h.has('content-length')));
- mark('response_length_header');const n=h.get('content-length');check(n===null||/^(0|[1-9][0-9]{0,5})$/.test(n)&&Number(n)<=262144);
+ mark('response_length_header');const n=h.get('content-length');check(n===null||/^(0|[1-9][0-9]{0,6})$/.test(n)&&Number(n)<=responseLimit(r,status));
  mark('response_content_type_or_empty');check(empty?(!h.has('transfer-encoding')&&(n===null||n==='0')):jsonType(h.get('content-type')));
  const headers={'Cache-Control':'no-store',...(!empty?{'Content-Type':h.get('content-type')}:{})};
  mark('response_api_version');if(h.has('x-supabase-api-version')){const v=h.get('x-supabase-api-version');check(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v));headers['X-Supabase-Api-Version']=v;}
@@ -127,13 +131,21 @@ export function createConnectedAuthTransport({publishableKey,productionAccounts=
       res=incoming;res.on('error',()=>finish(failure()));res.on('aborted',()=>finish(failure()));res.on('close',()=>{if(!finished)finish(failure());});
       if(finished){res.destroy();return;}
       try{
-       const p=projectAuthResponseMetadata(res,r,mark),chunks=[];let total=0;mark('response_stream');
-       res.on('data',chunk=>{if(finished)return;if(!Buffer.isBuffer(chunk)||p.empty||total+chunk.length>262144){finish(failure());return;}chunks.push(chunk);total+=chunk.length;});
+       const p=projectAuthResponseMetadata(res,r,mark),limit=responseLimit(r,p.status),chunks=[];let total=0;mark('response_stream');
+       res.on('data',chunk=>{if(finished)return;if(!Buffer.isBuffer(chunk)||p.empty||total+chunk.length>limit){finish(failure());return;}chunks.push(chunk);total+=chunk.length;});
        res.on('end',()=>{try{
         mark('response_body_framing');check(!signal.aborted&&res.complete===true&&(p.empty?total===0:total>0)&&(p.n===null||total===Number(p.n)));
         const b=p.empty?null:Buffer.concat(chunks,total);
-        mark('response_json');if(b!==null)strictJson(b,262144,'AUTH_RESPONSE_LIMIT');
-        mark('response_construction');finish(null,new Response(b,{status:p.status,headers:p.headers}));
+        mark('response_json');
+        const parsed=b===null?null:strictJson(b,limit,'AUTH_RESPONSE_LIMIT');
+        let payload=b;
+        if(enrollmentReply(r,p.status)){
+         // Discard the provider's markup and URI before handing off to the SDK.
+         const key=parsed?.totp?.secret;
+         check(parsed?.type==='totp'&&typeof key==='string'&&/^[A-Za-z2-7]{16,128}={0,6}$/.test(key));
+         payload=JSON.stringify({id:parsed.id,type:'totp',totp:{secret:key.toUpperCase().replace(/=+$/,'')}});
+        }
+        mark('response_construction');finish(null,new Response(payload,{status:p.status,headers:p.headers}));
        }catch{finish(failure());}});
       }catch{finish(failure());}
      });

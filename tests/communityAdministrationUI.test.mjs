@@ -29,7 +29,7 @@ const target={kind:"scenario",scenarioId,versionId,title:"North Sea crossings",v
 const record={target,category:"rights",explanation:"Please check the map attribution.",createdAt:"2026-12-29T15:00:00Z"};
 const notice={target,direct:false,createdAt:record.createdAt,rule:"Attribution",reason:"The map credit is missing.",decisionId:id(8)};
 const calls=[],responses=[];
-let role=null,displayed=[],retry=true,revoked=false;
+let role=null,displayed=[],retry=true,revoked=false,stallNext=false,releaseStale;
 const controller={
   phase:"verified",assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false},
   async community(p) {
@@ -51,6 +51,7 @@ const controller={
       reviewAppeal:{appealId:p.appealId,outcome:p.outcome}
     };
     const value=values[p.operation]||{eventId:id(15)};
+    if(p.operation==="self"&&stallNext){stallNext=false;await new Promise(resolve=>{releaseStale=resolve;});}
     responses.push({p,value});
     return {ok:true,value};
   }
@@ -91,6 +92,14 @@ async function fill(selector,value){
   field.dispatchEvent(new Event(field.tagName==="SELECT"?"change":"input",{bubbles:true}));
 }
 const last=op=>calls.filter(p=>p.operation===op).at(-1);
+async function recheckDraft(){
+  const field=document.querySelector("textarea"),text=field?.value;
+  const before=calls.filter(p=>p.operation==="self").length;
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>calls.filter(p=>p.operation==="self").length>before);
+  await new Promise(resolve=>setTimeout(resolve,30));
+  check(field&&text&&field===document.querySelector("textarea")&&field.value===text,"draft lost across focus");
+}
 async function exercise(){
   view.render(<App/>);
   await wait(()=>button("Report this version"));
@@ -98,6 +107,7 @@ async function exercise(){
   check(!button("Manage scenario tags"),"no player curation");
   await click("Report this version");
   await fill("textarea","Missing attribution");
+  await recheckDraft();
   await click("Submit report");
   await wait(()=>document.querySelector("[role=alert]"));
   await click("Submit report");
@@ -117,6 +127,7 @@ async function exercise(){
   if(location.hash==="#profile")return;
   await click("Appeal decision");
   await fill("textarea","See the attribution");
+  await recheckDraft();
   await click("Submit appeal");
   await wait(()=>last("sanctionAppeal")?.eventId===id(16));
   await wait(()=>[...document.querySelectorAll("button")].filter(b=>b.textContent==="Appeal decision").length===2);
@@ -150,6 +161,7 @@ async function exercise(){
   await click("Review action");
   await wait(()=>button("Confirm"));
   check(!last("decide"),"no decision before confirmation");
+  await recheckDraft();
   if(location.hash==="#review")return;
   await click("Confirm");
   await wait(()=>last("decide")?.outcome==="remove");
@@ -203,6 +215,7 @@ async function exercise(){
     await click(label);
     await fill("textarea","Scenario checked.");
     await click("Review action");
+    await recheckDraft();
     check(!last(op),"no change before confirmation");
     await click("Confirm");
     await wait(()=>last(op)?.target.versionId===versionId);
@@ -230,9 +243,18 @@ async function exercise(){
   check(calls.filter(p=>p.operation==="badge").length===1,"no accidental revocation");
   await click("Reports");
   await wait(()=>button("Review report"));
+  await click("Review report");
+  await fill("textarea","Dispose on revocation");
+  stallNext=true;
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>releaseStale);
+  await new Promise(resolve=>setTimeout(resolve,15));
   role=null;revoked=true;
-  await click("Refresh list");
-  await wait(()=>!button("Staff")&&!button("Review report"));
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>!button("Staff")&&!button("Review report")&&!document.querySelector("textarea"));
+  releaseStale();
+  await new Promise(resolve=>setTimeout(resolve,30));
+  check(!button("Staff")&&!document.querySelector("textarea"),"stale role restored");
   await click("Discover");
   await wait(()=>document.querySelector(".ef-com-marker"));
   check(!button("Manage scenario tags"),"no curation after revocation");

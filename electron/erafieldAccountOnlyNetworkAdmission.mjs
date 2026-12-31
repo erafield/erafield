@@ -20,7 +20,7 @@ const exact=(h,keys)=>h.size===keys.length&&keys.every(k=>h.has(k));
 // Do not accept plain Node metadata from an Electron runtime or arbitrary suffixes.
 const authClientInfo=()=>"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node+
  (process.versions.electron?"; framework=electron; framework-version="+process.versions.electron:"");
-export function classifyAccountOnlyRequest(url,options,{publishableKey,https,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false}={}){
+export function classifyAccountOnlyRequest(url,options,{publishableKey,https,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false,passwordAuthenticator=false,authenticatorSetup=null}={}){
  try{
   // Preserve ordinary configured-provider semantics for NON-Community targets.
   // This classification is not sufficient to authorize an AI request.
@@ -47,6 +47,23 @@ export function classifyAccountOnlyRequest(url,options,{publishableKey,https,pro
    if(route==="/v1/me/session")return exact(h,[...common,"authorization"])&&bearer(h.get("authorization"))?"community-session":"deny";
    const target=parsePublicCatalogueTarget(route);
    return target&&exact(h,common)?"community-catalogue":"deny";
+  }
+  // The trusted SDK transport separately consumes a single-use permit for the
+  // exact bearer, factor and body. Enrollment requires its own setup ticket.
+  const begin=authenticatorSetup==="beginAuthenticatorSetup",confirm=authenticatorSetup==="verifyAuthenticatorSetup";
+  if((passwordAuthenticator===true||begin||confirm)&&productionAccounts===true&&accountManagement===true){
+   const read=route==="/auth/v1/user"&&options.method==="GET";
+   const factor=options.method==="POST"&&/^\/auth\/v1\/factors\/(?!00000000-0000-0000-0000-000000000000\/)[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/(challenge|verify)$/.test(route);
+   const enroll=begin&&options.method==="POST"&&route==="/auth/v1/factors";
+   if(read||enroll||factor&&(passwordAuthenticator===true||begin&&route.endsWith("/challenge")||confirm&&route.endsWith("/verify"))){
+    const keys=[...common,"apikey","authorization","x-supabase-api-version","x-client-info","content-length"];
+    if(!read)keys.push("content-type");
+    if(url.href!=="https://"+auth+url.pathname||!exact(h,keys)||!keyShape(publishableKey)||h.get("apikey")!==publishableKey||
+       !bearer(h.get("authorization"))||h.get("x-supabase-api-version")!=="2024-01-01"||h.get("x-client-info")!==authClientInfo())return "deny";
+    const n=h.get("content-length");
+    const valid=read?n==="0":h.get("content-type")==="application/json;charset=UTF-8"&&/^[1-9][0-9]{0,4}$/.test(n)&&Number(n)<=16384;
+    return valid?"community-auth":"deny";
+   }
   }
   const accountRoute=productionAccounts===true&&["/auth/v1/signup","/auth/v1/verify"].includes(route);
   const recoveryRoute=productionAccounts===true&&recoveryEnabled===true&&["/auth/v1/recover","/auth/v1/user","/auth/v1/verify"].includes(route);

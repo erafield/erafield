@@ -130,6 +130,8 @@ export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldWorkshopAdmittedInstall.mjs",
   "electron/erafieldWorkshopAdmittedLane.mjs",
   "electron/erafieldAuthLaneProtocol.mjs",
+  "electron/erafieldAuthenticatorSetup.mjs",
+  "electron/qrEncoder.cjs",
   "electron/erafieldAuthLaneCustody.mjs",
   "electron/erafieldAuthLaneOwnerFence.mjs",
   "electron/erafieldAuthPreference.mjs",

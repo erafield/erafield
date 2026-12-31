@@ -20,16 +20,19 @@ const headerMap=h=>{
  return map;
 };
 const exact=(h,keys)=>h.size===keys.length&&keys.every(k=>h.has(k));
-export function createConnectedRequestClassifier({mode,publishableKey,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false,lifecycleRoute=null,staffModeration=false,contentReadRoute=null,contentWriteRoute=null,portableSaves=false,cloudEnabled=false}={}){
+export function createConnectedRequestClassifier({mode,publishableKey,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false,lifecycleRoute=null,staffModeration=false,contentReadRoute=null,contentWriteRoute=null,portableSaves=false,cloudEnabled=false,passwordAuthenticatorActive=null,authenticatorSetupOperation=null}={}){
  const dynamic=mode==="workshop-distribution",ordinary=mode==="workshop-ordinary";
  if(!["account-only","community-read","full","production-full","workshop-distribution","workshop-ordinary"].includes(mode)||typeof publishableKey!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||publishableKey.length>256)throw Error("Invalid connected guard configuration.");
  if(![productionAccounts,recoveryEnabled,socialEnabled,accountManagement].every(v=>typeof v==="boolean")||(!productionAccounts&&(recoveryEnabled||socialEnabled||accountManagement))||mode==="full"&&productionAccounts||(mode==="production-full"||dynamic||ordinary)&&(!productionAccounts||!accountManagement))throw Error("Invalid account lifecycle guard configuration.");
  if(typeof staffModeration!=="boolean"||(["community-read","production-full","workshop-distribution","workshop-ordinary"].includes(mode)?(!productionAccounts||!accountManagement||typeof lifecycleRoute!=="function"):lifecycleRoute!==null||staffModeration))throw Error("Invalid Community lifecycle guard configuration.");
  if(["full","production-full","workshop-distribution","workshop-ordinary"].includes(mode)&&(typeof contentReadRoute!=="function"||typeof contentWriteRoute!=="function"))throw Error("Full Community routes required.");
+ if(authenticatorSetupOperation!==null&&(!ordinary||typeof authenticatorSetupOperation!=="function"))throw Error("Invalid authenticator setup scope.");
+ if(passwordAuthenticatorActive!==null&&(!ordinary||typeof passwordAuthenticatorActive!=="function"))throw Error("Invalid desktop authenticator scope.");
  if(typeof portableSaves!=="boolean"||portableSaves&&!ordinary||cloudEnabled!==false||(mode==="production-full"||dynamic||ordinary)&&staffModeration)throw Error("Invalid cloud scope.");
  return (url,options,secure)=>{
   try{
-   const base=classifyAccountOnlyRequest(url,options,{publishableKey,https:secure,productionAccounts,recoveryEnabled,socialEnabled,accountManagement});
+   const base=classifyAccountOnlyRequest(url,options,{publishableKey,https:secure,productionAccounts,recoveryEnabled,socialEnabled,accountManagement,
+    passwordAuthenticator:passwordAuthenticatorActive?.()===true,authenticatorSetup:authenticatorSetupOperation?.()??null});
    if(base==="ordinary-provider"){
     return allowed(options,providerKeys)&&options.signal instanceof AbortSignal&&!options.signal.aborted&&relayTargetAllowed(url).allowed?"ordinary-provider":"deny";
    }

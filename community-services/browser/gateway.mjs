@@ -105,6 +105,69 @@ function composeBrowserGateway({origin,gameVersion,publishableKey,authFactory=cr
     if (ok) response.headers.append("Set-Cookie",cookie("session",id,28800));
     return response;
   };
+  // A verified factor blocks the normal AAL1 binding. Complete provider
+  // sign-in in a restricted continuation. Discovery never grants app access.
+  const prompt = entry => json({phase:"session_invalid",assurance:null,authenticatorEpoch:entry.challenge.epoch});
+  async function verifiedFactor(entry,token) {
+    if (typeof entry.auth.getUser!=="function" || !entry.auth.mfa || !token) return null;
+    const {data,error} = await entry.auth.getUser(token);
+    const user = data?.user;
+    if (error || !uuid(entry.subject) || user?.id!==entry.subject || user.is_anonymous!==false ||
+        !user.email_confirmed_at || !(Date.parse(user.email_confirmed_at)<=now())) return null;
+    const factors = user.factors?.filter(f=>f.factor_type==="totp" && f.status==="verified" && uuid(f.id));
+    return factors?.length===1 ? factors[0].id : null;
+  }
+  async function continueSignIn(req,key,entry,action) {
+    const challenge = entry.challenge;
+    const active = () => sessions.get(key)===entry && now()<entry.expires && !req.signal.aborted;
+    const end = () => {
+      sessions.delete(key);
+      return failed("session_changed",409);
+    };
+    if (action==="session") return prompt(entry);
+    if (req.headers.get("x-erafield-epoch")!==challenge.epoch) return failed("session_changed",409);
+    if (action==="logout") {
+      sessions.delete(key);
+      try { await entry.auth.signOut({scope:"local"}); } catch { /* locally revoked */ }
+      return json({phase:"complete"});
+    }
+    if (action!=="verify-authenticator") return failed("forbidden",403);
+    const input = await parse(req,64);
+    if (!input || Object.keys(input).length!==1 || typeof input.code!=="string" || !/^[0-9]{6}$/.test(input.code))
+      return failed("invalid_input",400);
+    if (!active()) return failed("session_changed",409);
+    if (challenge.busy) return failed("busy",429);
+    challenge.busy = true;
+    try {
+      if (++challenge.attempts>5) return end();
+      const session = await entry.auth.getSession();
+      const before = session.data?.session;
+      if (session.error || before?.user?.id!==entry.subject || !active() ||
+          await verifiedFactor(entry,before.access_token)!==challenge.factor || !active()) return end();
+      const factorId = challenge.factor;
+      const started = await entry.auth.mfa.challenge({factorId});
+      if (!active() || started.error || !uuid(started.data?.id) || started.data.type!=="totp") return end();
+      const verified = await entry.auth.mfa.verify({factorId,challengeId:started.data.id,code:input.code});
+      if (!active()) return end();
+      if (verified.error) return challenge.attempts>=5 ? end() : failed("rejected",400);
+      // The SDK updates its own session. Verify the upgraded token independently
+      // against the application binding before issuing a new opaque cookie.
+      const after = await entry.auth.getSession();
+      const upgraded = after.data?.session;
+      if (!active() || after.error || upgraded?.user?.id!==entry.subject ||
+          upgraded.access_token===before.access_token || upgraded.access_token!==verified.data?.access_token ||
+          await verifiedFactor(entry,upgraded.access_token)!==factorId || !active()) return end();
+      const checked = await createAccountSessionClient({origin:api,getSession:async()=>after,request}).verifyFresh();
+      if (!active() || checked.phase!=="verified" || !checked.account.emailVerified ||
+          !checked.account.profileComplete || !checked.account.mfaSatisfied) return end();
+      const next = random();
+      sessions.delete(key);
+      sessions.set(next,{auth:entry.auth,subject:entry.subject,owner:checked.account.accountId,
+        epoch:random().slice(0,32),setupEpoch:random().slice(0,32),expires:now()+28800000});
+      return json({phase:"complete"},200,{"Set-Cookie":cookie("session",next,28800)});
+    } catch { return end(); }
+    finally { challenge.busy = false; }
+  }
   async function callback(req,url) {
     const id = readCookie(req,"login"), login = pending.get(id);
     if (!login || url.searchParams.getAll("state").length!==1 || url.searchParams.get("state")!==login.nonce) return redirect(false);
@@ -121,7 +184,8 @@ function composeBrowserGateway({origin,gameVersion,publishableKey,authFactory=cr
       if (origin===BROWSER_RELEASE_ORIGIN) valid(uuid(data.session.user?.id));
       const key = random();
       sessions.delete(login.previous);
-      sessions.set(key,{auth:login.auth,subject:data.session.user?.id,epoch:random().slice(0,32),setupEpoch:random().slice(0,32),expires:now()+28800000});
+      sessions.set(key,{auth:login.auth,subject:data.session.user?.id,epoch:random().slice(0,32),
+        setupEpoch:random().slice(0,32),continueUntil:now()+300000,expires:now()+28800000});
       return redirect(true,key);
     } catch { return redirect(false); }
   }
@@ -168,7 +232,8 @@ function composeBrowserGateway({origin,gameVersion,publishableKey,authFactory=cr
         return json(await client.reviews(await parse(req,1024)));
       }
       if (!entry) return failed("signed_out",401);
-      const current = () => sessions.get(key)===entry && now()<entry.expires && !req.signal.aborted;
+      if (entry.challenge) return await continueSignIn(req,key,entry,action);
+      const current = () => sessions.get(key)===entry && !entry.challenge && now()<entry.expires && !req.signal.aborted;
       const epoch = req.headers.get("x-erafield-epoch");
       const setup = entry.incomplete && ["profile","logout"].includes(action);
       if (action!=="session" && epoch!==(setup?entry.setupEpoch:entry.epoch))
@@ -207,7 +272,17 @@ function composeBrowserGateway({origin,gameVersion,publishableKey,authFactory=cr
       if (phase==="session_invalid" && !entry.owner && uuid(entry.subject) &&
           (action==="session" || (action==="profile" && setup))) {
         const r = await call("/v1/me/profile");
-        if (r.status===401) return failed("session_invalid",401);
+        if (r.status===401) {
+          if (action==="session" && current() && now()<entry.continueUntil && !entry.incomplete) {
+            const factor = await verifiedFactor(entry,result.data.session.access_token);
+            if (factor && current() && !entry.owner && now()<entry.continueUntil) {
+              entry.challenge = {factor,epoch:random().slice(0,32),attempts:0,busy:false};
+              entry.expires = entry.continueUntil;
+              return prompt(entry);
+            }
+          }
+          return failed("session_invalid",401);
+        }
         valid(r.status===200 && r.headers.get("cache-control")==="no-store" &&
           r.headers.get("content-type")?.split(";")[0]==="application/json");
         const profile = await parse(r,4096);

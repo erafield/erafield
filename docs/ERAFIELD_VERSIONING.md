@@ -2,7 +2,9 @@
 
 Root `package.json` is the canonical game version. Its root lockfile entries must match. Do not edit the renderer, installer and web version independently. Community Services has its own package and API identity. Desktop and web derive the same version from the root, while the platform and per-artifact build ID remain separate. The existing web updater's opaque timestamp remains compatible.
 
-## Channel policy from 2026-12-16
+## Release channels
+
+Use the [current promotion procedure](release-channels.md). The default branch remains `main`. Public beta is an optional desktop download. The browser always follows a verified stable release from `main`.
 
 The release identity is the pair of root package fields: erafieldChannel and version. Keep both numeric lockfile versions equal to version. The beta branch uses beta and the main branch uses stable. A detached build reads the reviewed package, never the current branch name or local state. Promotion explicitly sets the destination channel and reviews its version and predecessor.
 

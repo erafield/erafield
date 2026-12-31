@@ -1,5 +1,5 @@
 /*! Scenario starting conflict authoring. The battlefield geometry is native. */
-import React,{useState} from "react";
+import React,{useState,lazy,Suspense} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {blankScenarioFront,MAX_SCENARIO_FRONTS} from "../../runtime/fronts/scenarioFronts.js";
 import {MAX_SIDE_MEMBERS,MAX_TROOPS_PER_SIDE,MAX_COMMANDS,BATTLEFIELD_NAME_MAX,GENERAL_NAME_MAX} from "../../runtime/fronts/constants.js";
@@ -7,9 +7,12 @@ import {PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitive
 import {CountryPicker,AcceptedNumber} from "./DesignerMilitaryControls.jsx";
 import {DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
 import {useDesignerStartingMilitary} from "./useDesignerStartingMilitary.js";
-import {startingMilitaryCountries,startingFrontsDraft,planStartingFrontSave,peaceTransition} from "./designerStartingMilitary.js";
+import {findUnitType,normalizeUnitTypes} from "../../runtime/unitTypes.js";
+import {BASE_GLYPHS,BASE_LABELS} from "./ScenarioUnitTypes.jsx";
+import {eligibleStartingUnit,startingMilitaryCountries,startingFrontsDraft,planStartingFrontSave,peaceTransition} from "./designerStartingMilitary.js";
 import "./designerStartingMilitary.css";
 
+const DeploymentPointPicker=lazy(()=>import("./DeploymentPointPicker.jsx"));
 const emptyWorld={},emptyFront=blankScenarioFront();
 const titleOf=front=>front.name||uiString("Unnamed front");
 const countOf=n=>n===0?uiString("Automatic"):String(n);
@@ -23,7 +26,47 @@ export function StartingMilitarySave({state,label,description}){
 function Choices({choices,value,change,disabled,label}){
  return <div className="oh-starting-choices" role="group" aria-label={uiString(label)}>{choices.map(([key,name])=><button type="button" key={key} aria-pressed={key===value} disabled={disabled} onClick={()=>change(key)}>{name}</button>)}</div>;
 }
-function Side({front,index,update,countries,flags,blocked}){
+function StartingRoster({front,index,update,blocked,world,draft,onTab,details}){
+ const [located,locate]=useState(null);
+ const plans=front.deployment??[null,null],plan=plans[index],ids=plan?.ids??[];
+ const units=Array.isArray(world.units)?world.units:[],types=normalizeUnitTypes(world.unitTypes);
+ const claimed=new Set(draft.flatMap(row=>(row.deployment??[]).flatMap(other=>other&&other!==plan?other.ids:[])));
+ const eligible=units.filter(u=>eligibleStartingUnit(u,front.sides[index]));
+ const invalid=units.filter(u=>["infantry","armor","artillery","garrison"].includes(u?.type)&&front.sides[index].includes(u.ownerCode??u.owner)&&!eligible.includes(u));
+ const reserve=eligible.filter(u=>!ids.includes(u.id)&&!claimed.has(u.id));
+ const setPlan=(mode,nextIds=ids)=>{
+  if(!mode&&!plan)return;
+  const deployment=plans.map((item,side)=>side===index?(mode?{mode,ids:nextIds}:null):item);
+  const troops=front.troops.map((n,side)=>side!==index?n:mode==="placed"?nextIds.length:mode==="fill"?Math.max(1,n,nextIds.length):n);
+  update({deployment:deployment.some(Boolean)?deployment:undefined,troops});
+ };
+ const deselect=id=>setPlan(plan.mode,ids.filter(key=>key!==id));
+ return <div className="oh-front-side-section">
+  <strong>Map formations</strong>
+  <Choices label="Map formations" choices={[["","Automatic"],["placed","Placed only"],["fill","Fill to total"]]} value={plan?.mode??""} disabled={blocked} change={mode=>setPlan(mode)}/>
+  {plan?<><small>{plan.mode==="placed"?"Only selected formations enter this front.":"Selected formations count toward the total. The game raises the remainder."}</small>
+   <small>Place units inside the battlefield area. Units outside it and unselected units stay in reserve.</small>
+   <small>{uiString("{{selected}} selected, {{reserve}} in reserve, {{raised}} to raise",{selected:ids.length,reserve:reserve.length,raised:plan.mode==="fill"?Math.max(0,front.troops[index]-ids.length):0})}</small>
+   <div className="oh-front-members">
+    {eligible.map(unit=>{
+     const custom=findUnitType(types,unit.unitType),selected=ids.includes(unit.id),taken=claimed.has(unit.id);
+     return <div className="oh-front-member" key={unit.id}>
+      <span data-no-translate>{custom?.icon||BASE_GLYPHS[unit.type]}</span>
+      <strong data-no-translate>{unit.name||unit.id}<br/><small>{unit.ownerCode??unit.owner} / {custom?.name||uiString(BASE_LABELS[unit.type])} / {unit.strength??100}%</small></strong>
+      <button type="button" disabled={blocked} onClick={()=>locate(unit)}>Locate</button>
+      <button type="button" aria-pressed={selected} disabled={blocked||taken} onClick={()=>selected?deselect(unit.id):setPlan(plan.mode,[...ids,unit.id])}>{taken?"Assigned elsewhere":selected?"Selected":"Reserve"}</button>
+     </div>;
+    })}
+    {invalid.map((unit,i)=><small key={"invalid"+i}><span data-no-translate>{unit.name||unit.id}</span> {unit.committedTo?"Already committed":"Check map position and identity"}</small>)}
+    {ids.filter(id=>!eligible.some(u=>u.id===id)).map(id=><button type="button" disabled={blocked} key={id} onClick={()=>deselect(id)}>Remove unavailable formation <span data-no-translate>{id}</span></button>)}
+   </div>
+   {!eligible.length&&<small>No land formations placed for this side.</small>}
+   <button type="button" disabled={blocked} onClick={()=>onTab("deployment")}>Open deployment</button>
+   {located&&<Suspense fallback={<small>Loading the map.</small>}><DeploymentPointPicker mode="locate" unit={located} details={details} types={types} onClose={()=>locate(null)}/></Suspense>}
+  </>:<small>Nearby units join the generated formations automatically.</small>}
+ </div>;
+}
+function Side({front,index,update,countries,flags,blocked,world,draft,onTab,details}){
  const members=front.sides[index],generals=front.generals[index],forms=front.forms??["",""];
  const sideLabel=index===0?"Side A":"Side B",limit=front.war?MAX_SIDE_MEMBERS:1;
  const setAt=(key,value)=>update({[key]:front[key].map((v,i)=>i===index?value:v)});
@@ -35,9 +78,10 @@ function Side({front,index,update,countries,flags,blocked}){
   <header><h2>{sideLabel}</h2><small data-no-translate>{members.length} / {limit}</small></header>
   <div className="oh-front-members">{members.map(name=><div className="oh-front-member" key={name}><PoliticsFlag url={flags(name)}/><strong data-no-translate>{countries.find(c=>c.code===name)?.name||name}</strong><button type="button" aria-label={uiString("Remove")+" "+name} disabled={blocked} onClick={()=>setAt("sides",members.filter(p=>p!==name))}>×</button></div>)}</div>
   {members.length<limit&&<CountryPicker label={members.length?"Add allied polity":"Choose a polity"} value="" onChange={name=>setAt("sides",[...members,name])} countries={countries} flags={flags} exclude={front.sides.flat()} allowCustom={false} disabled={blocked}/>}
-  <div className="oh-front-side-section"><strong>Initial formations</strong><div className="oh-front-count-edit"><AcceptedNumber aria-label={uiString(sideLabel)+" "+uiString("Initial formations")} min={1} max={MAX_TROOPS_PER_SIDE} step={1} value={front.troops[index]||""} placeholder={uiString("Automatic")} disabled={blocked} onAccept={raw=>{
+  <StartingRoster {...{front,index,update,blocked,world,draft,onTab,details}}/>
+  {front.deployment?.[index]?.mode!=="placed"&&<div className="oh-front-side-section"><strong>Initial formations</strong><div className="oh-front-count-edit"><AcceptedNumber aria-label={uiString(sideLabel)+" "+uiString("Initial formations")} min={1} max={MAX_TROOPS_PER_SIDE} step={1} value={front.troops[index]||""} placeholder={uiString("Automatic")} disabled={blocked} onAccept={raw=>{
    if(raw.trim()==="")return false;const n=Number(raw);if(!Number.isInteger(n)||n<1||n>MAX_TROOPS_PER_SIDE)return false;setAt("troops",n);return true;
-  }}/><button type="button" aria-pressed={front.troops[index]===0} disabled={blocked} onClick={()=>setAt("troops",0)}>Automatic allocation</button></div><small>{front.troops[index]===0?"Engine chooses by the side's size and the line's length.":"Explicit formation count at the start of the campaign."}</small></div>
+  }}/><button type="button" aria-pressed={front.troops[index]===0} disabled={blocked||Boolean(front.deployment?.[index])} onClick={()=>setAt("troops",0)}>Automatic allocation</button></div><small>{front.troops[index]===0?"Engine chooses by the side's size and the line's length.":"Explicit formation count at the start of the campaign."}</small></div>}
   <div className="oh-front-side-section"><strong>Initial stance</strong><Choices label="Initial stance" choices={front.war?[["hold","Hold"],["dig in","Dig in"],["advance","Attack"]]:[["hold","Hold"],["dig in","Dig in"]]} value={front.stance[index]} change={value=>setAt("stance",value)} disabled={blocked}/></div>
   <div className="oh-front-side-section"><strong>Deployment form</strong><Choices label="Deployment form" choices={[["","Inherited"],["front","Fronts"],["swarm","Swarms"]]} value={forms[index]} change={value=>update({forms:forms.map((v,i)=>i===index?value:v)})} disabled={blocked}/></div>
   <div className="oh-front-side-section"><div className="oh-front-roster-head"><strong>Command roster</strong><small data-no-translate>{generals.length} / {MAX_COMMANDS}</small></div><small>Names follow command order. Unnamed commands use native names.</small>
@@ -79,6 +123,7 @@ export default function DesignerStartingFronts({details,onDetailsChange,parentBu
   <div className="oh-politics-workbench oh-front-workbench">
    <aside className="oh-politics-roster"><header className="oh-politics-pane-header"><strong>Starting fronts</strong><small data-no-translate>{draft.length} / {MAX_SCENARIO_FRONTS}</small></header>
     <button className="oh-ad-primary" type="button" disabled={blocked||draft.length>=MAX_SCENARIO_FRONTS} onClick={create}>+ Create front</button>
+    <button type="button" disabled={blocked} onClick={()=>onTab("room")}>Open War Room</button>
     {draft.length>=MAX_SCENARIO_FRONTS&&<small className="oh-war-muted">Scenario front limit reached</small>}
     <input type="search" aria-label="Search fronts" placeholder={uiString("Search...")} value={query} onChange={e=>setQuery(e.target.value)}/>
     <div className="oh-starting-filters">{[["all","All",draft.length],["war","At war",countWar],["peace","Border",draft.length-countWar]].map(([key,label,n])=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label} <span data-no-translate>{n}</span></button>)}</div>
@@ -89,7 +134,7 @@ export default function DesignerStartingFronts({details,onDetailsChange,parentBu
     {hasFront?<><section className="oh-military-profile-head"><div><small>Starting conflict</small>{editName?<input aria-label="Front name" maxLength={BATTLEFIELD_NAME_MAX} value={front.name} onChange={e=>update({name:e.target.value})} disabled={blocked}/>:<h1 data-no-translate>{titleOf(front)}</h1>}<p>Initial battlefield configuration</p></div><button type="button" disabled={blocked} onClick={()=>setEditName(v=>!v)}>{editName?"Done":"Edit"}</button></section>
     <Card title="Conflict status"><div className="oh-front-status-options">{[[true,"At war","Active hostilities from day one"],[false,"Fortified border","Opposing forces positioned at peace"]].map(([war,label,description])=><button type="button" key={String(war)} aria-pressed={war===front.war} disabled={blocked} onClick={()=>chooseWar(war)}><strong>{label}</strong><small>{description}</small></button>)}</div></Card>
     <Allocation front={front}/>
-    <div className="oh-front-sides">{[0,1].map(i=><Side key={index+":"+i} front={front} index={i} {...{update,countries,flags,blocked}}/>)}</div></>:<Card title="No starting fronts yet"><p>Author a front to assemble opposing armies when a new campaign opens. Wars may still open battlefields automatically when their territories touch.</p><button className="oh-ad-primary" type="button" disabled={blocked} onClick={create}>+ Create front</button></Card>}
+    <div className="oh-front-sides">{[0,1].map(i=><Side key={index+":"+i} front={front} index={i} {...{update,countries,flags,blocked,world,draft,onTab,details}}/>)}</div></>:<Card title="No starting fronts yet"><p>Author a front to assemble opposing armies when a new campaign opens. Wars may still open battlefields automatically when their territories touch.</p><button className="oh-ad-primary" type="button" disabled={blocked} onClick={create}>+ Create front</button></Card>}
    </div>
    <aside className="oh-politics-inspector"><header className="oh-politics-pane-header"><strong>Front inspector</strong></header><div className="oh-politics-inspector-scroll">
     <Card title="Front geometry"><Geometry/><p>Derived from shared territory boundaries. This is a schematic, not a geographical preview.</p></Card>

@@ -29,6 +29,7 @@
 // troops drawn in to close on a pocket, and way.js for what an order is);
 // combat.js only says how far a step gets and what it costs.
 
+import { recordPersonnel } from "./casualties.js";
 import { arenaFor } from "./arena.js";
 import {
   CAPTOR_WITHIN_KM,
@@ -54,6 +55,7 @@ import { dusk } from "./dawn.js";
 import { countHolders, redistance, resampleField, takeCells, traceContour } from "./field.js";
 import { createFrame, frameBounds, latToY, projectorOf, yToLat } from "./frame.js";
 import { measureOptions } from "./worldGrid.js";
+import { engagementDay } from "./frontEngagement.js";
 import { measure } from "./ground.js";
 import { measureLine } from "./line.js";
 import { moveDay } from "./move.js";
@@ -162,7 +164,7 @@ const captorOf = (battle, run, region, side) => {
     if (!isLive(troop) || battle.gone[side].has(troop.owner)) continue;
     const dx = troop.x - arena.centreX[region];
     const dy = troop.y - arena.centreY[region];
-    if (Math.sqrt(dx * dx + dy * dy) * place.kmAt(troop.y) <= CAPTOR_WITHIN_KM) near[troop.owner] += troop.strength;
+    if (Math.sqrt(dx * dx + dy * dy) * place.kmAt(troop.y) <= CAPTOR_WITHIN_KM) near[troop.owner] += troop.strength * (troop.counterWeight ?? 1);
   }
   let best = -1;
   for (let index = 0; index < near.length; index += 1) {
@@ -614,6 +616,7 @@ export const recordDay = (battle, day, last = false) => {
   if (last) battle.drawnHomes.set(battle.homes);
   const ground = { holders: field.holders, painters: field.painter, homes: battle.drawnHomes, when: field.when };
   battle.recorder.record(day, battle.troops, ground);
+  recordPersonnel(battle, day);
   battle.recorded = day;
   // For the rig, and for a test, to watch a run as the recorder is handed it:
   // the day's ground, and what the recorder was told of who regions are shown as.
@@ -626,7 +629,7 @@ export const recordDay = (battle, day, last = false) => {
 
 // Simulates one day on a battle that is being fought. Returns how many
 // sub-steps the fighting took.
-export const simulateDay = (battle, run, day) => {
+export const simulateDay = (battle, run, day, recordContacts = false) => {
   const date = run.dateOf(day);
   const { line } = prepare(battle, day);
   if (line.count === 0) {
@@ -640,12 +643,15 @@ export const simulateDay = (battle, run, day) => {
   findPrey(battle);
   markSupply(battle);
   moveDay(battle, run, day);
-  const steps = stepForward(battle, run.advanceKm, run.pace);
+  // Only an actual day's combat is reported. Staff rehearsals leave no trace.
+  const contacts = recordContacts ? engagementDay(battle, day, run.input.players, run) : null;
+  const steps = stepForward(battle, run.advanceKm, run.pace, contacts);
   settlePockets(battle, date);
   redistance(battle.field);
   // The evening: what the day did to every troop (dawn.js), before its books are closed.
   dusk(run, battle, day);
-  closeDay(battle);
+  closeDay(battle, contacts);
+  contacts?.close();
   if (mopUp(battle, run)) redistance(battle.field);
   ageOrders(battle);
   refreshSupply(battle, day, run.era);

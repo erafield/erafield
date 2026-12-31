@@ -52,6 +52,7 @@
 // Pure, and loads in plain Node.
 
 import { addGameDays, diffGameDays } from "./gameDates.js";
+import { divisionUpkeep } from "./militaryModifiers.js";
 import { fundingPerHead, budgetFactor } from "./militaryFunding.js";
 
 export const RESOURCES_FULL = 100;
@@ -150,10 +151,11 @@ export const buildingDaysIn = (line, from, to) => {
 //   fortifying   days of building, summed over its lines being built
 //   rate         how fast its economy refills them (economyRate): 1 an ordinary country's
 //   harsh        the share of its armies' days out spent in harsh weather (fronts/attrition.js), 0 to 1
-export const resourcesAfter = ({ before = RESOURCES_FULL, days = 0, advanced = 0, warDays = 0, fortifying = 0, rate = 1, harsh = 0 } = {}) => {
+export const resourcesAfter = ({ before = RESOURCES_FULL, days = 0, advanced = 0, warDays = 0, fortifying = 0, rate = 1, harsh = 0, maintenance = 0 } = {}) => {
   const had = within(figure(before), 0, RESOURCES_FULL);
   const refill = (RESOURCES_REFILL_A_MONTH * Math.max(0, figure(rate)) * Math.max(0, figure(days))) / 30;
-  const spent = (RESOURCES_ADVANCE_A_MONTH * within(figure(advanced), 0, 1) * Math.max(0, figure(warDays))) / 30
+  const spent = Math.max(0, figure(maintenance)) * Math.max(0, figure(days)) / 30
+    + (RESOURCES_ADVANCE_A_MONTH * within(figure(advanced), 0, 1) * Math.max(0, figure(warDays))) / 30
     + RESOURCES_FORTIFY_A_DAY * Math.max(0, figure(fortifying))
     + (RESOURCES_HARSH_A_MONTH * within(figure(harsh), 0, 1) * Math.max(0, figure(warDays))) / 30;
   return within(had + refill - spent, 0, RESOURCES_FULL);
@@ -168,9 +170,10 @@ export const resourcesAfter = ({ before = RESOURCES_FULL, days = 0, advanced = 0
 //   fortifications   world.fortifications as the turn ends
 //   rateOf           (name) => how fast its economy refills them (economyRate); 1 where it is not given
 //   attrition        what attrition counted (fronts/attrition.js): its armies' days in harsh weather
-export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fortifications = [], rateOf = null, attrition = [] } = {}) => {
+export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fortifications = [], rateOf = null, attrition = [], costs = new Map(), upkeep = null } = {}) => {
   const before = normalizeWarResources(kept);
   const names = new Map(before.map((entry) => [fold(entry.country), entry.country]));
+  for (const [key, row] of costs) if (!names.has(key)) names.set(key, row.country);
   const effortOf = new Map();
   for (const entry of list(effort)) {
     const key = fold(entry?.name);
@@ -195,15 +198,33 @@ export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fo
   for (const [key, country] of names) {
     const done = effortOf.get(key);
     const troopDays = figure(done?.troopDays);
-    const value = resourcesAfter({
+    const period = {
       before: resourcesOf(before, country),
       days: span,
+      maintenance: costs.get(key)?.monthly,
       advanced: troopDays > 0 ? figure(done?.advanced) / troopDays : 0,
       warDays: figure(done?.warDays),
       fortifying: building.get(key) ?? 0,
       harsh: harshOf.get(key) ?? 0,
       rate: typeof rateOf === "function" && Number.isFinite(Number(rateOf(country))) ? Number(rateOf(country)) : 1,
-    });
+    };
+    let value = resourcesAfter(period);
+    // Forecasts, skips and single-day turns use the same end-of-day
+    // settlement precision for divisions with dated upkeep adjustments.
+    if (upkeep && from && period.maintenance > 0 && span > 0) {
+      const periods = upkeep.upkeepPeriods(country, from, span);
+      if (periods.length) value = period.before;
+      for (const interval of periods) {
+        const oneDay = { ...period, days: 1,
+          maintenance: divisionUpkeep(period.maintenance, interval.effects),
+          fortifying: period.fortifying / span, warDays: period.warDays / span };
+        for (let day = 0; day < interval.days; day++) {
+          const after = Math.round(10 * resourcesAfter({ ...oneDay, before:value })) / 10;
+          if (after === value) break;
+          value = after;
+        }
+      }
+    }
     if (value < RESOURCES_FULL) next.push({ country, value });
   }
   return normalizeWarResources(next);

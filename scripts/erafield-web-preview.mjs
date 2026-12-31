@@ -19,7 +19,7 @@ export const RECORD = "docs/erafield-web-acceptance.json";
 export const MANIFEST = "scripts/map-assets.web.json";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { playCommandCode, playPolicy } from "./erafield-play-gate.mjs";
+import { playProviderRoute, playPolicy } from "./erafield-play-gate.mjs";
 export const PREVIEW_CSP = playPolicy();
 const hash = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const matches = (file, expected) => {
@@ -47,7 +47,7 @@ export function previewBlockers(root = ROOT, seedRoot = root) {
   return blockers;
 }
 
-// Loopback preview implements the same fixed Command Code route as Pages.
+// Loopback preview serves the same worker and fixed Command Code route as Pages.
 // The browser's own origin and Host must both match this listener.
 export function commandCodeHandler(connectedOrigin,send) {
   return async (req,res,next)=>{
@@ -63,7 +63,7 @@ export function commandCodeHandler(connectedOrigin,send) {
         method:req.method, headers:req.headers, signal:controller.signal,
         ...(req.method === "POST" ? {body:req,duplex:"half"} : {})
       });
-      const reply = await playCommandCode(request,send);
+      const reply = await playProviderRoute(request,send);
       res.writeHead(reply.status,Object.fromEntries(reply.headers));
       if (!reply.body) return res.end();
       await pipeline(Readable.fromWeb(reply.body),res);

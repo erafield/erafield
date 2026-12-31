@@ -13,6 +13,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setRuntimeAssetEndpoints } from "../../runtime/assets.js";
+import { setActiveFeatures } from "../../runtime/gameFeatures.js";
 import { refreshLibraryCatalog } from "../../runtime/library.js";
 import { applyUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 import { actorOwnerResolver } from "../../runtime/playerControlOwnership.js";
@@ -34,6 +35,8 @@ import {
   setUnitsOverride,
   partitionUnitOwnership,
   UNIT_TYPE_NOT_ALLOWED,
+  unitReadyOn,
+  warRoomManaged,
   getInteractionMode,
   setInteractionMode,
   placeUnitAdmin,
@@ -91,6 +94,8 @@ const reset = async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
+  // Loading the library also refreshes its feature defaults.
+  setActiveFeatures({ fronts:{battlefields:false} },{});
   // The controller's list follows each save; one round trip puts the fleet back.
   if (!getUnitById("fleet-1")) await revertUnitOrder({ unitId: "fleet-1", restore: fleet });
   store.set("world", JSON.stringify({ units: [fleet], allowedUnitTypes: ["infantry", "armor", "naval", "artillery", "garrison"] }));
@@ -110,7 +115,56 @@ test("read-side unit groups use native aliases and do not assign unknown or ambi
   assert.deepEqual(rows,before,"projection never mutates ownership");
 });
 
-test("a deploy puts a pending unit on the map and its request in the queue", async () => {
+test("War Fronts blocks stale narrative controls, disabled branches and unsupported formations",async()=>{
+  await reset();
+  setActiveFeatures({fronts:{battlefields:true,navies:false,air:false}},{});
+  for (const type of [" naval ","AIR","ghost",""]) {
+    assert.deepEqual(await deployUnit({...deployment,type}),{ok:false,error:UNIT_TYPE_NOT_ALLOWED});
+  }
+  assert.match((await requestUnitOrders("fleet-1","Patrol")).error,/War Room/);
+  assert.match((await disbandUnit("fleet-1")).error,/War Room/);
+  assert.equal(warRoomManaged({...fleet,committedTo:"Northern Front"}),true);
+  assert.equal(warRoomManaged({...fleet,type:"air",frontService:{kind:"wing"}}),true);
+  assert.equal(savedUnits().length,1);
+  assert.deepEqual(savedActions(),[]);
+});
+
+test("War Fronts rejects unavailable native commands without queueing a fallback formation",async()=>{
+  await reset();
+  setActiveFeatures({fronts:{battlefields:true}},{});
+  for (const type of ["Infantry","NAVAL"]) {
+    const reply=await deployUnit({...deployment,type,lng:NaN});
+    assert.equal(reply.ok,false);
+    assert.ok(reply.error);
+  }
+  assert.equal(savedUnits().length,1);
+  assert.deepEqual(savedActions(),[]);
+});
+
+test("Training and fitting out end on the native readiness date",async()=>{
+  await reset();
+  setActiveFeatures({fronts:{battlefields:true}},{});
+  const wing={type:"air",commissionedOn:"1940-06-01"};
+  const guard={type:"infantry",frontService:{kind:"recruit",readyOn:"1940-06-04"}};
+  assert.equal(unitReadyOn(wing,"1940-06-02"),"1940-06-08");
+  assert.equal(unitReadyOn(wing,"1940-06-08"),null);
+  assert.equal(unitReadyOn({...fleet,commissionedOn:"1940-06-01"},"1940-06-02"),"1940-06-11");
+  assert.equal(unitReadyOn(guard,"1940-06-03"),"1940-06-04");
+  assert.equal(unitReadyOn(guard,"1940-06-04"),null);
+  setActiveFeatures({fronts:{battlefields:false}},{});
+  assert.equal(unitReadyOn(wing,"1940-06-02"),null);
+});
+
+test("Naval falls back to one pending request only when War Fronts is off",async()=>{
+  await reset();
+  assert.deepEqual(await deployUnit({...deployment,type:" NAVAL ",name:"South Fleet"}),{ok:true});
+  assert.equal(savedUnits().length,2);
+  assert.equal(savedUnits()[1].type,"naval");
+  assert.equal(savedUnits()[1].status,"pending");
+  assert.equal(savedActions().length,1);
+});
+
+test("with battlefields disabled, deployment queues the pending unit and request", async () => {
   await reset();
   assert.deepEqual(await deployUnit(deployment), { ok: true });
   const unit = savedUnits().find((entry) => entry.name === "1st Division");

@@ -1,26 +1,19 @@
 /*! Open Historia — the war room's Deploy Aircraft: where it is wired: tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Run: node --test src/Game/GameUI/warRoomAircraft.test.js
 //
-// What an air strike is and does is tested where it lives (runtime/fronts/
-// airStrike.test.js; Game/AI/airStrikeTurn.test.js). This is the war room's
-// hold on it: the key on the rail, the plate beside it, the click on the map
-// and the ring that follows the pointer, the op sent through the war room's
-// seam, the request a shared game carries, and what each player is shown.
-// The components cannot be loaded under plain node, so where they are wired is
-// read as text.
-
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MAP_LAYER_ORDER } from "../Map/mapLayerOrder.js";
 import { WAR_ROOM_TOOLS, closeWarRoom, getWarRoom, openWarRoom, setWarRoom, takeTool } from "../Map/warRoomStore.js";
-import { airFeatures } from "../Map/warRoomMarks.js";
 import { PLAYER_REQUESTS } from "../../multiplayer/game/messages.js";
 import { validate } from "../../multiplayer/protocol/validate.js";
 import { PUBLIC_WORLD_KEYS, projectWorld } from "../../multiplayer/host/projection.js";
+import { normalizeAirStrikes, resolveAirStrikes, withTroopHits } from "../../runtime/fronts/airStrike.js";
+import { AIR_PRIORITIES } from "../../runtime/fronts/airCampaign.js";
+import { airDebrief, airObservedMovement, airPicture } from "./warAirMission.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (relative) => fs.readFileSync(path.join(here, relative), "utf8").replace(/\r\n/g, "\n");
@@ -28,152 +21,205 @@ const rail = read("warRoomRail.jsx");
 const panel = read("warRoom.jsx");
 const plate = read("warRoomAircraft.jsx");
 const tools = read("../Map/WarRoomTools.jsx");
-const marks = read("../Map/WarRoomMarks.jsx");
 const writes = read("../../runtime/warRoomWrites.js");
 const host = read("../../multiplayer/host/gameHost.js");
 
-test("the rail has an Aircraft key beside Deploy, only where the scenario has air units", () => {
-  assert.match(rail, /onClick=\{\(\) => onTool\("deploy"\)\}><DeployIcon \/><\/RailKey>\s*\{\/\*[^*]*\*\/\}\s*\{aircraft && <RailKey label="Aircraft" title="Deploy Aircraft: [^"]*" on=\{aircraftOut \|\| tool === "aircraft"\} disabled=\{wings === 0\} onClick=\{onAircraft\}>/);
-  assert.match(rail, /tool === "aircraft" && <>Click what the air unit is to strike\. Its bombs fall inside the ring, on your own troops there too\./);
-  // The panel: the key's plate, which shuts the fleets' (and theirs shuts it).
-  assert.match(panel, /aircraft=\{aircraft\}\s*wings=\{wings\.length\}\s*aircraftOut=\{aircraftOut\}\s*onAircraft=\{\(\) => setWarRoom\(\{ aircraft: !getWarRoom\(\)\.aircraft, fleets: false \}\)\}/);
-  assert.match(panel, /const aircraft = airOn\(\);/);
-  // The whole world, so that a front's air arm is counted (airArmsOf reads the battlefields).
-  assert.match(panel, /const wings = useMemo\(\(\) => \(aircraft \? airUnitsOf\(world, game\.country\) : \[\]\), \[aircraft, world, game\.country\]\);/);
-  assert.match(panel, /\{railShown && !draft && !fleetsOut && aircraftOut && \(\s*<AircraftPlate/);
-  assert.match(panel, /<AircraftList orders=\{strikesWaiting\} flown=\{strikesFlown\} names=\{wingName\} onPick=\{pickWing\} \/>/);
-});
-
-test("the plate: an air unit picked out, what it strikes, and the key that takes up the tool; a strike called off", () => {
-  assert.match(plate, /export const STRIKE_KINDS = Object\.freeze\(\["troops", "structure", "city"\]\);/);
-  assert.match(plate, /onClick=\{\(\) => onKind\(entry\)\}/);
-  assert.match(plate, /onClick=\{onAim\}/);
-  assert.match(plate, /onClick=\{\(\) => onCallOff\(wing\.id\)\}/);
-  assert.match(panel, /onAim=\{\(\) => takeTool\("aircraft"\)\}/);
-  assert.match(panel, /onCallOff=\{\(unit\) => orderWith\(sendAirStrikeOp, \{ op: "unairstrike", unit \}\)\}/);
-  // Every outcome is said.
-  for (const outcome of ["unopposed", "through", "partly", "turned back", "out of reach"]) assert.ok(plate.includes(`strike.outcome === "${outcome}"`), outcome);
-  // Names are the game's own text: not translated.
-  assert.match(plate, /<span data-no-translate style=\{\{ flex: 1, [^}]*\}\}>\{entry\.name\}<\/span>/);
-  assert.match(plate, /const TargetName = \(\{ order \}\) => <span data-no-translate>/);
-});
-
-test("the tool: a click names what is struck, a drag moves the map, and a ring the size of the blast follows the pointer", () => {
-  assert.ok(WAR_ROOM_TOOLS.includes("aircraft"));
+test("Air operations opens without an existing wing and no longer arms a map tool", () => {
+  const dock = read("warDock.jsx");
+  assert.match(dock, /icon="air" active=\{air\} disabled=\{drafted\}/);
+  assert.match(rail, /label="Aircraft" title="Air operations" on=\{aircraftOut\}/);
+  assert.match(panel, /const atHome = !record \|\| record\.home;/);
+  assert.match(panel, /railShown && !atHome && !draft && !fleetsOut && aircraft && aircraftOut && \(\s*<AircraftPlate/);
+  assert.match(panel, /const homeAir = open && !reviewing && atHome && aircraft && !shared && world && activeGame\?\.id;/);
+  assert.match(panel, /homeAir && aircraftOut && !draft && !fleetsOut && \(!isMobile \|\| foldedNow\) && \(\s*<HomeAircraftPlate/);
+  assert.doesNotMatch(plate + tools + panel + dock + rail, /strikeRadius|strikeKind|data-oh-war-room-aim|takeTool\("aircraft"\)|op: "airstrike"|tool === "aircraft"/);
+  assert.ok(!WAR_ROOM_TOOLS.includes("aircraft"));
+  openWarRoom("North", 0);
   try {
-    openWarRoom("The Front", 0);
     takeTool("aircraft");
-    assert.equal(getWarRoom().tool, "aircraft");
-    takeTool("aircraft");
-    assert.equal(getWarRoom().tool, "pan", "taken up again, it is put down");
-    setWarRoom({ aircraft: true, wing: "u1", strikeKind: "city", blast: 20 });
-    assert.deepEqual([getWarRoom().aircraft, getWarRoom().wing, getWarRoom().strikeKind, getWarRoom().blast], [true, "u1", "city", 20]);
-  } finally {
-    closeWarRoom();
-  }
-  assert.deepEqual([getWarRoom().aircraft, getWarRoom().wing, getWarRoom().strikeKind], [false, "", "troops"], "shut, it forgets");
-  assert.match(tools, /if \(tool === "aircraft"\) \{\s*if \(\(done\.moved \?\? 0\) >= CLICK_PX\) return;[\s\S]*?reportWarRoomWay\("aircraft", \[\[unwrapLng\(place\.lng, 0\), place\.lat\]\], \{ wing, kind: strikeKind, radius: strikeRadius \}\);/);
-  assert.match(tools, /if \(tool === "aircraft"\) setAim\(ringAt\(at\(event\)\)\);/);
-  assert.match(tools, /const km = Number\(getWarRoom\(\)\.blast\);/);
-  assert.match(tools, /<circle cx=\{aim\.x\} cy=\{aim\.y\} r=\{aim\.r\} fill="rgba\(43, 193, 243, 0\.14\)" stroke=\{ACCENT\}/);
-  // The panel sends what was clicked: troops there, the structure or the city nearest it.
-  assert.match(panel, /\} else if \(drawn === "aircraft" && extra\?\.wing && way\[0\]\) \{[\s\S]*?await orderWith\(sendAirStrikeOp, \{ \.\.\.\(await strikeAtRef\.current\(extra\.wing, extra\.kind, way\[0\]\)\), radius: strikeRadiusOf\(extra\.radius\) \}\);/);
-  assert.match(panel, /return \{ op: "airstrike", unit, kind: "troops", to: \[lng, lat\], battlefield: name, target: placeNear\(lng, lat\) \};/);
-  assert.match(panel, /const found = near\(strikableStructures\(world, game\.country\)\);/);
-  assert.match(panel, /const country = enemies\.find\(\(name\) => chart\?\.holds\?\.\(name, Number\(city\.lng\), Number\(city\.lat\)\) === true\)/);
-  // The ring is as wide as the strike radius set.
-  assert.match(panel, /setWarRoom\(\{ blast: airBlast \* strikeRadiusOf\(strikeRadius\) \}\)/);
+    assert.equal(getWarRoom().tool, "pan");
+    setWarRoom({ aircraft: true, airspace: { front: "North" } });
+    setWarRoom({ reviewDay: 0 });
+    assert.equal(getWarRoom().aircraft, false);
+    assert.equal(getWarRoom().airspace, null);
+  } finally { closeWarRoom(); }
 });
 
-test("the strike radius: a slider with no figure, carried by the click, a waiting strike ordered again once it is let go; shut, it forgets", () => {
-  try {
-    openWarRoom("The Front", 0);
-    assert.deepEqual([getWarRoom().strikeRadius, getWarRoom().sizing], [1, false], "the default: the strike as it always was");
-    setWarRoom({ strikeRadius: 0.65, sizing: true });
-    assert.deepEqual([getWarRoom().strikeRadius, getWarRoom().sizing], [0.65, true]);
-  } finally {
-    closeWarRoom();
-  }
-  assert.deepEqual([getWarRoom().strikeRadius, getWarRoom().sizing], [1, false]);
-  // "make the bombing radius be a slider not buttons, and dont have it actually say how big it is, just the visual
-  // circle" (the owner, 2026-11-09): a range from the least radius to the most in the engine's steps, and no
-  // kilometres, no figure, no keys.
-  assert.match(plate, /<RadiusSlider radius=\{radius\} disabled=\{radiusLocked \|\| wing\.pending\} onRadius=\{onRadius\} onRadiusSet=\{onRadiusSet\} onSizing=\{onSizing\} \/>/);
-  // Held only while a turn runs: not while one of its own orders is sent, which would take the keyboard's focus off it.
-  assert.match(panel, /locked=\{locked\}\s*radiusLocked=\{turnRunning\}/);
-  assert.match(plate, /type="range"\s*aria-label="Strike radius"[\s\S]*?min=\{AIR_STRIKE_RADIUS_LEAST\}\s*max=\{AIR_STRIKE_RADIUS_MOST\}\s*step=\{AIR_STRIKE_RADIUS_STEP\}\s*value=\{radius\}/);
-  assert.doesNotMatch(plate, /AIR_STRIKE_RADII|role="radiogroup" aria-label="Strike radius"|blast \* /, "no keys and no kilometres");
-  assert.doesNotMatch(plate, /aria-valuetext/, "nor a size read out");
-  assert.match(plate, /style=\{\{ accentColor: RED, cursor: disabled \? "default" : "pointer", margin: 0, width: "100%" \}\}/, "styled as the game's other sliders, in the war room's red");
-  assert.match(plate, /\{blast > 0 && \(/, "none in an era whose bombs fall nowhere");
-  // As it moves the store follows (and the circles with it); let go, the order; pointed at, held or focused, the circle.
-  assert.match(plate, /onChange=\{\(event\) => onRadius\(Number\(event\.target\.value\)\)\}/);
-  assert.match(plate, /window\.addEventListener\("pointerup", letGo\);/, "a drag let go off the slider still sets it");
-  assert.match(plate, /onKeyUp=\{\(\) => onRadiusSet\(valueOf\(\)\)\}/);
-  assert.match(plate, /onPointerEnter=\{\(\) => \{\s*pointing\.current = true;\s*onSizing\(true\);/);
-  assert.match(plate, /useEffect\(\(\) => \(\) => latest\.current\.onSizing\(false\), \[\]\);/, "taken away, it leaves no circle behind");
-  assert.match(panel, /onRadius=\{setStrikeRadius\}\s*onRadiusSet=\{orderStrikeRadius\}\s*onSizing=\{\(sizing\) => setWarRoom\(\{ sizing \}\)\}/);
-  assert.match(panel, /radius=\{strikeRadiusOf\(strikeRadius\)\}\s*blast=\{airBlast\}/);
-  assert.match(panel, /const setStrikeRadius = \(radius\) => setWarRoom\(\{ strikeRadius: strikeRadiusOf\(radius\) \}\);/);
-  // A strike waiting is ordered again at the same target with the radius set, and its own radius is shown when picked.
-  assert.match(panel, /const orderStrikeRadius = async \(radius\) => \{[\s\S]*?const done = await orderWith\(sendAirStrikeOp, \{\s*op: "airstrike",\s*unit: order\.unit,\s*kind: order\.kind,\s*to: \[order\.lng, order\.lat\],[\s\S]*?radius: strikeRadiusOf\(radius\),\s*\}\);\s*if \(!done\) setWarRoom\(\{ strikeRadius: strikeRadiusOf\(order\.radius\) \}\);/);
-  assert.match(panel, /if \(pickedOrderRadius > 0\) setWarRoom\(\{ strikeRadius: pickedOrderRadius \}\);/);
-  // On the map each ring is as wide as its own strike's radius, any radius between.
-  const ring = (radius) => {
-    const [feature] = airFeatures({ blast: 20, orders: [{ lng: 22, lat: 0, ...(radius ? { radius } : {}) }] }).features;
-    return Math.max(...feature.geometry.coordinates[0].map(([lng]) => lng)) - 22;
+test("standing priorities and saved cancellations use guarded commands for this game and actor", () => {
+  assert.deepEqual([...plate.matchAll(/<option value="(\w+)"/g)].map((match) => match[1]), AIR_PRIORITIES);
+  assert.match(plate, /value=\{priority\} disabled=\{locked \|\| !available\}/);
+  assert.match(plate, /active && !shared && reach > 0/);
+  assert.match(panel, /locked=\{locked \|\| issuingRoutes \|\| !localPlanning\}/);
+  assert.match(panel, /orderWith\(sendAirPriorityOp, \{ op: "airpriority", battlefield: record.name, priority \}\)/);
+  assert.match(panel, /orderWith\(sendAirStrikeOp, \{ op: "unairstrike", unit \}\)/);
+  assert.match(panel, /await send\(op, \{[^}]+expectedActor: actorStamp\(game\), expectedGameId: activeGame\?\.id/);
+  assert.match(panel, /normalizeAirStrikeOrders\(world\?\.airStrikeOrders\)\.filter\(mine\)/);
+  assert.match(plate, /onCallOff\(order\.unit\)/);
+});
+
+test("one side's public power margin and day effects are distinct from a country's turn and assignments", () => {
+  const record = {
+    name: "Northern Front", sides: [["B"], ["A", "C"]],
+    brief: { air: {
+      holds: 1, superiority: 0.6, wings: [3, 5], sorties: [4, 5], losses: [10, 4.3],
+      missions: ["intercept", "support"], effects: [{ intercept: 0.2 }, { support: 0.1, recon: 0.02 }],
+    } },
   };
-  assert.ok(Math.abs(ring(2) / ring() - 2) < 0.01 && Math.abs(ring(0.5) / ring() - 0.5) < 0.01, `${ring(0.5)} ${ring()} ${ring(2)}`);
-  assert.ok(Math.abs(ring(1.35) / ring() - 1.35) < 0.01, `${ring(1.35)} ${ring()}`);
+  const campaign = {
+    priorities: [
+      { owner: "C", battlefield: "Northern Front", priority: "intercept" },
+      { owner: "A", battlefield: "South", priority: "defense" },
+      { owner: "a", battlefield: "northern front", priority: "support" },
+    ],
+    wings: [
+      { owner: "B", id: "private", battlefield: "Northern Front", mission: "intercept" },
+      { owner: "C", id: "private-ally", battlefield: "Northern Front", mission: "support" },
+      { owner: "A", id: "flight", battlefield: "Northern Front", mission: "recon", strength: 68, sorties: 42 },
+      { owner: "A", id: "patrol", station: "port", mission: "naval", strength: 71 },
+      { owner: "A", id: "standby", mission: "reserve", strength: 0, reason: "depleted" },
+    ],
+    report: [
+      { owner: "A", battlefield: "Northern Front", mission: "support", sorties: 27, loss: 3.2 },
+      { owner: "B", station: "private", mission: "defense", sorties: 9, loss: 1.1 },
+    ],
+  };
+  const units = [
+    { ownerCode: "A", type: "air", id: "flight", name: "Falcon" },
+    { ownerCode: "B", type: "air", id: "flight", name: "private" },
+  ];
+  const picture = airPicture({ campaign, country: " A ", record, side: 1, units });
+  assert.equal(picture.priority, "support");
+  assert.deepEqual(picture.sides.map((s) => s.sorties), [5, 4]);
+  assert.deepEqual(picture.sides.map((s) => s.loss), [4.3, 10]);
+  assert.equal(picture.share, 80);
+  assert.deepEqual(picture.effects, { support: 0.1, recon: 0.02 });
+  assert.deepEqual(picture.local.map((w) => w.name), ["Falcon"]);
+  assert.deepEqual(picture.away.map((w) => w.id), ["patrol", "standby"]);
+  assert.equal(picture.away[1].reason, "depleted");
+  assert.deepEqual(picture.report.map((r) => r.sorties), [27]);
+  assert.ok(!JSON.stringify(picture).includes("private"));
+  const opposing = airPicture({ campaign, country: "B", record, side: 0 });
+  assert.equal(opposing.priority, "auto");
+  assert.equal(opposing.share, 20);
+  assert.deepEqual(opposing.sides[1].names, ["A", "C"]);
+  record.brief.air.superiority = 0;
+  assert.equal(airPicture({ campaign, country: "A", record, side: 1 }).share, 50);
 });
 
-test("the circles follow the slider: the strike waiting, the pointer's ring, and one shown while it is set with none waiting", () => {
-  // The strike waiting for the air unit picked out is drawn at the radius on the slider.
-  assert.match(marks, /const orders = normalizeAirStrikeOrders\(strikeOrders\)\.filter\(mine\)\.map\(\(order\) => \(unit && order\.unit === wing \? \{ \.\.\.order, radius: strikeRadius \} : order\)\);/);
-  // With none waiting, a circle stands in the open middle of the map while the slider is being set.
-  assert.match(marks, /if \(unit && sizing && blast > 0 && !orders\.some\(\(order\) => order\.unit === wing\)\) \{/);
-  assert.match(marks, /sizing: sizingAt,/);
-  assert.equal(marks.split('filter={["any", IS("aim"), IS("struck"), IS("sizing")]}').length - 1, 2, "drawn as a strike's circle is, fill and edge");
-  const data = airFeatures({ blast: 20, sizing: { lng: 10, lat: 0, radius: 2 } });
-  assert.deepEqual(data.features.map((feature) => feature.properties.what), ["sizing"], "a circle and no target in it");
-  assert.equal(data.features[0].properties.colour, "#2bc1f3");
-  const east = Math.max(...data.features[0].geometry.coordinates[0].map(([lng]) => lng)) - 10;
-  const usual = Math.max(...airFeatures({ blast: 20, sizing: { lng: 10, lat: 0 } }).features[0].geometry.coordinates[0].map(([lng]) => lng)) - 10;
-  assert.ok(Math.abs(east / usual - 2) < 0.01, `${east} ${usual}`);
-  assert.equal(airFeatures({ blast: 20, sizing: null }).features.length, 0);
-  // The pointer's ring grows and shrinks where it stands when the radius changes (the store's blast).
-  assert.match(tools, /const blast = useWarRoom\(\(state\) => state\.blast\);/);
-  assert.match(tools, /useEffect\(\(\) => \{\s*setAim\(\(now\) => \(now && ringAtRef\.current \? ringAtRef\.current\(\[now\.x, now\.y\]\) : now\)\);\s*\}, \[blast\]\);/);
-  assert.match(tools, /ringAtRef\.current = ringAt;/);
+test("saves without a daily report or campaign do not invent aircraft or results", () => {
+  const picture = airPicture({ country: "A", record: { name: "Front" }, side: 0 });
+  assert.equal(picture.priority, "auto");
+  assert.equal(picture.share, null);
+  assert.equal(picture.effects, null);
+  assert.equal(picture.sides[0].sorties, null);
+  assert.deepEqual(picture.local, []);
+  assert.deepEqual(picture.away, []);
+  assert.deepEqual(picture.report, []);
 });
 
-test("on the map: the reach of the air unit picked out, and rings where the bombs of each strike fall, under the units' counters", () => {
-  const ids = ["warroom-air-reach", "warroom-air-blast", "warroom-air-edge", "warroom-air-target"];
-  const index = (id) => MAP_LAYER_ORDER.indexOf(id);
-  for (const id of ids) {
-    assert.match(marks, new RegExp(`id="${id}"`));
-    assert.ok(index(id) > index("warroom-fleets-ring") && index(id) < index("units-fill"), id);
-  }
-  const data = airFeatures({
-    wing: { lng: 20, lat: 50 },
-    reach: 900,
-    blast: 20,
-    orders: [{ lng: 22, lat: 50 }],
-    flown: [{ lng: 23, lat: 50, outcome: "through" }, { lng: 24, lat: 50, outcome: "turned back" }, { lng: 25, lat: 50, outcome: "gone" }],
+test("before the first daily report only known friendly aircraft can be inspected", () => {
+  const clean = { ownerCode: "A", id: "flight", type: "air", lng: 1, lat: 2, strength: 95 };
+  const picture = airPicture({
+    country: "A", record: { name: "Front" }, side: 0,
+    units: [clean, { ...clean, ownerCode: "B" }, { ...clean, type: "navy" }, { ...clean, status: "defeated" }],
   });
-  const whats = data.features.map((feature) => feature.properties.what);
-  assert.deepEqual(whats, ["reach", "aim", "aim-at", "struck", "struck-at", "struck", "struck-at"]);
-  // Waiting in the accent; what got through in red, what turned back in grey. No purple.
-  const colours = data.features.map((feature) => feature.properties.colour);
-  assert.deepEqual([...new Set(colours)], ["#2bc1f3", "#e0454d", "#9aa3ad"]);
-  assert.equal(airFeatures({ blast: 20 }).features.length, 0);
+  assert.equal(picture.away.length, 1);
+  assert.equal(picture.away[0].mission, "pending");
+  assert.equal(picture.away[0].strength, 95);
+  assert.equal(picture.away[0].targetLng, undefined);
+});
+
+test("a paid wing appears as training after the daily report without adding national aircraft",()=>{
+  const date="2026-01-03", country="A", record={name:"East",asOf:date};
+  const wing={type:"air",name:"New wing",id:"unit-9",ownerCode:country,lng:21,lat:56,strength:100,
+    frontService:{kind:"wing",readyOn:"2026-01-10"}};
+  const campaign={asOf:date,wings:[{owner:"A",id:"flying",aircraft:8,ready:5,battlefield:"East"}]};
+  const result=airPicture({campaign,record,country,side:0,units:[wing,wing,{...wing,id:"secret",covert:true},{...wing,id:"foreign",ownerCode:"B"}]});
+  assert.equal(result.local.length,1);
+  assert.equal(result.away.length,1);
+  assert.equal(result.away[0].trainingUntil,"2026-01-10");
+  assert.equal(result.away[0].aircraft,undefined);
+  assert.equal(airPicture({campaign,record,country,side:0,units:[wing],date:"2026-01-10"}).away[0].trainingUntil,null);
+});
+
+test("only successful own reconnaissance can reveal a current movement on this front", () => {
+  const date = "2030-07-14";
+  const wing = { owner: "A", battlefield: "North", mission: "recon", sorties: 2 };
+  const air = { wings: [3, 0], sorties: [2, 0], effects: [{ recon: 0.02 }, {}] };
+  const record = { name: "North", asOf: date, status: "active", brief: { air } };
+  const campaign = { asOf: date, wings: [wing] };
+  const seen = (c = campaign, r = record, day = date) => airObservedMovement(c, r, 0, "a", day);
+  assert.equal(seen(), true);
+  for (const patch of [{ owner: "Ally" }, { mission: "support" }, { battlefield: "East" }, { sorties: 0 }, { reason: "weather" }]) {
+    assert.equal(seen({ ...campaign, wings: [{ ...wing, ...patch }] }), false);
+  }
+  assert.equal(seen({ ...campaign, asOf: "2030-07-13" }), false);
+  assert.equal(seen(campaign, { ...record, asOf: "2030-07-13" }), false);
+  assert.equal(seen(campaign, record, "2030-07-15"), false);
+  assert.equal(seen(campaign, { ...record, status: "frozen" }), false);
+  assert.equal(seen(campaign, { ...record, brief: { air: { ...air, effects: [{ recon: 0 }] } } }), false);
+  assert.equal(seen(null), false, "a missing private roster is not evidence of a flight");
+  assert.equal(seen(null, { brief: { air: { wings: [1, 0] } } }), true, "legacy report");
+  assert.match(panel, /if \(intel.sources.length > 0\) return \{ ...plan, by: "agent" \};[\s\S]*?airObservedMovement/);
+  assert.match(panel, /\{ at: plan.at, n: plan.n, by: "air" \}/);
+});
+
+test("an order that never flew has no sortie report, a turned-back wing has no ground effects", () => {
+  const wing = { id: "bombers", type: "air", ownerCode: "Aland", lng: 21, lat: 51, airRole: "bomber", strength: 20 };
+  const order = { id: "s1", unit: wing.id, owner: wing.ownerCode, country: "Borduria", kind: "structure", marker: "m", lng: 23, lat: 51 };
+  const result = (units, target = order) => resolveAirStrikes({
+    seed: "campaign|2|2024-03-01", wars: [{ sideA: ["Aland"], sideB: ["Borduria"] }],
+    units, orders: [target], markers: [{ id: "m", ownerCode: "Borduria", lng: target.lng, lat: target.lat, status: "damaged" }],
+  }).strikes[0];
+  const gone = result([]);
+  const far = result([wing], { ...order, lng: -100 });
+  assert.equal(gone.outcome, "gone");
+  assert.equal(far.outcome, "out of reach");
+  for (const strike of [gone, far]) {
+    assert.ok(strike.sorties > 0);
+    assert.deepEqual(airDebrief(strike), { flew: false, reached: false, friendly: 0, other: 0 });
+  }
+  const guards = Array.from({ length: 3 }, (_, at) => ({
+    ...wing, id: `guard-${at}`, ownerCode: "Borduria", lng: 23.5, airRole: "fighter", strength: 100,
+  }));
+  const denied = result([wing, ...guards]);
+  assert.equal(denied.outcome, "turned back");
+  assert.equal(denied.status, "damaged", "the previous status survives this attempt");
+  assert.ok(denied.intercepted.length && denied.lost);
+  assert.deepEqual(airDebrief(denied), { flew: true, reached: false, friendly: 0, other: 0 });
+  assert.match(plate, /if \(!flew\) return null;/);
+  assert.match(plate, /\{reached && <>\s*\{strike\.kind === "structure"/);
+});
+
+test("the report counts recorded friendly hits, including collateral hits, without inferring troops from target type", () => {
+  const recorded = ["unopposed", "through", "partly"].map((outcome) => ({
+    id: outcome, owner: "A", outcome, kind: "city", lng: 21, lat: 51,
+  }));
+  const notes = recorded.map(({ id }) => ({
+    kind: "airstrike", ref: id, hits: [
+      { country: "A", n: 1, own: true }, { country: "Ally", n: 3, own: true }, { country: "B", n: 2 },
+    ],
+  }));
+  const strikes = normalizeAirStrikes(withTroopHits(recorded, notes));
+  assert.equal(strikes.length, recorded.length);
+  for (const strike of strikes) {
+    assert.deepEqual(airDebrief(strike), { flew: true, reached: true, friendly: 4, other: 2 });
+  }
+  assert.match(plate, /<StrikeReport strike=\{strike\}/);
 });
 
 test("the seam: the host in a shared game, the write queue otherwise, never while a turn runs; the map read for a city", () => {
-  assert.match(writes, /export const sendAirStrikeOp = async \(op, \{ turnRunning = \(\) => false, readChart = async \(\) => null \} = \{\}\) => \{/);
+  assert.match(writes, /export const sendAirStrikeOp = async \(op, \{ turnRunning = \(\) => false, readChart = async \(\) => null, expectedActor, expectedGameId \} = \{\}\) => \{/);
   assert.match(writes, /const apply = \(world, given, context\) => applyAirStrikeOp\(world, given, \{ \.\.\.context, air: activeWars\(\)\.air \}\);/);
   assert.match(writes, /const city = sent\.op === "airstrike" && sent\.kind === "city";\s*await sendHeldToMap\(sent, \{ request: "airstrike", apply, needsChart: city, needsCities: city \}, \{ turnRunning, readChart \}\);/);
-  assert.equal(writes.split("if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);").length - 1, 3, "the strike goes the fleets' way: no seam of its own");
+  const mapWrite = writes.slice(writes.indexOf("const sendHeldToMap ="), writes.indexOf("export const sendFortifyOp ="));
+  assert.match(mapWrite, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\(request, \{ op: sent \}\);[\s\S]*?return;\s*\}\s*if \(turnRunning\(\)\) throw new Error\(TURN_RUNNING_REFUSAL\);\s*const \[chart, cityMap\] = await Promise\.all\(\[/);
+  assert.match(mapWrite, /needsChart \? Promise\.resolve\(\)\.then\(readChart\)[\s\S]*?needsCities \? readJson\(JSON_URLS\.citiesGeojson,[\s\S]*?\]\);[\s\S]*?if \(turnRunning\(\)\) throw new Error\(TURN_RUNNING_REFUSAL\);\s*const game = await readGameData\(\);[\s\S]*?await mutateWorldState\(\(world\) => \{/);
+  const localWrite = writes.slice(writes.indexOf("export const sendWarRoomOp ="), writes.indexOf("const sendHeldToMap ="));
+  assert.match(localWrite, /if \(turnRunning\(\)\) throw new Error\(TURN_RUNNING_REFUSAL\);[\s\S]*?await mutateWorldState\(async \(world\) => \{/);
+  const strikeWrite = writes.slice(writes.indexOf("export const sendAirStrikeOp ="), writes.indexOf("const sendAirChange ="));
+  assert.doesNotMatch(strikeWrite, /mutateWorldState|requestFromHost/, "strikes use the same guarded map write as fleets");
+  assert.match(strikeWrite, /sent.op === "unairstrike"[\s\S]*?return sendAirChange\(sent, \{ turnRunning, expectedActor, expectedGameId \}, apply\)/);
   // The host: the seat's own country, its own map, and not in a scenario without
   // air units; in the host's one order, so a strike given while a round is
   // resolved waits behind it and is the next round's (host/worldQueue.js).

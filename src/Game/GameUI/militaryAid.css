@@ -1,0 +1,42 @@
+/* Reuse the War overview dialog, typography, controls and native focus trap. */
+button.ef-aid-open {
+  display:flex; align-items:center; gap:.56em; width:100%; min-height:2.55em;
+  margin:.28em 0; padding:.48em .65em; color:#e7d4a0; text-align:left;
+  font:600 .91em/1.35 Montserrat,"Segoe UI",sans-serif;
+  background:#182f33; border:1px solid #395458; border-radius:3px; cursor:pointer;
+}
+button.ef-aid-open:hover, button.ef-aid-open:focus-visible { background:#29484b; color:#fbf5e7 }
+.ef-aid-open span {margin-left:auto;color:#adc1bf}
+button.ef-aid-chat { width:fit-content; min-height:2em; font-size:.62rem; margin:.1rem 0 .4rem; }
+dialog.ewh.ef-aid { width:min(37em,94vw); }
+.ef-aid .ewh-page>header {padding:.78em 1.15em;color:var(--gold)}
+.ef-aid .ewh-page>header h2 {white-space:normal;font-size:1.75em}
+.ef-aid section {padding:1.05em 1.35em 1.2em}
+.ef-aid-heading,.ef-aid-forecast>div,.ef-aid-history>div {display:flex;align-items:center;justify-content:space-between;gap:1em}
+.ef-aid-heading {flex-wrap:wrap}
+.ef-aid-heading span,.ef-aid-forecast>div {color:var(--muted);font-size:.9em}
+.ef-aid-heading span {flex:1 1 11em}
+.ef-aid-heading:first-child span {text-align:right}
+.ef-aid b {color:var(--paper);font-weight:600}
+.ef-aid label {display:block;margin:1.2em 0 .7em;color:var(--muted);font-size:.92em}
+.ewh.ef-aid select {display:block;margin-top:.4em;max-width:100%;width:100%;font-size:1.08em;color:var(--paper)}
+.ef-aid-kits {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45em}
+.ewh .ef-aid-kits button {border-color:var(--line);justify-content:flex-start;font-size:.92em;text-align:left}
+.ewh .ef-aid-kits button[aria-pressed=true] {border-color:var(--gold);background:#253e3c;color:var(--gold)}
+.ef-aid-kits small {margin-left:auto}
+.ef-aid-forecast {padding:.75em 0 1em;margin-bottom:1em;border-bottom:1px solid var(--line)}
+.ef-aid p {font-size:.93em;margin:.4em 0 .75em;line-height:1.5}
+.ef-aid [role=status] {color:#9cddc7}
+.ef-aid [role=alert] {color:#f39985}
+.ewh button.ef-aid-send {color:#172126;background:var(--gold);font-size:.94em;padding:.75em 1em}
+.ewh button.ef-aid-send:hover:enabled {background:#f3d996;color:#121d20}
+.ef-aid-history {margin-top:1.2em}
+.ef-aid-history h3 {font-size:1.4em;margin-bottom:.3em}
+.ef-aid-history>div {border-top:1px solid var(--line);padding:.7em 0;font-size:.9em}
+.ef-aid-history>div>div:last-child {color:#9cddc7;text-align:right}
+.ef-aid-history small {display:block;color:var(--muted);font-size:.92em}
+@media (max-width:510px) {
+  .ef-aid-kits {grid-template-columns:1fr}
+  .ef-aid .ewh-page>header h2 {font-size:1.52em}
+  .ef-aid-heading:first-child span {text-align:left}
+}

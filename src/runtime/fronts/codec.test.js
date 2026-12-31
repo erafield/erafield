@@ -108,6 +108,19 @@ test("a troop is seven letters and comes back to the precision it is kept at", (
   assert.ok(1 / TROOP_UNITS <= 0.0625);
 });
 
+test("compact troops reserve zero for casualties in narrow and wide rosters", () => {
+  const cutoff = 50 / 63;
+  const strengths = [0, Number.MIN_VALUE, cutoff - 0.0001, cutoff, 20, 100];
+  for (const owner of [0, 8]) {
+    const packed = encodeTroops(strengths.map((strength) => ({ strength, owner })));
+    const decoded = decodeTroops(packed);
+    assert.deepEqual(decoded.map((troop) => troop.strength),
+      [0, 100 / 63, 100 / 63, 100 / 63, 1300 / 63, 100]);
+    assert.ok(decoded.every((troop) => troop.owner === owner));
+    assert.equal(encodeTroops(decoded), packed);
+  }
+});
+
 test("the drawn line comes back to a thirty-second of a cell, strand by strand", () => {
   const strands = [
     { closed: false, points: [[1, 1], [1.5, 2.25], [1.53125, 9], [30, 9.5]], flags: [LINE_QUIET, LINE_QUIET, LINE_PUSHED_BY_A, LINE_PUSHED_BY_A] },

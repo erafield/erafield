@@ -81,16 +81,20 @@ test("its forces at home go where a route is drawn for them over its own land, a
   assert.ok(moved.every((troop) => troop.lng < 24), "and never past the border");
 });
 
-test("a route into another country's land is the war with it beginning, and those near its battlefield fight on it", () => {
+test("a route cannot start a war, and a separate declaration draws nearby troops once", () => {
   const home = homeOf(runFronts(peace({ moments: [callUp()] })));
   const troops = troopsAt(home);
   // The ones round Eastham, near the border, sent into Borduria.
   const near = troops.filter((troop) => troop.lng > 22.4).map((troop) => troop.index);
   assert.ok(near.length > 0);
-  const routed = applyWarRoomOp([home], { op: "route", battlefield: home.name, troops: near, way: [[23.6, 51.4], [25, 51.4]] }, { player: "Aland" }).record;
-  const result = runFronts(peace({ battlefields: [routed], days: 1 }));
-  assert.equal(result.starts.length, 1);
-  assert.deepEqual([result.starts[0].attacker, result.starts[0].defender], ["Aland", "Borduria"]);
+  const routed = applyWarRoomOp([home], { op: "route", battlefield: home.name, troops: near, way: [[23.6, 51.4], [25, 51.4]] }, { player: "Aland" });
+  assert.ok(routed.error);
+  const old = applyWarRoomOp([home], { op: "route", battlefield: home.name, troops: near, way: [[23.6, 51.4], [23.8, 51.4]] }, { player: "Aland" }).record;
+  old.orders[0].way[1] = [25, 51.4];
+  const saved = runFronts(peace({ battlefields: [old], days: 1 }));
+  assert.equal(saved.starts.length, 0);
+  assert.ok(troopsAt(homeOf(saved)).every(t => t.lng < 24));
+  const result = runFronts(peace({ battlefields: [home], wars: frontInput(sheet()).wars, days: 1 }));
   const front = result.battlefields.find((record) => record.status === "active");
   assert.ok(front, "its battlefield opened");
   const side = front.sides.findIndex((members) => members.includes("Aland"));

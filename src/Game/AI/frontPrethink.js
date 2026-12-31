@@ -34,6 +34,11 @@ export const prethinkLengths = (first) => {
   return [days, ...PRETHINK_HORIZONS.filter((horizon) => horizon > days)];
 };
 
+// Always try the player's usual skip. Before starting a longer background job,
+// estimate its cost at the observed rate. This never limits a requested turn.
+const SPECULATIVE_MS = 5000;
+export const canExtendPrethink = (days, next, elapsed) => elapsed * next / days <= SPECULATIVE_MS;
+
 let timer = null;
 let running = null;
 
@@ -80,9 +85,14 @@ export const scheduleFrontsPrethink = ({ delay = PRETHINK_DELAY_MS, days = 0 } =
     const controller = new AbortController();
     running = controller;
     try {
+      const start = performance.now();
+      let previous = 0;
       for (const length of prethinkLengths(Number(days) > 0 ? days : lastSkipLength())) {
         if (controller.signal.aborted || !mayPrethink()) break;
-        await prethinkFronts({ days: length, signal: controller.signal });
+        if (previous && !canExtendPrethink(previous, length, performance.now() - start)) break;
+        const result = await prethinkFronts({ days: length, signal: controller.signal });
+        if (!result) break;
+        previous = length;
       }
     } catch (error) {
       if (error?.name !== "AbortError") console.warn("[fronts] the next period could not be thought through ahead of time; the skip will do it.", error);

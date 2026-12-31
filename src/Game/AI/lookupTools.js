@@ -20,7 +20,7 @@ import { eventPartyNames } from "./eventParties.js";
 import { readEventPlace } from "./eventPlaces.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
-import { militaryPower } from "../../runtime/militaryPower.js";
+import { militaryOverview } from "../../runtime/militaryOverview.js";
 import { buildPoliticalKnowledgeView, POLITICAL_KNOWLEDGE_LEVELS } from "../../runtime/politicalKnowledge.js";
 import { normalizeInstitutions } from "../../runtime/institutions.js";
 import { isBelief, isProjectOpen } from "../../runtime/projects.js";
@@ -133,7 +133,7 @@ export const LOOKUP_TOOLS = Object.freeze([
     name: "power_info",
     description:
       "One power's situation: regions held, wars it is in, its relations ledger, claims it asserts and claims "
-      + "against it, who directs it or whom it directs (subordinations), reputation, intelligence rating, tags, its authored description, unit count, and recorded statistics including calculated military power when available. "
+      + "against it, subordinations, reputation, intelligence, tags, description, statistics, military potential, map markers and authorised land force totals. "
       + "Use the exact name from list_powers.",
     schema: object("Which power.", { name: text("The power's exact name.") }, ["name"]),
   },
@@ -166,7 +166,7 @@ export const LOOKUP_TOOLS = Object.freeze([
   },
   {
     name: "list_units",
-    description: "Military units on the map (name, type, owner, strength, posture, where), optionally one power's. An order on a unit names it exactly as listed here.",
+    description: "Map markers only. Use power_info for formation totals. Orders name a marker exactly as listed.",
     schema: object("Optional filter.", { owner: text("Optional exact power name.") }),
   },
   {
@@ -449,10 +449,11 @@ const distanceSquared = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
  *   chats     the save's chats
  *   units     [{ id, name, type, ownerCode, strength, posture, regionId, lng, lat }]
  *   player    the player's polity name
+ *   gameDate  the date of the current campaign state, for dated force totals
  *   audience  who is asking (audience.js). Seven of these functions answer from
  *             material a government keeps to itself — chat_history,
  *             spy_network, list_projects, political_actor, institution_info and
- *             the subordinations of power_info and relations_between — and they
+ *             force totals and subordinations in power_info and relations_between — and they
  *             answer only what this audience could know. Every structured task
  *             that carries lookups today is the narrator, so the default is the
  *             narrator; a surface that speaks AS a polity (a leader, an envoy,
@@ -462,7 +463,7 @@ const distanceSquared = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
  *             (server/gameFeatures.js): the world is read without its groups
  *             and their areas, so no answer names one.
  */
-export const buildLookupContext = ({ regions = [], world = {}, cities = [], events = [], chats = [], units = [], player = "", audience = SIMULATION_AUDIENCE, groups = true } = {}) => {
+export const buildLookupContext = ({ regions = [], world = {}, cities = [], events = [], chats = [], units = [], player = "", gameDate = "", startDate = "", audience = SIMULATION_AUDIENCE, groups = true } = {}) => {
   if (!groups) world = { ...world, groups: {}, groupAreas: {} };
   const overrides = world?.regionOwnershipOverrides ?? {};
   const sovereignty = world?.regionSovereigntyOverrides ?? {};
@@ -614,7 +615,7 @@ export const buildLookupContext = ({ regions = [], world = {}, cities = [], even
 
   return {
     rows, byId, regionRef, ownerRows, landless, resolveOwner, areaNamed, territoriesOf, neighboursOf, cityRows, regionOfCity, placeCity, citiesInRegion,
-    world, polities, claimants, sovereignty, events: eventList, chats: array(chats), units: array(units), player: clean(player),
+    world, polities, claimants, sovereignty, events: eventList, chats: array(chats), units: array(units), player: clean(player), gameDate: clean(gameDate), startDate: clean(startDate),
     audience: normalizeAudience(audience),
     ...(groups ? {} : { groupsOff: true }),
   };
@@ -1154,6 +1155,54 @@ const institutionFullBrief = (institution) => {
   };
 };
 
+// Count and list the same markers. Even a hidden marker's existence is
+// private, so require a single known owner for non-simulation lookups.
+const visibleUnitMarkers = context => {
+  if (isSimulationAudience(context.audience)) return context.units;
+  const readers = audiencePolities(context.audience);
+  const viewer = readers.length === 1 ? readers[0] : "";
+  return context.units.filter(unit => !unit?.covert || (viewer && clean(unit.ownerCode) === viewer));
+};
+
+// A map counter and a formation can refer to the same troops. The overview
+// accounts for that overlap and limits private numbers to an entitled reader.
+// Never use the campaign player's identity for a foreign or shared audience.
+const militarySituation = (context, owner) => {
+  const readers = audiencePolities(context.audience);
+  const { country, profile, readiness, forces, modifiers, effects } = militaryOverview(context.world, owner, {
+    date: context.gameDate, startDate: context.startDate,
+    viewer: readers.length === 1 ? readers[0] : "",
+    omniscient: isSimulationAudience(context.audience),
+  });
+  const stats = context.world?.countryStats?.[country] ?? context.world?.countryStats?.[owner];
+  return {
+    // The historical sheet stays unchanged. Supply campaign-day ratings to the reader.
+    ...(stats ? { stats: stats.military && context.world?.warSettings?.militaryModifiers?.length
+      ? { ...stats, military: { ...stats.military,
+        ...Object.fromEntries(["quality", "technology", "land", "air", "sea"]
+          .filter(key => profile.own[key]).map(key => [key, profile.figures[key]])),
+        ...(readiness != null ? { readiness } : {}),
+      } } : stats } : {}),
+    ...(modifiers?.length ? {
+      militaryConditions: modifiers.map(({ name, effects, until }) => ({ name, effects, until })),
+      combinedEffects: effects,
+    } : {}),
+    militaryPower: profile.power,
+    militaryPowerUnit: "national potential score, distinct from troop count",
+    ...(readiness != null && stats?.military?.readiness == null ? { militaryReadiness: readiness } : {}),
+    mapUnitMarkers: visibleUnitMarkers(context).filter(unit => clean(unit?.ownerCode) === owner).length,
+    ...(forces?.formations != null ? { landForces: {
+      formationsIncludingMap: forces.formations,
+      trainedFormations: forces.readyFormations,
+      trainingFormations: forces.trainingFormations,
+      estimatedPersonnel: forces.personnel,
+      availableManpower: forces.reserveMen,
+      standingFormations: forces.standingRemaining,
+      readyForCallUp: forces.standingReady,
+    } } : {}),
+  };
+};
+
 export const executeLookup = (context, name, args = {}) => {
   const a = args && typeof args === "object" ? args : {};
   switch (name) {
@@ -1313,8 +1362,7 @@ export const executeLookup = (context, name, args = {}) => {
         relations,
         claimsAsserted: claimsBy.slice(0, 20),
         claimsAgainstIt: claimsAgainst.slice(0, 20),
-        units: context.units.filter((unit) => clean(unit?.ownerCode) === owner).length,
-        ...(world.countryStats?.[owner] ? { stats: world.countryStats[owner], militaryPower: militaryPower(world,owner), militaryPowerUnit: "equivalent thousands of ordinary soldiers; null means not assessed" } : {}),
+        ...militarySituation(context, owner),
         subordinations: subordinationsFor(context, (row) => sameName(row?.overlord, owner) || sameName(row?.puppet, owner)),
       };
     }
@@ -1373,13 +1421,14 @@ export const executeLookup = (context, name, args = {}) => {
       };
     }
     case "list_units": {
-      let units = context.units;
+      let units = visibleUnitMarkers(context);
       if (clean(a.owner)) {
         const owner = context.resolveOwner(a.owner);
         if (!owner) return unknownPower(context, a.owner);
         units = units.filter((unit) => clean(unit?.ownerCode) === owner);
       }
       return {
+        scope: "map markers only",
         count: units.length,
         units: units.slice(0, 120).map((unit) => ({
           name: clean(unit?.name), type: clean(unit?.type), owner: clean(unit?.ownerCode),

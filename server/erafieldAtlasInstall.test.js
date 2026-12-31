@@ -20,7 +20,7 @@ test("beta factory produces only the native uninstaller and never extracts the g
  assert.match(script,/verify-install.exe" uninstall/);
  assert.throws(()=>setupMapPins(Buffer.from("{}"),"a".repeat(64),"fixture-only"),/Unknown geography/);
 });
-test("Windows offline installation, private login, interruption, bad bytes, repairs, refusal and rollback",{skip:process.platform!=="win32"},t=>{
+test("Windows offline installation, public downloads, private login, interruption, bad bytes, repairs, refusal and rollback",{skip:process.platform!=="win32"},t=>{
  const dir=mkdtempSync(join(tmpdir(),"atlas-"));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const map=row("maps/example","01234567");
@@ -49,7 +49,7 @@ test("Windows offline installation, private login, interruption, bad bytes, repa
  run(csc,["/nologo","/define:ATLAS_BOOTSTRAP","/main:EntryPoint","/out:"+exe,"/resource:"+image+",image.gz",
   "/reference:System.Net.Http.dll","/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll",
   ...inputs,bind,resolve("server/AtlasInstallFixture.cs")],dir);
- for(const mode of ["fresh","resume","digest","corrupt","moved","saves","offline","reuse","upgrade","orphan","stale","decline","foreign","unknown","rollback","path","working","staged","damaged","missing","extra","decline-files","unknown-files","same","repair-rollback","swap-lock","map-repair","map-interrupted","cache-marker"]){
+ for(const mode of ["fresh","public-fresh","resume","digest","corrupt","moved","saves","offline","reuse","upgrade","orphan","stale","decline","foreign","unknown","rollback","path","working","staged","damaged","missing","extra","decline-files","unknown-files","same","repair-rollback","swap-lock","map-repair","map-interrupted","cache-marker"]){
   const sandbox=mkdtempSync(join(dir,"case-"));
   run(exe,[mode],sandbox);
  }

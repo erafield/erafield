@@ -55,6 +55,7 @@
 //
 // Pure, and loads in plain Node.
 
+import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { PUPPET_KINDS, puppetKindLabel } from "./puppets.js";
 import { MAX_WAR_SIDE_MEMBERS, keepOpenRows, cleanWarId } from "./warRecord.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -148,7 +149,9 @@ const normalizeExtras = (raw) => {
   };
 };
 
-export const normalizeTerms = (raw) => ({
+// A truce changes hostilities only. Never default it to a border settlement.
+export const ceasefireOnly = (terms) => terms?.ceasefire === true && Object.keys(terms).length === 1;
+export const normalizeTerms = (raw) => raw?.ceasefire === true ? { ceasefire: true } : ({
   territory: PEACE_TERRITORIES.includes(raw?.territory) ? raw.territory : TERRITORY_RESTORED,
   reparations: normalizePayment(raw?.reparations),
   ...normalizeExtras(raw),
@@ -235,6 +238,7 @@ const ENGLISH_TERMS_WORDS = Object.freeze({ say: fillSlots, word: (text) => text
 export const termsInWords = (terms, words = ENGLISH_TERMS_WORDS) => {
   const { say, word, list: names } = { ...ENGLISH_TERMS_WORDS, ...words };
   const read = normalizeTerms(terms);
+  if (read.ceasefire) return [word("cease fire on acceptance, with no change of control or borders")];
   const ground = read.territory === TERRITORY_AS_HELD ? word("each side keeps the ground it holds") : word("every region goes back to whose it was before the war");
   const payment = read.reparations;
   const parts = [read.annexed ? say("{{country}} is annexed: all its land passes to {{value}}", { country: read.annexed.country, value: read.annexed.by || word("the other side") }) : ground];
@@ -272,6 +276,12 @@ export const normalizePeaceOffer = (raw) => {
   const from = clean(raw.from);
   const to = clean(raw.to);
   if (!id || !warId || !from || !to || fold(from) === fold(to)) return null;
+  // Only an explicitly dated offer uses a calendar deadline. A malformed
+  // deadline must never turn into an extra four rounds of validity.
+  if (raw.terms?.ceasefire !== undefined && (!ceasefireOnly(raw.terms) || !isCanonicalGameDate(raw.date))) return null;
+  const dated = raw.expiresBefore !== undefined;
+  if (dated && (!isCanonicalGameDate(raw.date) || !isCanonicalGameDate(raw.expiresBefore)
+    || compareGameDates(raw.date, raw.expiresBefore) >= 0)) return null;
   const status = OFFER_STATUSES.includes(raw.status) ? raw.status : "open";
   const answered = Math.round(figure(raw.answeredRound));
   const chatId = clean(raw.chatId, 120);
@@ -283,6 +293,7 @@ export const normalizePeaceOffer = (raw) => {
     to,
     terms: normalizeTerms(raw.terms),
     date: clean(raw.date, 40),
+    ...(dated ? { expiresBefore: raw.expiresBefore } : {}),
     round: Math.max(0, Math.round(figure(raw.round))),
     status,
     ...(status !== "open" && answered > 0 ? { answeredRound: answered } : {}),
@@ -325,6 +336,7 @@ export const warBetween = (wars, a, b) => list(wars).find((war) => {
 // annexed or made a puppet is one of the two, and the other gains it; a region
 // is ceded to one of the two. A term naming a third country is dropped.
 export const clampTerms = (raw, { from = "", to = "" } = {}) => {
+  if (raw?.ceasefire === true) return { ceasefire: true };
   const parties = [clean(from), clean(to)];
   const party = (name) => parties.find((entry) => entry && fold(entry) === fold(name)) ?? "";
   const otherOf = (name) => parties.find((entry) => entry && fold(entry) !== fold(name)) ?? "";
@@ -428,6 +440,9 @@ export const readPeaceVerdict = (text, { from = "", to = "" } = {}) => {
   const verdict = PEACE_VERDICTS.find((word) => word === fold(head));
   if (!verdict) return null;
   if (verdict === "accept" || verdict === "decline") return { verdict };
+  if (/^cease[\s-]?fire\b/i.test(line.slice(head.length).trim())) {
+    return /^ceasefire$/i.test(line.slice(head.length).trim()) ? { verdict, terms: { ceasefire: true } } : null;
+  }
   return { verdict, terms: readTermsLine(line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, ""), { from, to }) };
 };
 
@@ -437,7 +452,17 @@ export const readPeaceVerdict = (text, { from = "", to = "" } = {}) => {
 //   offers   world.peaceOffers as the turn ends
 //   wars     the war ledger as the turn ends
 //   round    the turn it now is
-export const withTurnPeaceOffers = (offers, { wars = [], round = 0 } = {}) => {
+// The reply belongs to the exact version shown when the conversation began.
+// Keep this comparison local. No model supplies an offer key.
+export const peaceReplyKey = (offers, a, b) => JSON.stringify(openOfferBetween(offers, a, b) ?? null);
+export const answerableOffer = (offer, date, round) => offer?.status === "open" && (offer.expiresBefore
+  ? withinOfferDates(offer, date)
+  : round >= offer.round && round - offer.round < PEACE_OFFER_STANDS_ROUNDS);
+
+export const withinOfferDates = (offer, date) => !offer.expiresBefore || (isCanonicalGameDate(date)
+  && compareGameDates(offer.date, date) <= 0 && compareGameDates(date, offer.expiresBefore) < 0);
+
+export const withTurnPeaceOffers = (offers, { wars = [], round = 0, date = "" } = {}) => {
   const now = Math.max(0, Math.round(figure(round)));
   const warsById = new Map(list(wars).map((war) => [clean(war?.id), war]));
   return normalizePeaceOffers(offers).map((offer) => {
@@ -447,7 +472,8 @@ export const withTurnPeaceOffers = (offers, { wars = [], round = 0 } = {}) => {
     // parties is no peace for a war fought by others, whatever its id.)
     const [first, second] = sidesOf(war).map((members) => new Set(members.map(fold)));
     const facing = (first.has(fold(offer.from)) && second.has(fold(offer.to))) || (first.has(fold(offer.to)) && second.has(fold(offer.from)));
-    const stale = !war || !settleable(war) || !facing || now - offer.round >= PEACE_OFFER_STANDS_ROUNDS;
+    const stale = !war || !settleable(war) || !facing || (offer.terms.ceasefire && !bilateralWar(war, offer.from, offer.to))
+      || (offer.expiresBefore ? !withinOfferDates(offer, date) : now - offer.round >= PEACE_OFFER_STANDS_ROUNDS);
     return stale ? { ...offer, status: "lapsed", answeredRound: now } : offer;
   });
 };
@@ -477,12 +503,16 @@ export const peaceOfferId = (offers, { warId = "", from = "", round = 0 } = {}) 
 //   source       who made it (OFFER_SOURCES)
 //   chatId, messageId   where it was made, where that is known
 //   offers       the world's offers, which its id is unique among (peaceOfferId)
-export const offerFromAi = ({ from = "", to = "", terms = null, wars = [], players = [], round = 0, date = "", source = "skip", chatId = "", messageId = "", offers = [] } = {}) => {
+export const bilateralWar = (war, from, to) => Boolean(war && fold(war.status || "active") === "active"
+  && sidesOf(war).every((side) => side.length === 1) && warBetween([war], from, to));
+
+export const offerFromAi = ({ from = "", to = "", terms = null, wars = [], players = [], round = 0, date = "", expiresBefore, source = "skip", chatId = "", messageId = "", offers = [] } = {}) => {
   const played = new Set(list(players).map(fold).filter(Boolean));
   if (!clean(from) || !clean(to)) return { reason: "nobody named" };
   if (!played.has(fold(to))) return { reason: `${clean(to)} is played by nobody` };
   const war = warBetween(wars, from, to);
   if (!war) return { reason: `${clean(from)} and ${clean(to)} are not at war` };
+  if (terms?.ceasefire !== undefined && (!ceasefireOnly(terms) || !bilateralWar(war, from, to))) return { reason: "not-bilateral" };
   const theirs = sidesOf(war).find((members) => members.some((member) => fold(member) === fold(from)));
   if (theirs.some((member) => played.has(fold(member)))) return { reason: `${clean(from)}'s side is led by a person` };
   const now = Math.max(0, Math.round(figure(round)));
@@ -493,6 +523,7 @@ export const offerFromAi = ({ from = "", to = "", terms = null, wars = [], playe
     to: clean(to),
     terms: clampTerms(withMoreTerms(terms, { from, to }), { from, to }),
     date,
+    expiresBefore,
     round: now,
     status: "open",
     source,
@@ -532,7 +563,7 @@ export const treatyFromSkip = ({ from = "", to = "", terms = null, wars = [], pl
     const offer = normalizePeaceOffers(offers).find((entry) => entry.status === "open" && between.has(clean(entry.warId))
       && ((fold(entry.from) === fold(from) && fold(entry.to) === fold(to)) || (fold(entry.from) === fold(to) && fold(entry.to) === fold(from)))
       && played.has(fold(entry.from)) && !played.has(fold(entry.to)));
-    if (offer) {
+    if (offer && !offer.terms.ceasefire) {
       return { treaty: { warId: clean(offer.warId), from: offer.from, to: offer.to, terms: offer.terms, accepts: offer.id } };
     }
     return { reason: "a person is in that war: their peace is theirs to make" };

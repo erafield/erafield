@@ -231,6 +231,7 @@ const CountryPickerMap = ({
   focusRegionId = null,
   onHoverRegion = null,
   regionMapHeight = null,
+  onMapReady = null,
 }) => {
   const containerRef = useRef(null);
   const mapObjectRef = useRef(null);
@@ -511,6 +512,13 @@ const CountryPickerMap = ({
       olMap.dispose();
     };
   }, []);
+
+  // Optional overlay supplied by the air workspace. The picker still owns the map.
+  useEffect(() => {
+    if (!onMapReady || !mapObjectRef.current) return;
+    onMapReady(mapObjectRef.current);
+    return () => onMapReady(null);
+  }, [onMapReady]);
 
   // Load or reload region features when GeoJSON source changes
   useEffect(() => {

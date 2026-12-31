@@ -1,11 +1,20 @@
 # Provider identification artwork
 
-The two existing assets were inherited with the imported source. The upstream
-source comments in src/Game/GameUI/apiSetupPrompt.jsx describe gemini.png as
-the Gemini website icon (gemini.google.com), scaled to 96 px, and
-commandcode.svg as the unchanged symbol.svg from the Command Code brand page.
-These are provider identification marks, not erafield artwork or an endorsement.
-The original tracked bytes are retained for private local QA. This record is
-provenance, not an assertion of a trademark or redistribution license. No
-external retrieval was performed. Any public distribution remains subject to
-separate review.
+erafield displays each symbol beside the provider's name during AI setup.
+The providers do not sponsor or endorse erafield.
+
+## Gemini
+
+Google, Gemini and the Gemini logo are trademarks of Google LLC.
+
+The twin stars in `erafield-twins.svg` are an original erafield illustration
+of the constellation's two brightest stars, Castor and Pollux. The artwork
+is included under the game's source licence. Google retains its trademarks.
+
+## Command Code
+
+The original project included `commandcode.svg`, the unmodified `symbol.svg`
+from [Command Code's brand page](https://commandcode.ai/brand).
+
+The Command Code mark belongs to its owner. The game's source licence
+does not grant separate rights to that mark.

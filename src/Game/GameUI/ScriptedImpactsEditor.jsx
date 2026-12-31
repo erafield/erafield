@@ -1,6 +1,9 @@
 /*! Open Historia — a scripted event's impacts, written as rows instead of prose © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import ScriptedWarEditor from "./ScriptedWarEditor.jsx";
+import { normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
+import { EFFECT_LABELS, effectText } from "./MilitaryModifierLabels.jsx";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import { ExpectedIncumbent } from "./ScriptedHistory.jsx";
 import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
 import { capitalCityOptions } from "../../runtime/capitalSeats.js";
@@ -10,8 +13,9 @@ import {
   scriptedImpactProblems,
   scriptedImpactType,
   isNativeScriptedImpact,
+  isScriptedWarImpact,
 } from "../../../server/scriptedImpacts.js";
-import { combineWarRows, warRowIssue, regionNameList, scriptedEventPartyOptions, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
+import { scriptedMilitaryModifier, combineWarRows, warRowIssue, regionNameList, scriptedEventPartyOptions, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 const optionStyle = { backgroundColor: "#1a1b1f", color: "#f8fafc" };
@@ -37,13 +41,15 @@ const TYPE_LABELS = {
   dissolve_party: "Dissolve party",
   relocate_capital: "Change a polity capital",
   start_war: "Start a war",
+  join_war: "Join an existing war",
+  military_modifier: "Change a military modifier",
   install_puppet: "Make a polity subordinate",
 };
 
 const categories = [
   ["Territory", ["transfer","independence","control","contest","clear_contest","claim","drop_claim","clear_country_claims"]],
   ["Countries", ["create","rename","annex","dissolve","relocate_capital"]],
-  ["War and diplomacy", ["start_war","install_puppet"]],
+  ["War and diplomacy", ["start_war","join_war","install_puppet","military_modifier"]],
   ["Government", ["leader","appoint_officeholder","vacate_office","set_party_seats","set_party_support","dissolve_party"]],
 ];
 
@@ -51,6 +57,8 @@ const fieldLabel = (type, field) => {
   if (field === "regions") return "Regions";
   if (field === "from") return "From (optional)";
   if (field === "color") return "Colour";
+  if (field === "ally") return "Country to support";
+  if (field === "actor" && type === "join_war") return "Joining country";
   if (field === "actor") return type === "start_war" ? "Declaring country" : "Attacker";
   if (field === "opponent") return "Opposing country";
   if (field === "cityId") return "New capital";
@@ -131,7 +139,39 @@ const CapitalCityInput = ({ value, cityName, options, loading, failed, styles, o
   );
 };
 
-const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
+function ScriptedModifier({ row, world, polityOptions, onChange }) {
+  const definitions = normalizeMilitaryModifiers(world.warSettings?.militaryModifiers);
+  const selected = scriptedMilitaryModifier(row, world, definitions);
+  const field = { display: "grid", gap: ".35rem", minWidth: 0 };
+  return <>
+    <div className="se-impact-fields">
+      <label style={field}>Action
+        <select aria-label="Modifier action" value={row.operation || ""} onChange={event => onChange({ operation: event.target.value })}>
+          {!row.operation && <option value="">Select an action</option>}
+          <option value="activate">Activate</option>
+          <option value="remove">Remove</option>
+        </select>
+      </label>
+      <label style={field}>Military modifier
+        <select aria-label="Military modifier" value={selected?.id ?? ""} onChange={event => {
+          const item = definitions.find(definition => definition.id === event.target.value);
+          onChange({ polity: item?.owner ?? "", modifierId: item?.id ?? "" });
+        }}>
+          <option value="">Select a modifier</option>
+          {definitions.map(item => <option data-no-translate key={item.id} value={item.id}>
+            {scriptedEventPickerLabel(item.owner, polityOptions)} · {item.name}
+          </option>)}
+        </select>
+      </label>
+    </div>
+    {!definitions.length ? <div className="se-help">Create a modifier under Military → Forces and save the profile first.</div>
+      : !selected && row.modifierId ? <div className="se-warning">This country's modifier is unavailable. Choose a replacement.</div>
+        : selected && <div className="se-help" style={{ display: "flex", flexWrap: "wrap", gap: ".25rem 1rem", marginTop: ".65rem" }}>{Object.entries(selected.effects).map(([field, value]) =>
+          <span key={field}>{EFFECT_LABELS[field]} <b data-no-translate>{effectText(field, value)}</b>{" "}</span>)}</div>}
+  </>;
+}
+
+const ScriptedImpactsEditor = ({ idPrefix, history = false, rows: rowsInput, inheritedWar = false, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
   const rows = array(rowsInput);
   const needsCities = rows.some((row) => row.type === "relocate_capital");
   const { scenarioId = "", renames } = citySource;
@@ -154,18 +194,24 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
     return () => { cancelled = true; };
   }, [needsCities, scenarioId, renames]);
   const problems = scriptedImpactProblems(rows);
-  const hasWar = rows.some(row=>row.type==="start_war");
+  const hasWar = rows.some(row=>isScriptedWarImpact(row.type));
   const warTaken = inheritedWar || hasWar;
   const combined = combineWarRows(rows);
-  const warIssue = inheritedWar && hasWar ? "The event already starts a war. Remove one of the declarations." : warRowIssue(rows, world);
+  const warIssue = inheritedWar && hasWar ? "The event already has a war impact. Move the other one to a separate event." : warRowIssue(rows, world);
   const options = current => categories.map(([group, types]) => (
     <optgroup key={group} label={group}>
       {types.map(type=><option key={type} value={type} style={optionStyle}
-        disabled={type==="start_war" && current!==type && warTaken}>{TYPE_LABELS[type]}</option>)}
+        disabled={isScriptedWarImpact(type) && !isScriptedWarImpact(current) && warTaken}>{TYPE_LABELS[type]}</option>)}
     </optgroup>
   ));
   const listId = `${idPrefix}-impact-polities`;
-  const patchRow = (index, patch) => onChange(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  const patchRow = (index, patch) => onChange(rows.map((row, at) => {
+    if (at !== index) return row;
+    const updated = { ...row, ...patch };
+    if (row.type === "vacate_office" && (row.polity !== updated.polity || row.office !== updated.office))
+      delete updated.expectedIncumbent;
+    return updated;
+  }));
   const setType = (index, type) => {
     const definition = scriptedImpactType(type);
     if (!definition) return;
@@ -175,6 +221,7 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
       if (field === "regions") next.regions = array(current.regions);
       else if (current[field] !== undefined) next[field] = current[field];
     }
+    if (type === "military_modifier") Object.assign(next, { polity: "", modifierId: "", operation: "activate" });
     if (type === "start_war") Object.assign(next, {sides:[[],[]], rivalries:[[0,1]]});
     if (type === "install_puppet") {
       next.kind ||= "client";
@@ -221,7 +268,9 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
                 Remove
               </button>
             </div>
-            {definition.type === "start_war" ? (
+            {definition.type === "military_modifier" ? (
+              <ScriptedModifier row={row} world={world} polityOptions={polityOptions} onChange={patch=>patchRow(index,patch)} />
+            ) : definition.type === "start_war" ? (
               <ScriptedWarEditor row={row} options={polityOptions} onChange={patch=>patchRow(index,patch)}/>
             ) : <div className="se-impact-fields">
               {definition.fields.map((field) => {
@@ -285,7 +334,7 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
                     </div>
                   );
                 }
-                const polityField = ["to", "from", "actor", "claimant", "polity", "overlord", "opponent"].includes(field);
+                const polityField = ["to", "from", "actor", "claimant", "polity", "overlord", "opponent", "ally"].includes(field);
                 return (
                   <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
                     <label style={styles.fieldLabelStyle}>{label}</label>
@@ -298,12 +347,17 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
                 );
               })}
             </div>}
-            {missing.length > 0 && definition.type !== "start_war" && (
+            {history && definition.type === "vacate_office" && <ExpectedIncumbent
+              row={row} world={world} onChange={expectedIncumbent => patchRow(index, { expectedIncumbent })} />}
+            {missing.length > 0 && !["start_war", "join_war", "military_modifier"].includes(definition.type) && (
               <div style={{ color: "#fbbf24", fontSize: "0.62rem", lineHeight: 1.35, marginTop: "0.25rem" }}>
                 {isNativeScriptedImpact(definition.type)
                   ? <>Required or invalid: {needed}. An incomplete native outcome blocks the scripted event's turn.</>
                   : <>Still needed: {needed}. This impact is left out until it is complete.</>}
               </div>
+            )}
+            {definition.type === "join_war" && (
+              <div className="se-help" style={{marginTop: ".5rem"}}>The country you support and its opponent must be fighting each other in exactly one active war when the event fires.</div>
             )}
             {definition.type === "relocate_capital" && (
               <div style={{ color: "var(--oh-grey-muted, rgba(255,255,255,0.62))", fontSize: "0.67rem", marginTop: "0.25rem" }}>

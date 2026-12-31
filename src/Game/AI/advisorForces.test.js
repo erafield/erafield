@@ -40,8 +40,13 @@ test("the advisor is told a region count is land and never military strength", (
   const directive = /const ADVISOR_MILITARY_STRENGTH_DIRECTIVE = `([^`]*)`;/.exec(main)?.[1] ?? "";
   assert.match(directive, /^\[Military Strength\]\r?\n/);
   assert.match(directive, /never measure, rank or compare military power by regions/);
+  assert.match(directive, /national potential/);
+  assert.match(directive, /Map markers .*overlap formation totals/);
   const builder = main.slice(main.indexOf("async function buildAdvisorSystemPrompt("), main.indexOf("export async function buildDiplomaticSystemPrompt("));
   assert.match(builder, /\n\s*ADVISOR_MILITARY_STRENGTH_DIRECTIVE,\r?\n/, "it is among the advisor's directives");
+  assert.match(builder, /militaryOverview\(worldData, country/);
+  assert.match(builder, /viewer: hasActorControl\(gameData\) \? "" : country/);
+  assert.match(builder, /forces\?\.formations != null/);
   // Said at call time, so the shipped template (and an author's own) is untouched.
   assert.doesNotMatch(defaultPrompts.advisor, /Military Strength/);
 });

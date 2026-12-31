@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { nameGenerals, orderTroops, withTalk } from "../../runtime/fronts/command.js";
+import { generalsOf, nameGenerals, orderTroops, talkOf, withTalk } from "../../runtime/fronts/command.js";
+import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.js";
 import { WAR_ROOM_ORDERS } from "../../runtime/fronts/constants.js";
 import { runFronts } from "../../runtime/fronts/engine.js";
 import { frontInput, syntheticMap } from "../../runtime/fronts/syntheticMap.js";
@@ -59,6 +60,65 @@ test("the generals are told of by their armies, with what each has and has been 
   assert.match(lines[2], /^- 3rd Army, Gen\. Sidorov: .*ordered and not yet carried out: a route drawn for some of them\.$/);
   assert.equal(namingText(told, 0, "Aland"), "Every general has a name: leave `generals` out of the answer.");
   assert.equal(describeGenerals(record, 2), "(none)");
+});
+
+test("the first reply names both rosters and keeps engine objectives separate from speech through a saved day", () => {
+  const record = opened();
+  const here = { record, player: "Aland", side: 0, cities };
+  assert.match(warRoomVariables(here).warRoomNaming, /armies.*array of 3 strings/);
+  assert.equal(GAMEPLAY_SCHEMAS.warRoom.properties.armies.items.type, "string");
+  const generals = ["Major General Jānis Bērziņš", "Lieutenant General Artūrs Kalniņš", "General Liepa"];
+  const armies = ["Kurzeme Army", "Vidzeme Army", "Latgale Army"];
+  const reply = readWarRoomAnswer({
+    generals, armies,
+    lines: [
+      { speaker: "Kurzeme Army", text: "Advance on city: Brod, past region: Zemgale." },
+      { speaker: "2nd Army", text: "I can see City:Šiauliai." },
+    ],
+    orders: [{ command: "Kurzeme Army", order: "advance", objective: "city: Brod" }],
+  }, here);
+  assert.deepEqual(reply.lines, [
+    { who: 0, text: "Advance on Brod, past Zemgale." },
+    { who: 1, text: "I can see Šiauliai." },
+  ]);
+  assert.deepEqual(reply.orders, [{ command: 0, order: "advance", objective: "city: Brod" }]);
+  const op = cleanWarRoomOp({ op: "talk", battlefield: record.name, said: "Take city: Brod.", ...reply });
+  const applied = applyWarRoomOp([record], op, { player: here.player, date: record.asOf });
+  assert.ifError(applied.error);
+  assert.equal(applied.taken[0].objective, "city: Brod");
+  const world = syntheticMap({ layout: ["ABBBBB", "ABBBBB", "ABBBBB"], legend, west: 20, north: 51, step: 1, stepLat: 0.65, cities });
+  const saved = JSON.parse(JSON.stringify(applied.record));
+  const day = runFronts(frontInput(world, { battlefields: [saved], days: 1 })).battlefields[0];
+  assert.deepEqual(talkOf(day, 0).map(l => l.text), ["Take city: Brod.", ...reply.lines.map(l => l.text)]);
+  assert.deepEqual(generalsOf(day, 0).map(g => g.name), generals);
+  assert.deepEqual(generalsOf(day, 0).map(g => g.army), armies);
+  const next = warRoomVariables({ ...here, record: day });
+  assert.match(next.warRoomNaming, /All armies are named/);
+  assert.match(next.warRoomGenerals, /2nd Army.*Artūrs Kalniņš.*Vidzeme Army/);
+  const again = readWarRoomAnswer({
+    armies: ["Imposter"], generals: ["New General"],
+    lines: [{ speaker: "Vidzeme Army", text: "Holding." }],
+    orders: [{ command: "2nd Army", order: "hold" }],
+  }, { ...here, record: day });
+  assert.deepEqual(again.names, []);
+  assert.equal(again.armies, undefined);
+  assert.equal(again.lines[0].who, 1);
+  assert.equal(again.orders[0].command, 1);
+  assert.equal(nameGenerals(day, 0, ["New General"], { armies: ["Imposter"] }), day);
+});
+
+test("older commanders survive missing, duplicate and malformed army names until the model supplies them", () => {
+  const record = nameGenerals(opened(), 0, ["Gen. A", "Gen. B", "Gen. C"]);
+  const missing = warRoomVariables({ record, side: 0, player: "Aland" }).warRoomNaming;
+  assert.match(missing, /Every general has a name/);
+  assert.match(missing, /armies.*array of 3 strings/);
+  const first = nameGenerals(record, 0, [], { armies: ["1st Army", " Coast   Army ", { name: "York" }] });
+  const rest = nameGenerals(first, 0, [], { armies: ["coast army", "Inland Army", "River Army"] });
+  assert.deepEqual(generalsOf(rest, 0).map(g => g.army), [undefined, "Coast Army", "River Army"]);
+  const filled = nameGenerals(rest, 0, [], { armies: ["Forest Army"] });
+  assert.deepEqual(generalsOf(filled, 0).map(g => g.army), ["Forest Army", "Coast Army", "River Army"]);
+  assert.deepEqual(generalsOf(filled, 0).map(g => g.name), ["Gen. A", "Gen. B", "Gen. C"]);
+  assert.ok(generalsOf(filled, 1).every(g => !g.army));
 });
 
 test("the places of the battlefield are its own cities, the largest first, each with its holder; what was said is told in order", () => {

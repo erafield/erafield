@@ -1,5 +1,5 @@
 /*! Open Historia — portions (reasoning-effort toggle persistence) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { PLAY_BROWSER, playKeys, playEndpointAllowed, playNeedsKey, playEndpointNotice } from "../../runtime/web/playProviders.js";
+import { PLAY_BROWSER, playKeys, playProviderFetch, normalizePlayEndpoint, playEndpointAllowed, playNeedsKey, playEndpointNotice } from "../../runtime/web/playProviders.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { logDebugEvent, logSettingMessage, setDebugLogContext } from "../../runtime/debugLog.js";
 import { SHARED_GAME_NEEDS_AI_MESSAGE, SHARED_GAME_AGENT_MESSAGE, entryStatus } from "./fallbackRunner.js";
@@ -228,6 +228,79 @@ export function providerSupportsModelDiscovery(provider) {
     return normalized === "openai" || normalized === "openai-compatible";
 }
 
+export const OPENAI_API_ENDPOINT = "https://api.openai.com/v1";
+export const ANTHROPIC_API_ENDPOINT = "https://api.anthropic.com/v1";
+
+const CHAT_MODEL_HINTS = [
+    /^gpt/i,
+    /^o\d/i,
+    /claude/i,
+    /gemini/i,
+    /llama/i,
+    /mistral/i,
+    /mixtral/i,
+    /qwen/i,
+    /deepseek/i,
+    /command/i,
+    /phi/i,
+];
+
+const NON_CHAT_MODEL_HINTS = [
+    /embedding/i,
+    /moderation/i,
+    /whisper/i,
+    /tts/i,
+    /transcribe/i,
+    /speech/i,
+    /image/i,
+    /rerank/i,
+];
+
+// The picker and a blank model on a compatible connection agree on the
+// first suggestion. Keep every other ID available for manual selection.
+export function modelCatalogIds(rows) {
+    if (!Array.isArray(rows)) return [];
+    const ids = [...new Set(rows.map(row => row?.id)
+        .filter(id => typeof id === "string" && id.trim() && !/[\u0000-\u001f\u007f]|\[redacted\]/.test(id)))];
+    const chat = id => !NON_CHAT_MODEL_HINTS.some(pattern => pattern.test(id));
+    const first = ids.find(id => chat(id) && CHAT_MODEL_HINTS.some(pattern => pattern.test(id))) ?? ids.find(chat);
+    return first ? [first, ...ids.filter(id => id !== first)] : ids;
+}
+
+export { normalizePlayEndpoint };
+
+// A user-initiated read. Never use a draft endpoint for a native provider,
+// borrow a key from the fallback list, or write a selection while loading.
+export async function discoverPlayModels({ provider, endpoint, apiKey = "", signal }) {
+    if (!PLAY_BROWSER || !["openai", "openai-compatible", "anthropic", "anthropic-compatible"].includes(provider))
+        throw new Error("Model discovery is unavailable for this provider.");
+    const base = provider === "openai" ? OPENAI_API_ENDPOINT
+        : provider === "anthropic" ? ANTHROPIC_API_ENDPOINT
+        : normalizePlayEndpoint(provider, endpoint);
+    if (!playEndpointAllowed(provider, base)) throw new Error(playEndpointNotice);
+    const key = apiKey.trim();
+    if (!key && playNeedsKey(provider, base)) throw new Error("Paste an API key first.");
+    const headers = {};
+    if (provider === "anthropic" || provider === "anthropic-compatible") {
+        headers["anthropic-version"] = "2023-06-01";
+        if (key) headers["x-api-key"] = key;
+        if (base === ANTHROPIC_API_ENDPOINT) headers["anthropic-dangerous-direct-browser-access"] = "true";
+    } else if (key) headers.Authorization = "Bearer " + key;
+
+    signal?.throwIfAborted();
+    const response = await playProviderFetch(base + "/models", { method: "GET", headers, signal });
+    if (!response.ok) {
+        // Release the worker without consuming or displaying a provider error body.
+        await response.body?.cancel();
+        throw new Error("Could not load models (HTTP " + response.status + ").");
+    }
+    const payload = await response.json();
+    signal?.throwIfAborted();
+    const ids = modelCatalogIds(payload?.data);
+    if (!ids.length) throw new Error("No models were returned. Enter a model manually.");
+    return ids;
+}
+
 function getProviderField(provider, field) {
     const setting = getSettingConfig(provider, field);
     return setting ? readStoredValue(setting) : "";
@@ -388,6 +461,7 @@ export const CONNECTION_TEMPLATES = [
     COMMANDCODE_TEMPLATE,
     { name: "Groq", provider: "openai-compatible", endpoint: "https://api.groq.com/openai/v1", suggestedModel: "llama-3.3-70b-versatile" },
     { name: "OpenRouter", provider: "openai-compatible", endpoint: "https://openrouter.ai/api/v1", suggestedModel: "" },
+    ...(PLAY_BROWSER ? [{ name: "LM Studio", provider: "openai-compatible", endpoint: "http://localhost:1234/v1", suggestedModel: "" }] : []),
     { name: "Local Ollama", provider: "openai-compatible", endpoint: "http://localhost:11434/v1", suggestedModel: "" },
 ];
 
@@ -435,11 +509,18 @@ const readJsonSetting = (key, fallback) => {
     }
 };
 
+// Invalidate model lookups after a key or endpoint edit without using
+// credentials as cache keys or retaining them after the tab vault changes.
+let connectionRevision = 0;
+export const playConnectionRevision = () => connectionRevision;
+
 const writeJsonSetting = (key, value) => {
     if (typeof localStorage === "undefined") return;
     const persist = rows => localStorage.setItem(key, JSON.stringify(rows));
-    if (playKeys && key === CONNECTIONS_KEY) playKeys.save(value, persist);
-    else persist(value);
+    if (playKeys && key === CONNECTIONS_KEY) {
+        playKeys.save(value, persist);
+        connectionRevision++;
+    } else persist(value);
     // "My key has no request limit" follows the main provider until it is set
     // (requestBudget.js defaultNoRequestLimit): Settings hears the change.
     if (key === FALLBACK_LIST_KEY || key === CONNECTIONS_KEY) {
@@ -915,11 +996,12 @@ export function fillFallbackList(connectionIds, models) {
 // behind an entry that could not. A typed model replaces the entry's; a blank
 // one keeps it. Throws when the provider's requirement is missing. Returns
 // { connectionId, entryId }.
-export function applyQuickAiSetup({ provider, apiKey = "", endpoint = "", model = "" } = {}) {
+export function applyQuickAiSetup({ provider, apiKey = "", endpoint = "", model = "", name } = {}) {
+    if (PLAY_BROWSER && !isSupportedProvider(provider) && provider !== "custom") throw new Error(playEndpointNotice);
     const normalized = normalizeProvider(provider);
     const requirement = providerSetupRequirement(normalized);
     const key = String(apiKey ?? "").trim();
-    const url = String(endpoint ?? "").trim();
+    const url = PLAY_BROWSER ? normalizePlayEndpoint(normalized, endpoint) : String(endpoint ?? "").trim();
     const modelName = String(model ?? "").trim();
     if (PLAY_BROWSER && !playEndpointAllowed(normalized, url)) throw new Error(playEndpointNotice);
     if (PLAY_BROWSER && playNeedsKey(normalized,url) && !key) throw new Error("Paste an API key first.");
@@ -929,7 +1011,7 @@ export function applyQuickAiSetup({ provider, apiKey = "", endpoint = "", model 
     const connections = getConnections();
     const list = getFallbackList();
     const lacks = (connection) => PLAY_BROWSER && requirement === "endpoint"
-        ? connection.endpoint.trim().replace(/\/+$/, "") === url.replace(/\/+$/, "")
+        ? normalizePlayEndpoint(normalized, connection.endpoint) === url
         : !String(connection?.[requirement] ?? "").trim();
     const top = connections.find((connection) => connection.id === list[0]?.connectionId);
     const target = (top && top.provider === normalized && lacks(top) ? top : null)
@@ -938,13 +1020,15 @@ export function applyQuickAiSetup({ provider, apiKey = "", endpoint = "", model 
     let connectionId;
     if (target) {
         updateConnection(target.id, {
-            apiKey: key || target.apiKey,
-            endpoint: url || target.endpoint,
+            apiKey: PLAY_BROWSER ? key : key || target.apiKey,
+            // A harmless URL spelling change should not invalidate the key
+            // just entered for this same canonical destination.
+            endpoint: PLAY_BROWSER ? target.endpoint : url || target.endpoint,
             suggestedModel: modelName || target.suggestedModel,
         });
         connectionId = target.id;
     } else {
-        connectionId = addConnection({ provider: normalized, apiKey: key, endpoint: url, suggestedModel: modelName });
+        connectionId = addConnection({ name, provider: normalized, apiKey: key, endpoint: url, suggestedModel: modelName });
     }
     const existing = getFallbackList().find((entry) => entry.connectionId === connectionId);
     let entryId;
@@ -985,7 +1069,9 @@ export function applyTemplateAiSetup(template, apiKey = "") {
     const provider = normalizeProvider(template?.provider);
     const endpoint = String(template?.endpoint ?? "").trim();
     const model = String(template?.suggestedModel ?? "").trim();
-    const address = (value) => String(value ?? "").trim().replace(/\/+$/, "").toLowerCase();
+    if (PLAY_BROWSER && !playEndpointAllowed(provider, endpoint)) throw new Error(playEndpointNotice);
+    const address = value => PLAY_BROWSER ? normalizePlayEndpoint(provider, value)
+        : String(value ?? "").trim().replace(/\/+$/, "").toLowerCase();
     const existing = getConnections().find((connection) => connection.provider === provider && address(connection.endpoint) === address(endpoint));
     let connectionId;
     if (existing) {

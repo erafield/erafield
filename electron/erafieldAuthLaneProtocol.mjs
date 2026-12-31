@@ -12,7 +12,7 @@ export function validLaneCall(method,args,flags){
  if(!Array.isArray(args)||!bounded(args,method==="workshopAction"&&args.length===1&&args[0]?.operation==="editListing"?128002:16384)||recovery.has(method)&&flags.recoveryEnabled!==true)return false;
  if(noargs.has(method))return args.length===0;
  if(method==="signIn"||method==="signUp")return args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
- if(method==="signInChosen")return args.length===4&&email(args[0])&&password(args[1])&&captcha(args[2])&&typeof args[3]==="boolean";
+ if(method==="signInChosen")return (args.length===4||args.length===5&&typeof args[4]==="string"&&args[4].length===6&&/^[0-9]{6}$/.test(args[4]))&&email(args[0])&&password(args[1])&&captcha(args[2])&&typeof args[3]==="boolean";
  if(method==="signInSocial"||method==="signInSocialChosen")return args.length===(method==="signInSocial"?1:2)&&flags.socialProviders.includes(args[0])&&(args.length===1||typeof args[1]==="boolean");
  if(method==="verifySignupEmail")return args.length===3&&email(args[0])&&/^[0-9]{8}$/.test(args[1])&&captcha(args[2]);
  if(method==="requestRecovery")return args.length===2&&email(args[0])&&captcha(args[1]);

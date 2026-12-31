@@ -1,11 +1,14 @@
 /*! Open Historia — pure authoring helpers for structured scripted-event predicates © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { getPoliticalProfile } from "../../runtime/politicalActors.js";
+import { getPoliticalProfile, normalizeOfficeholder } from "../../runtime/politicalActors.js";
 import { resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
-import { invalidScriptedRange, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { invalidScriptedRange, normalizeFeatureSettings, normalizeScriptedTrigger } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
-import { impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
+import { isScriptedWarImpact, impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
+import { historyEvidencePreview, isPublicHistoryRecord } from "../AI/scriptedHistoryEvidence.js";
+import { evaluateScriptedEventConditions } from "../AI/scriptedEventResolution.js";
+import { normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
 
 // The scenario form may contain a partially typed event that cannot yet be
 // normalized. Preserve it when editing another feature or its enable switch.
@@ -214,7 +217,14 @@ export function combineWarRows(rows) {
 }
 
 export function warRowIssue(rows, world) {
-  const wars = array(rows).filter(row => row.type === "start_war");
+  const wars = array(rows).filter(row => isScriptedWarImpact(row.type));
+  const joining = wars.find(row => row.type === "join_war");
+  if (joining) {
+    if (wars.length > 1) return "Use a separate event for each declaration or entry into a war.";
+    const keys = [joining.actor, joining.ally, joining.opponent].map(id => resolveScriptedPolityIdentity(world, id) || text(id));
+    return impactRowProblems(joining).length || new Set(keys).size !== 3
+      ? "Choose three different countries to join, support and oppose." : "";
+  }
   if (!wars.length) return "";
   if (wars.length > 1) return "Only one war can start per event. Combine compatible declarations or move each independent war to a separate event.";
   const row = wars[0];
@@ -228,20 +238,115 @@ export function warRowIssue(rows, world) {
   return "";
 }
 
+export function scriptedMilitaryModifier(row, world, definitions) {
+  const owner = resolveScriptedPolityIdentity(world, row.polity);
+  return definitions.find(item => item.id === row.modifierId && item.owner === owner);
+}
+
+function modifierRowIssue(rows, world) {
+  const changes = rows.filter(row => row?.type === "military_modifier");
+  if (!changes.length) return "";
+  const available = normalizeMilitaryModifiers(world?.warSettings?.militaryModifiers);
+  const changed = new Set();
+  for (const row of changes) {
+    if (impactRowProblems(row).length || !scriptedMilitaryModifier(row, world, available)) {
+      return "Select a saved military modifier and an action.";
+    }
+    if (changed.has(row.modifierId)) return "Change a military modifier only once per event and outcome.";
+    changed.add(row.modifierId);
+  }
+  return "";
+}
+
+// A saved ID identifies a particular person even if the display name changes.
+// Let the author also specify a future incumbent who has not taken office yet.
+export function scriptedIncumbent(world, row) {
+  const polity = resolveScriptedPolityIdentity(world, row.polity);
+  if (!polity || !["headOfGovernment", "headOfState"].includes(row.office)) return "";
+  const actor = getPoliticalProfile(world, polity);
+  const holder = actor?.government?.[row.office];
+  if (![actor, actor?.government, holder].every(isPublicHistoryRecord)) return "";
+  const person = normalizeOfficeholder(holder);
+  return person?.id || person?.name || person;
+}
+
+// Only use the saved scenario timeline. The author marks hypothetical endings
+// for comparison here, never in the feature settings or the resolution ledger.
+export function previewOutcomeShares(entries, selected = []) {
+  const outcomes = array(entries).map(entry => ({
+    entry,
+    weight: Number.isFinite(Number(entry.weight)) ? Math.max(0, Math.min(1000000, Number(entry.weight))) : 1,
+  }));
+  const total = outcomes.reduce((sum, row, i) => sum + (selected.includes(i) ? row.weight : 0), 0);
+  return outcomes.map((row, i) => ({
+    ...row, share: total && selected.includes(i) ? Math.round(row.weight / total * 1000) / 10 : 0,
+  }));
+}
+
+export function rehearseHistory(event, world, selected = []) {
+  if (event?.trigger?.mode !== "history" || gameDateDayNumber(event.date) == null || invalidScriptedRange(event))
+    return null;
+  const evidence = historyEvidencePreview(event, {
+    world, date: event.date, events: array(world?.prehistory?.events),
+  });
+  return {
+    ...evidence,
+    conditions: evaluateScriptedEventConditions(event.trigger, world),
+    outcomes: previewOutcomeShares(event.outcomes, selected),
+  };
+}
+
+const vacancyIssue = (event, rows) => event?.trigger?.mode === "history" &&
+  rows.some(row => row?.type === "vacate_office" &&
+    (!text(row.polity) || !["headOfState", "headOfGovernment"].includes(row.office) ||
+     typeof row.expectedIncumbent !== "string" || !text(row.expectedIncumbent) || text(row.expectedIncumbent).length > 160))
+    ? "Choose a country, office and expected incumbent for each vacancy." : "";
+
+// An existing rules draft may contain unfinished edits. Change only its mode.
+// Older trigger shapes need the same defaults and rejection rules as a save.
+export function historyTriggerFor(event) {
+  const trigger = event?.trigger;
+  if (!event || trigger?.mode === "history") return null;
+  if (trigger?.mode === "rules") return { ...trigger, mode: "history" };
+  const normalized = normalizeScriptedTrigger(trigger);
+  return normalized.mode === "rules" ? { ...normalized, mode: "history" } : null;
+}
+
+// Rows refer to the original draft, even when displayed in a different order.
+// Reject a stale selection as a unit rather than applying a partial conversion.
+export function convertScriptedEventsToHistory(events, rows) {
+  if (!rows.length) return events;
+  const next = events.slice();
+  for (const { index, event } of rows) {
+    if (next[index] !== event) return events;
+    const trigger = historyTriggerFor(event);
+    if (!trigger) return events;
+    next[index] = { ...event, trigger };
+  }
+  return next;
+}
+
+export function historyReviewPanel(event) {
+  if (vacancyIssue(event, array(event.impactRows))) return "impacts";
+  if (array(event.outcomes).some(outcome => vacancyIssue(event, array(outcome.impactRows)))) return "outcomes";
+  return "";
+}
+
 export function scriptedEventIssues(event, world, blockingOnly = false) {
   const issues = {};
   if (!text(event?.date) || gameDateDayNumber(text(event.date)) == null || invalidScriptedRange(event))
     issues.event = "Enter a valid event date or range.";
   else if (!text(event.text)) issues.event = "Add event text before saving.";
   const base = array(event?.impactRows);
-  const war = warRowIssue(base, world);
-  if (war) issues.impacts = war;
+  const impacts = vacancyIssue(event, base) || warRowIssue(base, world) || modifierRowIssue(base, world);
+  if (impacts) issues.impacts = impacts;
   else if (!blockingOnly && scriptedImpactProblems(base).some(p => p.missing.length || p.repeated.length))
     issues.impacts = "Review incomplete or conflicting impacts.";
   for (const [i, outcome] of array(event?.outcomes).entries()) {
     const rows = array(outcome.impactRows);
     const issue = !text(outcome.text) ? "Add outcome text before saving."
-      : warRowIssue([...base.filter(row=>row.type==="start_war"), ...rows], world)
+      : vacancyIssue(event, rows) || warRowIssue([...base.filter(row=>isScriptedWarImpact(row.type)), ...rows], world)
+        || modifierRowIssue([...base, ...rows], world)
         || (!blockingOnly && scriptedImpactProblems(rows).some(p => p.missing.length || p.repeated.length)
           ? "Review incomplete or conflicting impacts." : "");
     if (issue) { issues.outcomes = "Outcome " + (i + 1) + " · " + issue; break; }
@@ -260,9 +365,9 @@ export function scriptedSaveIssue(events, world) {
 }
 
 export function matchesScriptedEvent(event, query, labels) {
-  const fields = [event.date, event.endDate, event.title, event.text];
+  const fields = [event.date, event.endDate, event.title, event.text, event.trigger?.criteria];
   for (const item of [event, ...array(event.outcomes)]) {
-    fields.push(item.title, item.text);
+    fields.push(item.title, item.text, item.criteria);
     for (const row of array(item.impactRows)) {
       fields.push(scriptedImpactType(row.type)?.label);
       for (const value of Object.values(row).flat(2)) {

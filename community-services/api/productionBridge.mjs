@@ -1,6 +1,7 @@
 // Runtime-only exact narrow bridge access guard. No arbitrary SQL from HTTP.
 import {createPostgresPoolAdapter} from './postgresPoolAdapter.mjs';
 const definitions=Object.freeze({
+ community:['erafield_community_login','erafield_community_operator','erafield_community_bridge',['perform_action(text, uuid, uuid, uuid, bigint, boolean, bigint, jsonb)']],
  workshopTechnical:['erafield_workshop_technical_login','erafield_workshop_issuer_reader','erafield_workshop_issuer',['current_version(uuid, uuid)','pending(uuid, uuid)','review(uuid, uuid, text)']],
  workshopPolicy:['erafield_workshop_policy_login','erafield_workshop_issuer_reader','erafield_workshop_issuer',['current_version(uuid, uuid)','pending(uuid, uuid)','review(uuid, uuid, text)']],
  privacy:['erafield_privacy_login','erafield_privacy_reader','erafield_account_privacy',['export_page(text, uuid, uuid, uuid, bigint, boolean, bigint, text, uuid, integer)']],

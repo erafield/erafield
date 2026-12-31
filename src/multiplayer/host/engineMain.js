@@ -541,7 +541,7 @@ const boot = async () => {
       hostSeat: { device: identity.id, name: clean(name) || "Host", country: host },
       // Its map by checksum (server/scenarioFingerprint.js): each guest's copy
       // must be this map, or it draws another world.
-      scenario: { id: clean(entry?.scenarioId).slice(0, 120), name: clean(scenario?.name || entry?.name || "Open Historia").slice(0, 120), hash: fingerprint },
+      scenario: { id: clean(entry?.scenarioId).slice(0, 120), name: clean(scenario?.name || entry?.name || "erafield").slice(0, 120), hash: fingerprint },
       features: sharedGameFeaturesOf(getActiveFeatures()),
       rules: readRules(),
       countries: gameCountries(started.world, started.game),

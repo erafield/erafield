@@ -9,7 +9,7 @@ import {readReleaseExpectation} from "../erafield-release-delivery.mjs";
 import {validateInstallImageInventory} from "../erafield-payload-stage.mjs";
 import {deriveReviewedImageRows,normalizedRows,verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
 import {verifySigner} from "../erafield-prepare-stable.mjs";
-import {dispatch} from "./inputs.mjs";
+import {dispatch,requireUnsignedWindows} from "./inputs.mjs";
 import {desktopIdentity,previousStable} from "./build-identity.mjs";
 import {hash,installerName,local,readProof,inspectFile,verifyCampaign} from "./native/checks.mjs";
 
@@ -105,13 +105,9 @@ async function prepare(tmp,target) {
     assert.equal(receipt.planSha256,planSha256);
     assert.equal(receipt.admissionSha256,plan.admissionSha256);
     assert.deepEqual(receipt.identity,plan.identity);
-    const unsigned = gameVersion === "1.0.0";
-    if (unsigned) assert.deepEqual(installer,receipt.installer);
-    else {
-      assert.deepEqual(await inspectFile(join(product,"unsigned",installer.path)),receipt.installer);
-      assert.notEqual(installer.sha256,receipt.installer.sha256);
-    }
-    signerCertificateSha256 = verifySigner(setup,unsigned);
+    requireUnsignedWindows(env);
+    assert.deepEqual(installer,receipt.installer,"Unsigned setup differs from verified compiler output");
+    signerCertificateSha256 = verifySigner(setup,true);
     current.image = normalizedRows(receipt.image,{image:true});
     // The Windows builder stamps only the application icon after plan approval.
     const unstamped = rows => rows.filter(r => r.path !== "erafield.exe");

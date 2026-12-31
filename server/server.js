@@ -1365,7 +1365,7 @@ app.put("/api/runtime/json/:assetKey", oneWriter((req) => theOpenGame(req.params
     // sending all of it every turn cost this process and the page a copy each.
     const minimal = /\breturn=minimal\b/i.test(String(req.get("prefer") ?? ""));
     const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, {
-      readBack: !minimal, expectedGameId: req.query.expectedGameId, expectedActor: req.query.expectedActor, controlSession:req.query.controlSession,
+      readBack: !minimal, expectedWorld: req.query.expectedWorld, expectedGameId: req.query.expectedGameId, expectedActor: req.query.expectedActor, controlSession:req.query.controlSession,
     });
     res.setHeader("Cache-Control", "no-store");
     if (minimal) {
@@ -2694,7 +2694,7 @@ const rebindListener = (nextHost) => {
 httpServer.on("error", (error) => {
   if (rebinding) return;
   if (error?.code === "EADDRINUSE") {
-    console.error(`Port ${PORT} is already in use — Open Historia is probably already running.`);
+    console.error(`Port ${PORT} is already in use — erafield may already be running.`);
     console.error("Close the other instance (the ⏻ button in the game stops it), or set the");
     console.error(`PORT environment variable to run this one on a different port.`);
     // Inside the desktop app this is the app's own process, and exiting it

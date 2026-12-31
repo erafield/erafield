@@ -108,6 +108,34 @@ test("a linked partial can never write outside setup",async t=>{
  await assert.rejects(f.run());
  assert.deepEqual(fs.readFileSync(f.local),f.other);
 });
+for(const platform of ["darwin-arm64","linux-x64"]){
+ test(platform+" setup downloads only the matching signed public beta maps without a GitHub session",async t=>{
+  const f=fixture(t),requests=[];
+  const api="https://api.github.com/repos/erafield/erafield/releases";
+  const list=api+"?per_page=100&page=1";
+  const storage="https://release-assets.githubusercontent.com/map";
+  const github=githubUpdates({client:"test-only",ask:()=>assert.fail("Unexpected sign-in"),
+   save:()=>assert.fail("Unexpected credential write"),request:async(url,options)=>{
+    requests.push(url);
+    assert.equal(options.redirect,"manual");
+    assert.equal(new Headers(options.headers).has("authorization"),false);
+    if(url===list)return Response.json([
+     {tag_name:"v1.0.0",draft:false,prerelease:false,assets:[]},
+     {...f.release,tag_name:"beta-v0.3.0",assets:[]},
+     {...f.release,draft:true,assets:[]},f.release
+    ]);
+    if(url===api+"/assets/1")return new Response(f.objects[0]);
+    if(url===api+"/assets/2")return new Response(f.objects[1]);
+    if(url===api+"/assets/"+f.remote.id)return new Response(null,{status:302,headers:{location:storage}});
+    assert.equal(url,storage);
+    return new Response(f.blob);
+   }});
+  await f.run({github,platform});
+  assert.deepEqual(requests,[list,api+"/assets/1",api+"/assets/2",api+"/assets/"+f.remote.id,storage]);
+  assert.deepEqual(fs.readFileSync(path.join(f.dir,f.remote.name)),f.blob);
+  assert.deepEqual(fs.readFileSync(f.local),f.other);
+ });
+}
 test("a private beta uses device authorization, with no token on a redirected asset request",async t=>{
  const f=fixture(t),asked=[],saved=[];
  let login=false;

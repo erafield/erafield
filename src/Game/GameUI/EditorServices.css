@@ -1,0 +1,22 @@
+.oh-editor-service{display:flex;flex-direction:column;min-width:0;gap:.55rem;border:0;margin:0;padding:0;line-height:1.35}
+.oh-editor-service .oh-es-title,.oh-editor-service .oh-war-metric-footer,.oh-editor-service .oh-es-actions,.oh-editor-service .oh-air-actions{display:flex;align-items:center;justify-content:space-between;gap:.35rem;flex-wrap:wrap}
+.oh-editor-service .oh-es-title strong{font:600 1.15rem/1.2 var(--oh-font-serif,"Crimson Text",serif)}
+.oh-editor-service .oh-es-row,.oh-editor-service .oh-es-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:.45rem}
+.oh-editor-service .oh-es-stock{display:grid;justify-items:center;gap:.2rem}
+.oh-editor-service .oh-es-stock strong{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.oh-editor-service :is(.oh-air-form,label,.oh-war-numeric,.oh-war-metric){display:flex;flex-direction:column;min-width:0;gap:.3rem}
+.oh-editor-service label,.oh-editor-service .oh-war-numeric strong{font-size:.77rem;font-weight:600}
+.oh-editor-service :is(small,p,.oh-es-warnings){font-size:.73rem;line-height:1.45;margin:0;color:var(--oh-grey-muted,#aec2bf);overflow-wrap:anywhere}
+.oh-editor-service :is(select,input){width:100%;min-width:0;box-sizing:border-box;font-variant-numeric:tabular-nums}
+.oh-editor-service .oh-es-actions select{flex:1 1 7rem}
+.oh-editor-service :is(.oh-air-actions,.oh-es-actions) button{flex:1 1 auto}
+.oh-editor-service .oh-war-numeric-row{display:flex;align-items:center;gap:.25rem;min-width:0}
+.oh-editor-service .oh-war-number-input{flex:1 1 auto;min-width:0}
+.oh-editor-service .oh-war-metric{background:none;padding:0;border:0}
+.oh-editor-service .oh-air-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.oh-editor-service .oh-air-form{gap:.55rem}
+.oh-editor-service [role=alert],.oh-editor-service .oh-es-warnings{color:var(--oh-ui-accent,#e7c77f)}
+.oh-editor-service .oh-es-warnings{padding-left:1rem}
+.oh-editor-service .oh-es-title,.oh-editor-service .oh-es-tabs{padding-bottom:.55rem;border-bottom:1px solid var(--oh-grey-border,#304446)}
+.oh-editor-service summary{cursor:pointer}
+.oh-editor-service button.oh-es-primary,.oh-editor-service .oh-es-tabs button[aria-pressed=true]{border-color:var(--oh-ui-accent,#e7c77f);color:var(--oh-ui-accent,#e7c77f)}

@@ -3,12 +3,16 @@ import React, { useState } from "react";
 import { confirmHorizon, horizonChoice } from "./horizonChoice.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import "./horizon.css";
+import { historyCostLabel } from "../AI/historyJump.js";
 
-export default function HorizonChooser({ options, validDate = true, blocked, customValue, customUnit, onValue, onUnit, landingLabel, onJump, onAutoJump }) {
+export default function HorizonChooser({ options, validDate = true, blocked, customValue, customUnit, onValue, onUnit, landingLabel, historyEstimate, onJump, onAutoJump }) {
     const [selection, setSelection] = useState(null);
-    const choice = horizonChoice(selection, customValue, customUnit);
+    const candidate = horizonChoice(selection, customValue, customUnit);
+    const estimate = validDate && candidate && historyEstimate?.(candidate);
+    const choice = estimate?.tooMany || estimate?.shared ? null : candidate;
     const target = validDate && choice?.mode === "jump" ? landingLabel(choice.days) : "";
     const confirm = () => {
+        if (!choice) return;
         if (confirmHorizon({ selection, customValue, customUnit, blocked, onJump, onAutoJump })) setSelection(null);
     };
     return (
@@ -50,6 +54,7 @@ export default function HorizonChooser({ options, validDate = true, blocked, cus
                     {!validDate ? <span>Current date is unavailable.</span> : target ? <><div className="ef-caption">Lands on</div><strong data-no-translate="">{target}</strong></>
                         : selection === "auto" ? <span>Landing date is determined during Auto-jump.</span>
                         : <span className="ef-caption">Choose a duration</span>}
+                    {estimate?.active && <div style={{fontSize:"0.74rem", lineHeight:1.35}}>{historyCostLabel(estimate)}</div>}
                 </div>
                 <button type="button" className="ef-button" data-variant="primary" disabled={blocked || !choice} onClick={confirm}>
                     Advance time

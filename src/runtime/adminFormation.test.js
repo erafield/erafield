@@ -55,7 +55,11 @@ test("duplicate names across owner aliases and native volume/pruning refusal pro
  const row=normalizeUnitEntry({id:"old",name:"Test Guard",ownerCode:"Spain",type:"infantry",lng:6,lat:41,strength:100,createdAt:at,updatedAt:at});
  assert.throws(()=>plan(worldOf({units:[row]}),{name:" test  guard "}),/already exists/);
  const many=Array.from({length:MAX_UNITS_PER_POLITY},(_,i)=>({...row,id:"old-"+i,name:"Existing "+i}));
- assert.throws(()=>plan(worldOf({units:many})),/formation limits/);
+ const authored=[...many,{...row,id:"extra",name:"Additional Guard"}];
+ const native=plan(worldOf({units:authored}),{},{wars:{...war,battlefields:true}});
+ assert.deepEqual(native.world.units.slice(0,-1),authored);
+ const ambient=many.map(unit=>({...unit,source:"ai"}));
+ assert.throws(()=>plan(worldOf({units:ambient})),/formation limits/);
  const defeated={...row,id:"defeated",name:"Defeated",strength:0,status:"defeated"};
  assert.throws(()=>plan(worldOf({units:[defeated]})),/alter existing formations/);
  const far=worldOf({units:[{...row,name:"Other",lng:6,lat:41}]});
@@ -124,6 +128,22 @@ function change(world,draft,extra={}){
  return prepareFormationChanges({world,game,actions:[],rows:adminFormationMap(geo,world),wars:war,
     draft:{selected:[world.units[0]],...draft},id:"review",at,...extra});
 }
+test("War Fronts keeps service, posting and personnel consistent through administrative review",()=>{
+ const wars={...war,battlefields:true};
+ const base=plan(worldOf(),{personnel:250},{wars}).world;
+ const run=draft=>change(base,draft,{wars}).world.units[0];
+ assert.equal(base.units[0].frontService.personnel,250);
+ assert.equal(base.units[0].frontService.kind,"home");
+ assert.equal(run({op:"move",lng:3,lat:47}).frontService.kind,"expedition");
+ assert.equal(run({op:"transfer",owner:"France"}).frontService.kind,"expedition");
+ assert.equal(run({op:"edit",patch:{type:"armor"}}).frontService.personnel,250);
+ assert.throws(()=>run({op:"edit",patch:{type:"air"}}),/correct service/);
+ assert.throws(()=>plan(worldOf(),{personnel:1000001},{wars}),/Personnel/);
+ assert.throws(()=>plan(worldOf(),{personnel:50,type:"air"},{wars}),/Personnel/);
+ const legacy=plan(worldOf(),{},{wars:{...war,battlefields:false}}).world;
+ assert.equal(change(legacy,{op:"edit",patch:{type:"air"}},{wars:{...war,battlefields:false}}).world.units[0].type,"air");
+});
+
 test("a reviewed edit can change composition and posture while resolving an order explicitly",()=>{
  const w=roster(),edit={op:"edit",patch:{composition:"Two batteries",posture:"holding"}};
  assert.throws(()=>change(w,edit),/retain or cancel/);

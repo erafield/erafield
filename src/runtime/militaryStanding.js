@@ -12,7 +12,8 @@
 // militaryProfile), with the rule for changing them.
 
 import { militaryProfile } from "./militaryPower.js";
-import { militaryReadinessOf } from "./militaryStats.js";
+import { militaryLookup } from "./militaryStats.js";
+import { applyMilitaryRatingEffects, militaryCalendar } from "./militaryModifiers.js";
 import { warSettingsOf } from "./warSettings.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -33,10 +34,14 @@ const enemiesOf = (world, name) => {
   return found;
 };
 
-const line = (world, name, own) => {
-  const { figures } = militaryProfile(world, name);
-  const readiness = militaryReadinessOf(world, name);
-  return `- ${name}${own ? ` (${own})` : ""}: troop quality ${Math.round(figures.quality)}, technology ${Math.round(figures.technology)}, spending ${Math.round(figures.spending)}, manpower ${figures.manpowerShare}% of its people, land ${Math.round(figures.land)}, sea ${Math.round(figures.sea)}, air ${Math.round(figures.air)}${readiness === null ? "" : ", readiness " + readiness + "/100"}`;
+const line = (world, name, own, context) => {
+  const effects = context.calendar.effects(name, context.date);
+  const lookup = country => applyMilitaryRatingEffects(context.raw(country), effects);
+  const { figures } = militaryProfile(world, name, { lookup });
+  const readiness = lookup(name)?.readiness ?? null;
+  const adjustment = Object.keys(effects).length
+    ? " (temporary military effects already included in ratings, keep separate from permanent changes: " + JSON.stringify(effects) + ")" : "";
+  return `- ${name}${own ? ` (${own})` : ""}${adjustment}: troop quality ${Math.round(figures.quality)}, technology ${Math.round(figures.technology)}, spending ${Math.round(figures.spending)}, manpower ${figures.manpowerShare}% of its people, land ${Math.round(figures.land)}, sea ${Math.round(figures.sea)}, air ${Math.round(figures.air)}${readiness === null ? "" : ", readiness " + readiness + "/100"}`;
 };
 
 // The lines, or "" where the scenario does not weigh countries' figures or there is no player.
@@ -47,12 +52,13 @@ const line = (world, name, own) => {
 //           the host's enemies were, so a guest who rearmed for years was
 //           never shown a figure to move (the review of 2026-11-18). One
 //           person is single player's, told exactly as before.
-export const describeMilitaryStanding = (world, player, { most = 6, people = [] } = {}) => {
+export const describeMilitaryStanding = (world, player, { most = 6, people = [], date, startDate } = {}) => {
   const name = clean(player);
   if (!name || warSettingsOf(world).mechanics.military !== true) return "";
+  const context = { calendar: militaryCalendar(world, startDate), date, raw: militaryLookup(world) };
   const players = [name];
   for (const other of list(people).map(clean)) if (other && !players.some((known) => fold(known) === fold(other))) players.push(other);
-  if (players.length === 1) return [line(world, name, "the player's"), ...enemiesOf(world, name).slice(0, most).map((enemy) => line(world, enemy, ""))].join("\n");
+  if (players.length === 1) return [line(world, name, "the player's", context), ...enemiesOf(world, name).slice(0, most).map((enemy) => line(world, enemy, "", context))].join("\n");
   const listed = [...players];
   const enemies = [];
   const each = players.map((polity) => enemiesOf(world, polity));
@@ -64,8 +70,8 @@ export const describeMilitaryStanding = (world, player, { most = 6, people = [] 
       enemies.push(enemy);
     }
   }
-  return [...players.map((polity) => line(world, polity, "a player's")), ...enemies.map((enemy) => line(world, enemy, ""))].join("\n");
+  return [...players.map((polity) => line(world, polity, "a player's", context)), ...enemies.map((enemy) => line(world, enemy, "", context))].join("\n");
 };
 
 // What the model is told of them, under the lines.
-export const MILITARY_CHANGE_RULE = "Each figure is 0-100 against the rest of the world (50 the middle), and manpower is the share of its people it could call up in a war (every man fit to serve, not the army it keeps). They move only through what happens: when this period's events change how a polity fights, write the CHANGE on its impacts.polityChanges entry as military: { quality, technology, spending, manpower, land, sea, air }, only the figures that moved, each -40 to 40 (manpower in points of that share). Training and exercises raise quality; modernising, research and new weapons raise technology; a bigger defence budget raises spending; conscription, mobilisation or a larger standing army raise manpower and land; new warships raise sea; new aircraft raise air. Heavy losses, purges, cuts, demobilisation, sanctions on parts and neglect lower them. Size each change to what the period actually delivered: a month moves a figure a point or two, a year of real effort several, a decade of determined rearmament twenty or more. An order only just given moves nothing yet. For recorded readiness, military.readiness is a signed integer change up to 40 points from completed preparedness reforms or deterioration, never a promise or an invented baseline. Readiness is distinct from troop quality, supply and relative strength.";
+export const MILITARY_CHANGE_RULE = "These ratings measure national military potential on a 0-100 scale (50 is average). Manpower is the percentage of people eligible for service. Use force records for troop counts. Only for lasting changes in capability, write the CHANGE on its impacts.polityChanges entry as military: { quality, technology, spending, manpower, land, sea, air }, only the figures that moved, each -40 to 40 (manpower in points of that share). Examples include training reform, modernisation, sustained defence cuts or expanded eligibility for conscription. Never count recruitment, deployment, casualties or new equipment twice by converting routine force changes into rating shifts. Size each change to what the period actually delivered: a month moves a figure a point or two, a year of real effort several, a decade of determined rearmament twenty or more. An order only just given moves nothing yet. For recorded readiness, military.readiness is a signed integer change up to 40 points from completed preparedness reforms or deterioration, never a promise or an invented baseline. Readiness is distinct from troop quality, supply and relative strength.";

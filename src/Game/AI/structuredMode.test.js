@@ -17,7 +17,21 @@ import {
   nextStructuredMode,
   normalizeStructuredMode,
   startingStructuredMode,
+  shouldUseGemmaTurnJson,
 } from "./structuredMode.js";
+
+test("Gemma turn JSON preserves explicit modes, other providers and the normal retry", () => {
+  const request = { eligible: true, compatible: true, model: "gemma4:31b-cloud", taskKey: "jumpForward",
+    tool: { name: "submit_jump_result", schema: {} }, configured: "auto" };
+  assert.ok(shouldUseGemmaTurnJson(request));
+  assert.ok(shouldUseGemmaTurnJson({ ...request, taskKey: "autoJumpForward" }));
+  for (const change of [
+    { eligible: false }, { compatible: false }, { model: "another" }, { strict: true },
+    { taskKey: "diplomacy" }, { tool: { name: "submit_timeline_consequences", schema: {} } },
+    ...STRUCTURED_MODES.map(configured => ({ configured })),
+    ...["model", "tools", "tool_choice", "response_format", "functions", "function_call"].map(key => ({ customParams: { [key]: "other" } })),
+  ]) assert.equal(shouldUseGemmaTurnJson({ ...request, ...change }), false, JSON.stringify(change));
+});
 
 test("the ladder is ordered strongest first", () => {
   assert.deepEqual(STRUCTURED_MODES, ["tool", "json_schema", "json_object", "text_json"]);

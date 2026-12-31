@@ -1,5 +1,6 @@
 /*! Open Historia - editing canonical agreements already present in a scenario. */
 
+import { defenceError } from "./defenceAgreements.js";
 import { compareGameDates, parseGameDate } from "./gameDates.js";
 import { collectScenarioPoliticalPolities, createScenarioPolityResolver } from "./scenarioPolities.js";
 import { AGREEMENT_STATUS_VALUES, AGREEMENT_TYPE_VALUES, pregameAgreementRoleKey } from "../Game/AI/nativeDiplomaticDirector.js";
@@ -19,10 +20,26 @@ const findUnique = (agreements, id) => {
   return matches[0];
 };
 
+const withoutDefence = effects => {
+  const rest = { ...effects };
+  delete rest.defence;
+  return rest;
+};
+function setMilitaryTerms(row, defence) {
+  const next = { ...row, effects: withoutDefence(row.effects) };
+  if (defence !== undefined) next.effects.defence = { ...defence };
+  if (!Object.keys(next.effects).length) delete next.effects;
+  return next;
+}
+
 // Only author-facing fields may be changed. Identity, event provenance, lifecycle
 // metadata and unknown legacy extensions stay owned by the original ledger.
 export const editScenarioCanonicalAgreement = (agreements, id, patch) => {
   const { index } = findUnique(agreements, clean(id));
+  if (patch && Object.keys(patch).length === 1 && Object.hasOwn(patch, "defence") &&
+      ["military_cooperation", "guarantee"].includes(agreements[index].type)) {
+    return list(agreements).map((row, at) => at === index ? setMilitaryTerms(row, patch.defence) : row);
+  }
   if (!patch || typeof patch !== "object" || Array.isArray(patch) ||
     Object.keys(patch).some((key) => !FIELDS.has(key))) throw new Error("Agreement patch contains an unsupported field.");
   return list(agreements).map((row, at) => at === index ? { ...row, ...patch } : row);
@@ -31,7 +48,7 @@ export const editScenarioCanonicalAgreement = (agreements, id, patch) => {
 export const changeScenarioCanonicalAgreementType = (agreements, id, type) => {
   if (!AGREEMENT_TYPE_VALUES.includes(type)) throw new Error("Unknown canonical agreement type.");
   const { row } = findUnique(agreements, clean(id));
-  const next = { ...row, type };
+  const next = row.effects?.defence ? setMilitaryTerms({ ...row, type }, undefined) : { ...row, type };
   for (const key of ["guarantor", "beneficiary", "grantor", "grantee", "reciprocalAccess"]) delete next[key];
   if (type === "guarantee") {
     next.guarantor = clean(row.parties?.[0]);
@@ -135,6 +152,8 @@ export const validateScenarioCanonicalAgreementEdits = ({
     if (!changed) continue;
     const fail = (message) => errors.push(agreementError(id, message));
     for (const key of new Set([...Object.keys(originalRow), ...Object.keys(entry)])) {
+      if (key === "effects" && (entry.effects?.defence || originalRow.effects?.defence)
+        && JSON.stringify(withoutDefence(originalRow.effects)) === JSON.stringify(withoutDefence(entry.effects))) continue;
       if (!FIELDS.has(key) && JSON.stringify(originalRow[key]) !== JSON.stringify(entry[key])) {
         fail("Cannot change canonical IDs, lifecycle metadata or event provenance.");
         break;
@@ -186,6 +205,8 @@ export const validateScenarioCanonicalAgreementEdits = ({
       if (entry.type === "military_access" && parties.length !== 2) fail("Reciprocal military access requires exactly two countries.");
     }
     if (parties.length < 2 || parties.length > 12) fail("An agreement needs at least two different countries.");
+    if (entry.effects?.defence && (!["military_cooperation", "guarantee"].includes(entry.type)
+        || defenceError(world, { ...entry, parties }))) fail("Check the two signing countries and military permissions.");
     if (errors.some((error) => error.id === id)) continue;
   }
 

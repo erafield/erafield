@@ -1,3 +1,5 @@
+import {stableTestRoot} from "../scripts/stable/release-test-root.mjs";
+import {readGameVersion} from "../scripts/erafield-version.mjs";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {generateKeyPairSync,sign} from "node:crypto";
@@ -24,13 +26,15 @@ const previous={identity:desktopIdentity({...expected,gameVersion:"1.0.0",source
   rows:rows("erafield.exe",archive,"uninstall.exe")};
 const state={predecessor:previous,archiveSha256:digest(archive)};
 
-test("stable desktop shares the web build identity and excludes beta updater credentials",()=>{
+test("stable desktop shares the web build identity and excludes beta updater credentials",t=>{
   assert.equal(identity.build,build);
   for(const value of [undefined,"0123456789012","123","17984154801930",build+" "])
     assert.throws(()=>desktopIdentity(expected,value));
   assert.throws(()=>desktopIdentity({...expected,channel:"beta"},build));
   assert.throws(()=>desktopIdentity({...expected,sourceCommit:"HEAD"},build));
-  const pkg=stableManifest(process.cwd());
+  const root=stableTestRoot(t);
+  if(readGameVersion().channel==="beta") assert.throws(()=>stableManifest(process.cwd()),assert.AssertionError);
+  const pkg=stableManifest(root);
   assert.equal(pkg.erafieldChannel,"stable");
   assert.equal(pkg.main,"electron/erafieldConnectedMain.mjs");
   assert(!Object.hasOwn(pkg,"erafieldUpdateClientId"));

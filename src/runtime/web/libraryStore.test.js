@@ -2192,6 +2192,34 @@ test("web idle actor commit rejects ABA, wrong clock and wrong campaign before w
  ok(await turnCommit(date,intended));assert.deepEqual(ok(await runtime("GET","game")),game);
 });
 
+test("web route writes reject a changed world or clock within the same actor revision", async () => {
+  await reset();
+  const id = await newGame("Local map orders");
+  const date = "2016-09-01";
+  const game = { country: "Testland", gameDate: date, round: 2, playerControl: { version: 1, revision: 2, formerCountries: ["Otherland"] } };
+  await seedActorGame(id, game);
+  const { worldWriteBasis } = await import("../../../server/runtimeWorldWriteGuard.js");
+  const stamp = { country: "Testland", revision: 2, round: 2, gameDate: date };
+  const initial = ok(await runtime("GET", "world"));
+  const query = new URLSearchParams({ expectedGameId: id, expectedActor: JSON.stringify(stamp), expectedWorld: worldWriteBasis(initial) });
+  const put = (search, body) => store.handleRuntimeJson({ method: "PUT", segments: ["json", "world"], body, query: search });
+  const duplicate = new URLSearchParams(query);
+  duplicate.append("expectedWorld", query.get("expectedWorld"));
+  const stale = new URLSearchParams(query);
+  stale.set("expectedActor", JSON.stringify({ ...stamp, round: 1 }));
+  const invalid = new URLSearchParams(query);
+  invalid.set("expectedWorld", "");
+  for (const bad of [duplicate, stale, invalid]) {
+    assert.ok((await put(bad, { ...initial, testWrite: "rejected" })).status >= 400);
+    assert.deepEqual(ok(await runtime("GET", "world")), initial);
+  }
+  const changed = { ...initial, testWrite: "newer" };
+  const answer = await put(query, changed);
+  assert.equal(answer.status, 200, await answer.text());
+  assert.ok((await put(query, initial)).status >= 400);
+  assert.deepEqual(ok(await runtime("GET", "world")), changed);
+});
+
 test("earlier default uses its own pinned geometry and retries after a corrupt response", async t => {
   const { gzipSync } = await import("node:zlib");
   const original = globalThis.fetch;

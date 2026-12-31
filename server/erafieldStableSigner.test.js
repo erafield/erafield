@@ -1,4 +1,5 @@
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {createHash,createPublicKey,generateKeyPairSync,sign,verify} from "node:crypto";
 import {audience,authorize,checkDocument,handle} from "../tools/stable-signing/worker.mjs";
@@ -6,7 +7,7 @@ import {hostedCscHash} from "../scripts/desktop/compiler.mjs";
 import {workshopPins} from "../scripts/desktop/workshop-pins.mjs";
 import {reviewManifest,reviewFoundation,signDocument,verifyAuthority} from "../scripts/stable/sign.mjs";
 import {authority as betaKey} from "../electron/erafieldDesktopIndex.mjs";
-import {windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {windows100Warning,windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 
 const provider=generateKeyPairSync("rsa",{modulusLength:2048});
 const stable=generateKeyPairSync("ed25519");
@@ -15,7 +16,14 @@ const metadata=x=>Buffer.from(JSON.stringify(x));
 const digest=x=>createHash("sha256").update(x).digest("hex");
 const commit="a".repeat(40),build="1798400000000",run="13545",actor="29899";
 const stamp=Math.floor(Date.now()/1000);
-const admission=workshopPins.find(r=>r.path.endsWith("/admission.json"));
+// A beta-only runtime update does not approve an equivalent change on stable.
+// Stable checkouts must keep using the real release plan for all positive cases.
+const beta=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8")).erafieldChannel==="beta";
+const currentAdmission=workshopPins.find(r=>r.path.endsWith("/admission.json"));
+const admission=beta ? {
+  path:"resources/erafield-connected-admission/admission.json",bytes:1550,
+  sha256:"80bac51292225a02d144fdeea165bba711d5ee3dddae435f85563e91ca04b6a5"
+} : currentAdmission;
 const row=(path,sha256="2".repeat(64))=>({path,bytes:1024,sha256});
 const desktop={schemaVersion:1,gameVersion:"1.0.0",channel:"stable",stage:"stable",platform:"desktop",
   build,sourceState:"clean",sourceCommit:commit,baseCommit:commit};
@@ -42,8 +50,16 @@ function assertion(bytes,overrides={},privateKey=provider.privateKey) {
   return head+"."+sign("RSA-SHA256",Buffer.from(head),privateKey).toString("base64url");
 }
 
+function patchRelease(value){
+  return JSON.parse(JSON.stringify(value).replaceAll("1.0.0","1.0.1"));
+}
+const previous={identity:{...desktop,sourceCommit:"e".repeat(40),baseCommit:"e".repeat(40),build:"1798399999999"},
+  rows:[row("erafield.exe"),row("resources/app.asar"),row("uninstall.exe")]};
+const upgradePlan={...patchRelease(plan),predecessor:previous};
+const upgradeManifest=patchRelease(manifest);
+
 test("isolated Worker signs only the requested stable bytes for an authorized main dispatch before and after launch",async()=>{
-  for (const doc of [plan,manifest]) for (const repository_visibility of ["private","public"]) {
+  for (const doc of [plan,manifest,upgradePlan,upgradeManifest]) for (const repository_visibility of ["private","public"]) {
     const bytes=metadata(doc);
     const req=new Request("https://signer.invalid/sign",{method:"POST",body:bytes,headers:{
       Authorization:"Bearer "+assertion(bytes,{repository_visibility}),
@@ -79,12 +95,29 @@ test("stable signing denies other repositories, workflows, ref types, runners, a
     await assert.rejects(authorize(token,swapped,actor,keys,stamp));
 });
 
+test("the stable authority rejects both retired admissions even if the image repeats them",()=>{
+  for(const retired of [
+    {...admission,bytes:1564,sha256:"461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332"},
+    {...admission,bytes:1550,sha256:"35950e378229dbed4f3fa44c26c921c50cc2b6e5acf117b084f1c141075e5bf0"}
+  ]){
+    const stale={...plan,admissionSha256:retired.sha256,image:[retired,row("resources/app.asar")]};
+    assert.throws(()=>checkDocument(stale,commit),e=>e.message==="foundation");
+  }
+});
+
 test("the stable authority rejects beta schemas, changed pins and partial desktop or web evidence",()=>{
+  if (currentAdmission.sha256!==admission.sha256) {
+    const substituted={...plan,admissionSha256:currentAdmission.sha256,image:[currentAdmission,row("resources/app.asar")]};
+    assert.throws(()=>checkDocument(substituted,commit),e=>e.message==="foundation");
+  }
   for (const doc of [
     {...plan,schema:"erafield-windows-build/2"},{...plan,cscSha256:"a".repeat(64)},
     {...plan,admissionSha256:"3".repeat(64)}, {...plan,image:[row("resources/app.asar")]},
     {...plan,identity:{...desktop,sourceCommit:"4".repeat(40)}},{...plan,identity:{...desktop,channel:"beta"}},
     {...manifest,schema:"erafield-release-delivery/2"},{...manifest,web:null},
+    {...upgradePlan,predecessor:null},
+    {...upgradeManifest,evidence:{...upgradeManifest.evidence,installerSignatureSha256:pin}},
+    {...upgradeManifest,evidence:{...upgradeManifest.evidence,installerReviewSha256:digest("bad")}},
     {...manifest,web:{...manifest.web,identity:{...desktop,platform:"web",build:"1798400000001"}}},
     {...manifest,desktop:{...manifest.desktop,platforms:{}}},
     {...manifest,evidence:{...manifest.evidence,webAcceptanceSha256:"9".repeat(64)}},
@@ -196,6 +229,21 @@ test("manifest approval needs a verified plan from the same commit, source tree,
   const reviewed=value=>({...manifest,evidence:{...manifest.evidence,
     webAcceptanceSha256:digest(metadata(value)),installerReviewSha256:digest(metadata(value))}});
   const valid=reviewed(review);
+  const upgradedBytes=metadata({...patchRelease(JSON.parse(bytes)),predecessor:previous});
+  const upgradedApproval={...approval,bytes:upgradedBytes,signature:sign(null,upgradedBytes,stable.privateKey),
+    expected:{...approval.expected,gameVersion:"1.0.1"}};
+  const next={...structuredClone(review),planSha256:digest(upgradedBytes),upgrade:true,predecessor:"1.0.0",
+    unsignedWarning:windowsUnsignedWarning("1.0.1"),webSha256:digest(JSON.stringify(upgradeManifest.web)+"\n")};
+  for(const item of Object.values(next.platforms))item.upgrade=true;
+  function approveNext(value){
+    const doc={...upgradeManifest,evidence:reviewed(value).evidence};
+    checkDocument(doc,commit);
+    reviewManifest(doc,upgradedApproval,metadata(value),run);
+  }
+  approveNext(next);
+  for(const patch of [{upgrade:false},{predecessor:null},{signerCertificateSha256:pin},
+    {unsignedWarning:windows100Warning},{windowsPublisher:undefined},{planSha256:pin}])
+    assert.throws(()=>approveNext({...next,...patch}));
   const check=(doc=valid,approved=approval)=>reviewManifest(doc,approved,metadata(review),run);
   check();
   for (const changes of [{signature:Buffer.alloc(64)},{expectedTree:commit},{expectedKeySha256:digest("bad")},

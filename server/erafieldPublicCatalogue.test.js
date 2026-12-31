@@ -5,6 +5,7 @@ import {EventEmitter} from "node:events";
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {fileURLToPath} from "node:url";
 import {createRequire} from "node:module";
 import {CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget,projectPublicCatalogue,readPublicCatalogueResponse} from "./erafieldPublicCatalogueContract.js";
 import {createPublicCatalogueGateway,loadPublicCatalogueReview,PUBLIC_CATALOGUE_RECORD} from "./erafieldPublicCatalogueGateway.js";
@@ -120,7 +121,11 @@ test("normal native and web application entry use the same public view without e
  assert.ok(server.indexOf("app.use(erafieldNetworkPolicy.middleware)")<server.indexOf('app.use("/v1", createPublicCatalogueGateway'));
  assert.ok(server.indexOf('app.use("/v1", createPublicCatalogueGateway')<server.indexOf("app.use(express.static(distDir))"));
  assert.match(server,/app\.use\(COMMUNITY_ROOT, closedCommunityMiddleware\)/);
- assert.match(panel,/<ErafieldPublicCatalogue accountController=\{accountController\} onOpenScenarios=\{onOpenScenarios\}\/>/);assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null,onOpenScenarios\}\)/);assert.match(view,/shellHosted catalogueOnly accountController=\{accountController\}/);
+ assert.match(panel,/useState\("discover"\)/);
+ assert.match(panel,/\["discover","Featured"\],\["browse","Browse"\]/);
+ assert.match(panel,/<ErafieldPublicCatalogue key=\{section\} showFeatured=\{section==="discover"\} accountController=\{accountController\} onOpenScenarios=\{onOpenScenarios\}\/>/);
+ assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null,onOpenScenarios,showFeatured=true\}\)/);
+ assert.match(view,/shellHosted catalogueOnly showFeatured=\{showFeatured\} accountController=\{accountController\}/);
  assert.match(view,/VITE_ERAFIELD_PRIVATE_DESKTOP/);assert.match(view,/VITE_ERAFIELD_PRIVATE_WEB/);
  assert.match(discovery,/catalogueOnly\?<><span[^>]*>World details/);assert.match(discovery,/!hasNativeLibraryContent\(\)&&<p className="ef-caption">World installation isn't available\.<\/p>/);
  assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\+"\/"\+row\.sha256\} row=\{row\} accountController=\{accountController\} onRefresh=\{onRefresh\} onDelivered=\{\(\)=>\{delivered\.current=true;\}\} onOpenScenarios=\{onOpenScenarios\}\/>\{!hasNativeLibraryContent\(\)&&<p[^>]*>World installation isn't available/);
@@ -134,17 +139,24 @@ test("normal native and web application entry use the same public view without e
  // installer. Leave only the build-generated geography imports unresolved here.
  const external=["react","react-dom","react/jsx-runtime","./generated/fallbackColors.js",
    "./generated/defaultScenarioMeta.js","./generated/defaultScenario.js"];
- const output=buildSync({entryPoints:[new URL("../src/Game/GameUI/ErafieldCommunityDiscovery.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1")],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",external}).outputFiles[0].text;
+ // Compile imported styles in memory alongside the JS used for server rendering.
+ function buildComponent(file,define={}){
+  const entry=fileURLToPath(new URL("../src/Game/GameUI/"+file,import.meta.url));
+  const {outputFiles}=buildSync({entryPoints:[entry],bundle:true,write:false,outdir:".",
+   platform:"node",format:"cjs",jsx:"automatic",define,external});
+  return outputFiles.find(file=>file.path.endsWith(".js")).text;
+ }
+ const output=buildComponent("ErafieldCommunityDiscovery.jsx");
  const module={exports:{}};new Function("require","module","exports",output)(require,module,module.exports);
  const c=createPublicCatalogueController({origin,desktop:true,request:async r=>mock(r)});await c.search();
  const markup=renderToStaticMarkup(React.createElement(module.exports.default,{state:c.getSnapshot(),controller:c,shellHosted:true,catalogueOnly:true}));
  assert.match(markup,/Fixture world/);assert.match(markup,/Browse Workshop/);assert.doesNotMatch(markup,/Install world|Check your library|Refresh library|Saved scenarios|My Workshop|Staff administration|Rate this version/);
  // Render the actual capability-gated download component with synthetic window state.
- const entry=new URL("../src/Game/GameUI/ErafieldConnectedContent.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1");
+ const entry="ErafieldConnectedContent.jsx";
  const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
  try {
   for(const [desktop,webEnabled,location,capability,enabled] of [[true,false,origin,null,false],[true,false,origin,{downloadWorkshop(){},cloudList(){},downloadCloud(){}},true],[true,false,"https://other.invalid",{downloadWorkshop(){},cloudList(){},downloadCloud(){}},false],[false,true,web,null,true],[false,true,"https://other.invalid",null,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
+   const built=buildComponent(entry,{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})});
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},...(capability?{erafieldConnectedContent:capability}:{})}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row}));
@@ -154,9 +166,8 @@ test("normal native and web application entry use the same public view without e
   }
   // A connected private preview may offer installation only on its own origin.
   for(const [site,connected,allowed] of [[web,true,true],[web,false,false],["https://erafield.net",true,false],["https://other.invalid",true,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",
-    define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:connected}),
-      "globalThis.location":JSON.stringify({origin:site})},external}).outputFiles[0].text;
+   const built=buildComponent(entry,{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:connected}),
+      "globalThis.location":JSON.stringify({origin:site})});
    const mod={exports:{}};
    new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:site}}});
@@ -168,7 +179,7 @@ test("normal native and web application entry use the same public view without e
   const ordinary=Object.fromEntries(["install","chooseFile","chooseScenario","publish","pending","retry","check"].map(k=>[k,()=>{}]));
   const ordinaryRow={...row,sha256:"a".repeat(64),mediaType:"application/zip"};
   for(const [desktop,location,capability,exactRow,expected] of [[true,origin,{...ordinary,inspect(){}},true,true],[true,origin,{...ordinary,inspect:1},true,false],[true,origin,{...ordinary,inspect(){},extra(){}},true,false],[true,origin,ordinary,true,true],[true,origin,ordinary,false,false],[true,origin,{...ordinary,extra(){}},true,false],[true,"https://other.invalid",ordinary,true,false],[false,origin,ordinary,true,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
+   const built=buildComponent(entry,{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})});
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},erafieldOrdinaryWorkshop:capability}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:exactRow?ordinaryRow:row}));
@@ -208,4 +219,49 @@ test("approved catalogue exposes bounded flag reads only and rejects mismatched 
  assert.deepEqual(Buffer.from(await readFlagImage(image(),path,flag)),png);
  await assert.rejects(readFlagImage(image(),path,{...flag,assetSha256:"a".repeat(64)}));
  await assert.rejects(readFlagImage(image(),path,{...flag,widthPx:2}));
+});
+
+test("editorial markers use exact public projections, independent of user-supplied tags",async()=>{
+ const labels={isFeatured:true,isVerified:true};
+ const shelf=parsePublicCatalogueTarget("/v1/workshop/featured?editorial=1");
+ const approved={...featured,...labels};
+ assert.equal(projectPublicCatalogue(list([approved]),shelf).items[0].isVerified,true);
+ for(const malformed of [featured,{...approved,isVerified:1},{...approved,isFeatured:false},{...approved,actorId:id}]){
+  assert.throws(()=>projectPublicCatalogue(list([malformed]),shelf));
+ }
+ for(const path of ["/v1/workshop/featured?editorial=0","/v1/workshop?editorial=1&editorial=1","/v1/workshop?verified=true"]){
+  assert.throws(()=>parsePublicCatalogueTarget(path));
+ }
+ assert.throws(()=>projectPublicCatalogue(list([approved]),parsePublicCatalogueTarget("/v1/workshop/featured")));
+ const visits=[];
+ const controller=createPublicCatalogueController({origin,desktop:true,editorial:true,request:async req=>{
+  const u=new URL(req.url);
+  visits.push(u.pathname);
+  assert.equal(u.searchParams.get("editorial"),"1");
+  return json(u.pathname.endsWith("/featured")?list([approved]):u.pathname.endsWith("/creator")
+   ? {...profile,items:[{...row,...labels}]}:list([{...row,...labels}]));
+ }});
+ await controller.search();
+ assert.equal(controller.getSnapshot().featured[0].isVerified,true);
+ assert.equal(controller.getSnapshot().featuredPending,false);
+ await controller.loadCreator(id,versionId);
+ assert.equal(controller.getSnapshot().creatorProfile.items[0].isFeatured,true);
+ await controller.search({q:"new"});
+ assert.equal(controller.getSnapshot().featured.length,0);
+ assert.equal(visits.filter(p=>p.endsWith("/featured")).length,1);
+ controller.dispose();
+});
+test("Browse omits the shelf request and a legacy response cannot manufacture verification",async()=>{
+ const requests=[];
+ const c=createPublicCatalogueController({origin,desktop:true,showFeatured:false,editorial:true,request:async req=>{
+  requests.push(req.url);
+  if(new URL(req.url).searchParams.has("editorial"))return json({error:{code:"INVALID_QUERY"}},400);
+  return json(list([{...row,tags:["verified","featured"]}]));
+ }});
+ await c.search();
+ assert.equal(c.getSnapshot().workshop[0].isVerified,undefined);
+ assert.equal(c.getSnapshot().featured.length,0);
+ assert.equal(requests.length,2);
+ assert.ok(requests.every(url=>new URL(url).pathname==="/v1/workshop"));
+ c.dispose();
 });

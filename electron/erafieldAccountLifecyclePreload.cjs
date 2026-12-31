@@ -6,7 +6,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
  const $=id=>document.getElementById(id);
  const form=$("account-form"),email=$("email"),password=$("password"),code=$("code"),username=$("username"),status=$("status"),submit=$("submit");
  let screen="sign_in",busy=false,ready=false,providers=[],recoveryEnabled=false,rememberEnabled=false,rememberKnown=true;
- const remember=$("remember-session");
+ const remember=$("remember-session"),authenticator=$("authenticator");
  const screens={
   sign_in:["Sign in","Sign in to your erafield account.","Sign in",["email","password"]],
   sign_up:["Create an account","Register with your email address. You will need to verify it before signing in.","Create account",["email","password"]],
@@ -20,7 +20,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   finished:["Account acknowledged","Returning to erafield for account verification.","",[]]
  };
  const messages={
-  ready:"",invalid_input:"Check the fields and password requirements.",busy:"An account operation is already in progress.",challenge_cancelled:"Security check cancelled.",challenge_expired:"Security check expired. Start a new check.",challenge_unavailable:"Security check is unavailable. No account request was sent.",cancel_requested:"Cancellation requested. Checking the outcome...",sign_in_denied:"Sign-in denied. Check your email and password.",email_verification_required:"Verify your email before signing in.",check_email:"If eligible, check your inbox for the email code. Delivery is not confirmed.",registration_request_unconfirmed:"Registration request could not be confirmed. If you receive a code, verify your email.",email_verified_sign_in_required:"Email verified. Sign in with your password.",profile_required:"Choose a username to finish your account.",profile_unconfirmed:"Canonical account status could not be confirmed.",username_unavailable:"That username is unavailable. Choose another.",verification_denied:"Code verification denied. Check the code or cancel recovery.",recovery_ready:"Code verified. Choose a new password.",password_reset_sign_in_required:"Password reset acknowledged. Sign in with your new password.",request_unconfirmed:"Recovery request could not be confirmed.",verification_unconfirmed:"Verification could not be confirmed.",reset_unconfirmed:"Password reset could not be confirmed.",revocation_unconfirmed:"Session revocation could not be confirmed. Account access is fenced.",unavailable:"Account operation unavailable.",outcome_unknown:"The operation could not be confirmed.",cancelled:"Operation cancelled.",denied:"Browser sign-in was denied.",expired:"Operation expired.",signed_out:"Signed out.",recovery_in_progress:"Finish or cancel recovery first.",signed_in_unverified:"Sign-in acknowledged.",signed_in_session_only:"Signed in for this session. Remembered storage was not confirmed."
+  ready:"",invalid_input:"Check the fields and password requirements.",busy:"An account operation is already in progress.",challenge_cancelled:"Security check cancelled.",challenge_expired:"Security check expired. Start a new check.",challenge_unavailable:"Security check is unavailable. No account request was sent.",cancel_requested:"Cancellation requested. Checking the outcome...",sign_in_denied:"Sign-in denied. Check your email, password and authenticator code.",email_verification_required:"Verify your email before signing in.",check_email:"If eligible, check your inbox for the email code. Delivery is not confirmed.",registration_request_unconfirmed:"Registration request could not be confirmed. If you receive a code, verify your email.",email_verified_sign_in_required:"Email verified. Sign in with your password.",profile_required:"Choose a username to finish your account.",profile_unconfirmed:"Canonical account status could not be confirmed.",username_unavailable:"That username is unavailable. Choose another.",verification_denied:"Code verification denied. Check the code or cancel recovery.",recovery_ready:"Code verified. Choose a new password.",password_reset_sign_in_required:"Password reset acknowledged. Sign in with your new password.",request_unconfirmed:"Recovery request could not be confirmed.",verification_unconfirmed:"Verification could not be confirmed.",reset_unconfirmed:"Password reset could not be confirmed.",revocation_unconfirmed:"Session revocation could not be confirmed. Account access is fenced.",unavailable:"Account operation unavailable.",outcome_unknown:"The operation could not be confirmed.",cancelled:"Operation cancelled.",denied:"Browser sign-in was denied.",expired:"Operation expired.",signed_out:"Signed out.",recovery_in_progress:"Finish or cancel recovery first.",signed_in_unverified:"Sign-in acknowledged.",signed_in_session_only:"Signed in for this session. Remembered storage was not confirmed."
  };
  const fields={email,password,code,username};
  // Presentation only; sandboxed preload cannot import the trusted ESM policy.
@@ -49,6 +49,9 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   const [title,description,label,shown]=screens[screen];$("heading").textContent=title;$("description").textContent=description;
   for(const [key,input] of Object.entries(fields)){const visible=shown.includes(key);$(key+"-field").hidden=!visible;input.disabled=busy||!visible;input.required=visible;if(!visible&&key!=="email")input.value="";}
   if(changed)password.value="";
+  const showAuthenticator=screen==="sign_in"&&rememberEnabled;
+  $("authenticator-field").hidden=!showAuthenticator;authenticator.disabled=busy||!showAuthenticator;
+  if(!showAuthenticator)authenticator.value="";
   drawPasswordRequirements();
   form.hidden=!shown.length;submit.textContent=label;submit.disabled=busy||!ready||screen==="sign_in"&&!rememberKnown;
   $("remember-session-field").hidden=screen!=="sign_in"||!rememberEnabled;remember.disabled=busy||!ready||!rememberEnabled||!rememberKnown;
@@ -81,7 +84,8 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   if(["sign_in","sign_up","recover_password"].includes(screen))args.password=password.value;
   if(["verify_signup","recover_code"].includes(screen))args.code=code.value;
   if(screen==="profile")args.username=username.value;
-  if(screen==="sign_in"&&rememberEnabled)args.remember=remember.checked===true;
+  if(screen==="sign_in"&&rememberEnabled){args.remember=remember.checked===true;if(authenticator.value)args.authenticator=authenticator.value;}
+  authenticator.value="";
   password.value="";code.value="";
   void call(screen==="profile"?"complete_profile":screen,args,["sign_in","sign_up","verify_signup","recover_request","recover_code"].includes(screen)?"Complete the security check when prompted...":screen==="recover_password"?"Updating your password...":screen==="profile"?"Creating your account...":"Checking your account...");
  });
@@ -91,6 +95,6 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
  $("cancel-recovery").addEventListener("click",()=>void call("cancel_recovery"));
  $("profile-check").addEventListener("click",()=>void call("profile_check"));
  $("sign-out").addEventListener("click",()=>void call("sign_out"));
- window.addEventListener("pagehide",()=>{for(const f of Object.values(fields))f.value="";drawPasswordRequirements();},{once:true});
+ window.addEventListener("pagehide",()=>{authenticator.value="";for(const f of Object.values(fields))f.value="";drawPasswordRequirements();},{once:true});
  draw(screen);void call("init",{},"Checking account status...");
 },{once:true});

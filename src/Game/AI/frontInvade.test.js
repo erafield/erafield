@@ -93,6 +93,14 @@ const routed = async (way = THROUGH) => {
     .slice(0, 8)
     .map((troop) => troop.index);
   const done = applyWarRoomOp(world.battlefields, { op: "route", battlefield: record.name, troops: nearest, way }, { player: "Aland", date: "2024-03-03" });
+  if (way === THROUGH) {
+    assert.match(done.error, /whole route/);
+    // Keep positive ledger coverage through an explicit airborne landing.
+    const landing = applyWarRoomOp(world.battlefields, { op: "transport", medium: "air", to: [21.2, 51.75],
+      name: "city: Nord", battlefield: record.name, troops: nearest }, { player: "Aland", date: "2024-03-03" });
+    assert.equal(landing.error, undefined);
+    return { map, world: { ...world, transports: landing.transports }, name: record.name };
+  }
   assert.equal(done.error, undefined);
   return { map, world: { ...world, battlefields: done.battlefields }, name: record.name };
 };
@@ -107,7 +115,7 @@ test("a turn in which troops are sent into a country outside the war says who jo
   const [join] = run.joins;
   assert.match(join.date, /^2024-03-(0[3-9]|1[0-7])$/, "on a day of the period");
   assert.deepEqual(run.battlefields[0].sides, [["Aland"], ["Borduria", "Neutralia"]]);
-  assert.deepEqual(run.news.filter((entry) => entry.k === "invaded").map((entry) => [entry.s, entry.at, entry.d, entry.battlefield]), [[0, "country: Neutralia", join.date, name]]);
+  assert.deepEqual(run.voyages.filter((entry) => entry.k === "invaded").map((entry) => [entry.owner, entry.at, entry.d]), [["Aland", "country: Neutralia", join.date]]);
 
   // The ledger's own records: Neutralia joins the side Aland is not on, on that day.
   const updates = frontWarJoins(run);
@@ -123,7 +131,7 @@ test("a turn in which troops are sent into a country outside the war says who jo
   assert.deepEqual(frontWarJoins({ joins: [{ name: "Neutralia" }, { warId: "war-1" }] }), [], "a join that does not say which war, or who, is not a record");
 
   // And the next turn finds it in the war: it is fought with, not dropped as a country that left.
-  const after = { ...applied(world, run.events, run.battlefields), wars: merged.wars };
+  const after = { ...applied(world, run.events, run.battlefields), transports: run.transports, wars: merged.wars };
   const next = await runTurnFronts(turn(map, after, { fromDate: "2024-03-17", toDate: "2024-03-22", seed: "campaign|4|2024-03-17" }));
   assert.deepEqual(next.battlefields[0].sides, [["Aland"], ["Borduria", "Neutralia"]]);
   assert.deepEqual(next.joins, [], "it joined once");
@@ -135,9 +143,9 @@ test("the story is told of the invasion before it is written, and the turn that 
   // The days ahead, fought before anything is asked for.
   const told = await runTurnFronts(turn(map, world, SECOND));
   const [join] = told.joins;
-  const period = { fromDate: SECOND.fromDate, toDate: SECOND.toDate, days: 14, battlefields: told.battlefields, news: told.news, flips: told.flips };
+  const period = { fromDate: SECOND.fromDate, toDate: SECOND.toDate, days: 14, battlefields: told.battlefields, news: told.news, flips: told.flips, voyages: told.voyages, transports: told.transports };
   const block = buildFrontsBlock({ battlefields: world.battlefields, players: ["Aland"], period });
-  assert.ok(block.includes(`${join.date} Aland sent its troops into country: Neutralia, which was not in the war and is at war with it from that day`), block);
+  assert.ok(block.includes(`${join.date} Aland put troops into country: Neutralia, which was not in the war and is at war with it from that day`), block);
   assert.match(block, /Where an account says a side sent its troops into a country that was not in the war, that country is in the war against it from that date, and the game has entered it in that war already/);
   // It is among the first things told of the period, whatever else happened in it.
   const crowded = [
@@ -155,6 +163,7 @@ test("the story is told of the invasion before it is written, and the turn that 
   const final = await runTurnFronts(turn(map, world, { ...SECOND, events, warStages: [world.wars, stage], foretold: true }));
   assert.deepEqual(final.joins, told.joins);
   assert.deepEqual(final.news, told.news);
+  assert.deepEqual(final.voyages, told.voyages);
   assert.deepEqual(final.flips, told.flips);
   assert.deepEqual(stand(final.battlefields[0]), stand(told.battlefields[0]), "the same fortnight, to the last troop");
   // Both records of the same joining are one joining in the ledger.
@@ -163,10 +172,12 @@ test("the story is told of the invasion before it is written, and the turn that 
 });
 
 test("the war room is told what a route goes into as soon as it is drawn, from the same ground, and reads nothing when it need not", async () => {
-  const { map, world } = await routed();
+  const { map, world } = await routed([[21.8, 51.2], [22.6, 51.0]]);
   const geojson = { features: map.regions.map((region) => ({ properties: { id: region.id, name: region.name }, geometry: region.geometry })) };
   const game = { country: "Aland", gameDate: "2024-03-03", round: 2 };
-  const [record] = world.battlefields;
+  const [active] = world.battlefields;
+  // A deployed formation only threatens a new war when mobilizing from peace.
+  const record = { ...active, status: "standing", orders: active.orders.map(order => order.chosen ? { ...order, way: THROUGH } : order) };
   const index = record.orders.findIndex((order) => order.chosen);
   assert.equal(chosenOrdersOf(record, 0)[0].attacks, undefined, "no day has passed: the engine has not read the route");
   const quiet = async (work) => {
@@ -180,6 +191,9 @@ test("the war room is told what a route goes into as soon as it is drawn, from t
   };
   let reads = 0;
   const loadRegions = async () => { reads += 1; return geojson; };
+  const skipped = await routesIntoOthers({ world, game, campaignId: "invade-test", record: { ...record, status: "active" }, loadRegions });
+  assert.equal(skipped.size, 0);
+  assert.equal(reads, 0, "no invasion lookup for active-front movement");
   const found = await quiet(() => routesIntoOthers({ world, game, campaignId: "invade-test", record, loadRegions }));
   assert.deepEqual([...found], [[index, ["Neutralia"]]]);
   assert.equal(reads, 1);

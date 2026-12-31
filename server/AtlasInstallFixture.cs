@@ -38,14 +38,18 @@ internal static partial class VerifyInstall {
             var response=new HttpResponseMessage(HttpStatusCode.OK);
             var part=Parts[0];
             string url=req.RequestUri.AbsoluteUri;
-            if(url.EndsWith("/device/code")){
+            const string api="https://api.github.com/repos/erafield/erafield/releases/";
+            if(!login)Require(req.Headers.Authorization==null,"Public setup sent credentials");
+            if(url=="https://github.com/login/device/code"){
+                Require(login,"Public setup tried to sign in");
                 response.Content=new StringContent("{\"device_code\":\"fixture-code-123\",\"user_code\":\"DEMO-TEST\",\"verification_uri\":\"https://github.com/login/device\",\"interval\":1,\"expires_in\":120}");
-            }else if(url.EndsWith("/oauth/access_token")){
+            }else if(url=="https://github.com/login/oauth/access_token"){
+                Require(login,"Public setup tried to exchange a token");
                 response.Content=new StringContent("{\"token_type\":\"bearer\",\"access_token\":\"fictional-test-value\"}");
-            }else if(url.EndsWith("/tags/beta-v"+Version)){
+            }else if(url==api+"tags/beta-v"+Version){
                 if(login&&req.Headers.Authorization==null)response.StatusCode=HttpStatusCode.NotFound;
                 else response.Content=new StringContent("{\"tag_name\":\"beta-v"+Version+"\",\"prerelease\":true,\"draft\":false,\"assets\":[{\"id\":22,\"name\":\""+part.Rel+"\",\"size\":8,\"state\":\"uploaded\",\"digest\":\"sha256:"+part.Hash+"\"}]}");
-            }else if(url.EndsWith("/assets/22")){
+            }else if(url==api+"assets/22"){
                 Require(!login||req.Headers.Authorization!=null,"Missing authorization");
                 response.StatusCode=HttpStatusCode.Redirect;
                 response.Headers.Location=new Uri("https://release-assets.githubusercontent.com/fixture");
@@ -106,13 +110,13 @@ internal static partial class VerifyInstall {
                 Require(!Storage(new Uri("https://release-assets.githubusercontent.com.bad.test/path"))&&!Storage(new Uri("https://x@objects.githubusercontent.com/")),"Untrusted redirect");
                 return 0;
             }
-            if(mode=="fresh"||mode=="resume"||mode=="digest"||mode=="corrupt"){
+            if(mode=="fresh"||mode=="public-fresh"||mode=="resume"||mode=="digest"||mode=="corrupt"){
                 var api=new FakeGitHub{login=mode=="fresh"};
                 bool prompted=false;
                 var session=new MapSession(new HttpClient(api),CancellationToken.None,code=>{if(code=="DEMO-TEST")prompted=true;},(a,b)=>{});
                 CreatePrivateStage(Downloads);
                 if(mode=="corrupt")File.WriteAllText(Local(Downloads,Parts[0].Rel),"damaged!");
-                else if(mode!="fresh"){
+                else if(mode!="fresh"&&mode!="public-fresh"){
                     api.interrupted=mode=="resume";api.bad=mode=="digest";
                     try{session.Fetch(Downloads);return 4;}catch(DownloadException){}
                     api.offset=api.interrupted?4:0;api.bad=api.interrupted=false;

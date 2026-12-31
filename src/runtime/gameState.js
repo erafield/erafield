@@ -1,4 +1,9 @@
 /*! Open Historia — portions (troop deployments + era troop types) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { designList } from "./fronts/divisionDesigns.js";
+import { normalizeRosters } from "./nationalRoster.js";
+import { MILITARY_EFFECT_LIMITS, normalizeMilitaryModifierChanges } from "./militaryModifiers.js";
+import { remoteRuntimeActive } from "../multiplayer/client/remoteRuntime.js";
+import { normalizeGroundEquipment } from "./fronts/groundEquipment.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
@@ -9,16 +14,20 @@ import { actorRecords, replaceActorRecords } from "./playerControlTransition.js"
 import { unitOrderFields } from "../../server/runtimeUnitOrder.js";
 import { hasActorControl } from "./playerControlActions.js";
 import { controlSessionUrl } from "./playerControlSession.js";
+import { worldWriteBasis } from "../../server/runtimeWorldWriteGuard.js";
 import { transitionBaseHashes } from "../../server/runtimeActorTransition.js";
 import { advisorOfSeat, SEAT_ADVISORS_ROLE } from "./seatAdvisors.js";
 import { populationFigureOf } from "./populationFigure.js";
-import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
+import { normalizeWarArchive } from "./warArchive.js";
+import { normalizeNavalRefits, normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
+import { maritimeOrders, readTraffic } from "./naval/maritimeRules.js";
 import { normalizeBlockades } from "./naval/blockade.js";
 import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
 import { normalizeTreatyOffers } from "./treatyOffers.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { MAX_WAR_SIDE_MEMBERS, normalizeWarRecord, normalizeWarRecords, referencedWarIds } from "./warRecord.js";
+import { normalizeMilitaryAid } from "./militaryAid.js";
 import { normalizeWarResources } from "./warResources.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
@@ -44,6 +53,7 @@ import {
   FUNDING_FROM_PRIORITY,
   OPEN_ENGINE_STATUSES,
   OVERRUN_TOTAL_MOST,
+  PROJECT_BENEFIT_VERSION,
   RELATION_BOUNDS,
   STALL_REASONS,
   acceptProjectPlanInWorld,
@@ -69,6 +79,7 @@ import {
   statValueOf,
   tickProjects,
 } from "./projectEngine.js";
+import { savedMilitaryReform, reviewedMilitaryReform, reformExpiresTooSoon, checkMilitaryReformPlan, completeMilitaryReform, isReformCompletion } from "./militaryReform.js";
 import { actualProjectStatBenefitChange, normalizeProjectBenefitReceipts, projectBenefitReceiptPatch } from "./projectBenefitReceipts.js";
 import { dedupeEventLog, eventCanonicalKey } from "./eventDedup.js";
 import { normalizeEventTags } from "./eventTags.js";
@@ -124,6 +135,7 @@ import { normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import {
   DEFAULT_PATROL_RADIUS_KM,
+  hashSeed,
   daysBetweenDates,
   haversineKm,
   kmOnMap,
@@ -133,15 +145,18 @@ import {
   wrapLng,
 } from "./unitMotion.js";
 import { noteMapMeasure } from "./mapMeasure.js";
-import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.js";
+import { compareGameDates, diffGameDays, normalizeGameDate, isCanonicalGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeStrikes } from "./strikes.js";
+import { normalizeAirCampaign } from "./fronts/airCampaign.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
 import { sharedGameHostCountry } from "./humanPolities.js";
 import { foldPoliticsIntoActors } from "./politicalLandscapeFold.js";
 import { activeWars } from "./gameFeatures.js";
+import { orderForces, recruitForces } from "./formationIntake.js";
+import { readFrontService, training, validPersonnel } from "./formationRoster.js";
 
 export const GAME_DEFAULTS = {
   country: "",
@@ -300,6 +315,9 @@ export const WORLD_DEFAULTS = {
   // scenario whose geometry ships as an immutable seed (the modern world), and
   // overridable per-world without touching geometry. Wins over feature props.
   regionClaimants: {},
+  // Only entries created by a temporary contest may expire with distance.
+  // Scenario and legacy claimants have no such marker.
+  regionContests: {},
   // Region ids whose dispute the world has ended — renounced, cleared, handed
   // over cleanly. The claimant list stays sparse (no row once a region is
   // undisputed), so without this the map could not tell a dispute that ended
@@ -1467,6 +1485,9 @@ export const normalizeUnitEntry = (entry, index = 0, { stampMissing = true } = {
     // the scenario said (runtime/fronts/airStrike.js fightersShareOf). Absent on
     // every other unit, and on an air unit that said none.
     ...(UNIT_AIR_ROLES.includes(normalizeOptionalString(entry.airRole).toLowerCase()) ? { airRole: normalizeOptionalString(entry.airRole).toLowerCase() } : {}),
+    ...((type==="naval" || type==="air") && isCanonicalGameDate(entry.commissionedOn) ? {commissionedOn:entry.commissionedOn} : {}),
+    ...((source==="admin" || source==="scenario" || !source) && validPersonnel(entry.personnel) ? {personnel:entry.personnel} : {}),
+    ...readFrontService(entry.frontService, type),
     source: UNIT_SOURCE_SET.has(source) ? source : "scenario",
     orderId: normalizeOptionalString(entry.orderId),
     createdAt: normalizeOptionalString(entry.createdAt) || timestamp,
@@ -2176,6 +2197,7 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "", propo
     // ten-year programme moves a few hundredths a day).
     progress: Number.isFinite(progressRead) ? roundProgress(Math.max(0, Math.min(100, progressRead))) : 0,
     plan,
+    ...(!proposalPlan && entry.militaryReform ? { militaryReform: savedMilitaryReform(entry.militaryReform) } : {}),
     tags: normalizeTagList(entry.tags),
     secrecy: PROJECT_SECRECY_SET.has(secrecy) ? secrecy : "public",
     startedAt: canonicalizeDateString(entry.startedAt || entry.startDate || entry.began),
@@ -2854,9 +2876,14 @@ const normalizeUnitOp = (entry) => {
   const unitId = normalizeOptionalString(entry.unitId || entry.id);
 
   if (op === "spawn") {
-    const unit = normalizeUnitEntry(entry.unit ?? entry, 0);
+    const raw = entry.unit ?? entry;
+    if (activeWars().battlefields && raw.type && !UNIT_TYPE_SET.has(normalizeOptionalString(raw.type).toLowerCase()) && !raw.unitType) return null;
+    const unit = normalizeUnitEntry(raw, 0);
     if (!unit) return null;
     unit.source = "ai";
+    // A proposed spawn never owns registry, readiness, or battlefield state.
+    for (const key of ["frontService","personnel","committedTo","commissionedOn"]) delete unit[key];
+    unit.orderId = "";
     return { op, unit };
   }
 
@@ -3032,10 +3059,29 @@ export const withoutTwinsOfPlayerUnits = (units) => {
     .filter((unit) => unit?.source === "player" && unitNameKey(unit?.name) && unitNameKey(unit?.name) !== "unit")
     .map((unit) => `${unitNameKey(unit.name)}|${unitNameKey(unit.ownerCode)}|${unitNameKey(unit.type)}`));
   if (placed.size === 0) return list;
-  const kept = list.filter((unit) => unit?.source === "player"
+  const kept = list.filter((unit) => unit?.source === "player" || unit?.frontService || unit?.committedTo
     || !placed.has(`${unitNameKey(unit?.name)}|${unitNameKey(unit?.ownerCode)}|${unitNameKey(unit?.type)}`));
   return kept.length === list.length ? list : kept;
 };
+
+// Temporary story ships transport no combat power. They can sail and expire,
+// but can never count as a fleet, upgrade a military id or request a patrol.
+function civilianVoyage(world,op,existing,{round,eventId,date}) {
+  if (op.op==="spawn") {
+    if (existing || sameFormationOnMap(world.units,op.unit)) throw new Error("This vessel already exists.");
+    const {id,name,ownerCode,lng,lat,composition}=op.unit;
+    const unit={id,name,ownerCode,lng,lat,composition,type:"naval",status:"idle",strength:100,source:"ai",
+      eventId,covert:true,storyVessel:true,expiresRound:(Number(round)||0)+STORY_VESSEL_ROUNDS};
+    return {...world,units:[...world.units,unit]};
+  }
+  const orders=world.pendingUnitOrders.filter(order=>order.unitId!==op.unitId);
+  if (op.op==="remove") return {...world,units:world.units.filter(u=>u!==existing),pendingUnitOrders:orders};
+  if (op.op!=="move") throw new Error("Civilian ships cannot be refitted as warships.");
+  const order={id:"voyage-"+hashSeed(JSON.stringify([op.unitId,eventId,date])),unitId:op.unitId,
+    kind:"move",toLng:op.toLng,toLat:op.toLat,issuedRound:round,issuedAt:date};
+  return {...world,units:world.units.map(u=>u===existing?{...u,status:"moving",posture:"transit",eventId}:u),
+    pendingUnitOrders:[...orders,order]};
+}
 
 export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
   const {
@@ -3133,6 +3179,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
       continue;
     }
 
+    if (activeWars().battlefields && next.some(u=>u.id===op.unitId && u.frontService?.post)) continue;
     if (op.op === "move") {
       next = next.map((unit) => {
         if (unit.id !== op.unitId) return unit;
@@ -3324,7 +3371,7 @@ export const advanceStandingOrders = (
 
   const nextUnits = units.map((unit) => {
     const order = ordersByUnit.get(unit.id);
-    if (!order || skip.has(unit.id)) return unit;
+    if (!order || skip.has(unit.id) || unit.committedTo || (unit.frontService?.post && activeWars().battlefields) || training(unit,toDate)) return unit;
 
     if (order.untilRound && round > order.untilRound) {
       expired.add(order.id);
@@ -3333,7 +3380,9 @@ export const advanceStandingOrders = (
 
     // The days left after this unit's last move, or the whole period. Moved on
     // its last day (or on a date that does not parse): nothing left to credit.
-    const unitElapsed = lastMoved.has(unit.id) ? (daysBetweenDates(lastMoved.get(unit.id), toDate) ?? 0) : elapsed;
+    const remaining = lastMoved.has(unit.id) ? (daysBetweenDates(lastMoved.get(unit.id), toDate) ?? 0) : elapsed;
+    const unitElapsed = unit.frontService?.readyOn
+      ? Math.min(remaining,daysBetweenDates(unit.frontService.readyOn,toDate)??0) : remaining;
     if (lastMoved.has(unit.id) && unitElapsed <= 0) return unit;
 
     if (order.kind === "patrol") {
@@ -3479,7 +3528,7 @@ const deployRequestUnitIds = (actions) => new Set(
     .filter((revert) => revert?.remove)
     .map((revert) => revert.unitId),
 );
-export const confirmResolvedDeployments = (world, resolvedActions = [], { queuedActions = null } = {}) => {
+export const confirmResolvedDeployments = (world, resolvedActions = [], { queuedActions = null, formationContext = null, onRefused } = {}) => {
   const requested = deployRequestUnitIds(resolvedActions);
   const stillRequested = queuedActions ? deployRequestUnitIds(queuedActions) : null;
   if (requested.size === 0 && !stillRequested) return world;
@@ -3487,6 +3536,24 @@ export const confirmResolvedDeployments = (world, resolvedActions = [], { queued
   const accepted = (unit) => unit.status === "pending"
     && (requested.has(unit.id) || Boolean(stillRequested && !stillRequested.has(unit.id)));
   if (!units.some(accepted)) return world;
+  // A pre-upgrade request is only a proposal. At the same point the old
+  // queue would have resolved it, submit it to the current campaign rules.
+  const wars=activeWars();
+  if (wars.battlefields) {
+    if (!formationContext?.date || !formationContext.chart) return world;
+    const pending=units.filter(accepted);
+    const ids=new Set(pending.map(unit=>unit.id));
+    let next={...world,units:units.filter(unit=>!accepted(unit)),
+      pendingUnitOrders:normalizeArray(world.pendingUnitOrders).filter(order=>!ids.has(order.unitId))};
+    for (const unit of pending) {
+      try {
+        next=recruitForces(next,unit,{...formationContext,wars,country:unit.ownerCode,source:"player"});
+      } catch(error) {
+        onRefused?.(unit,error.message);
+      }
+    }
+    return next;
+  }
   const stamp = new Date().toISOString();
   return {
     ...world,
@@ -3543,7 +3610,8 @@ export const enforceUnitVolume = (world, { playerCode = "", playerCodes = [] } =
   // A formation fighting on a battlefield is one of its side's troops there
   // (runtime/fronts/): it is not scenery to thin out, and it takes none of its
   // country's room on the map.
-  const exempt = (unit) => isPlayers(unit) || Boolean(unit.committedTo);
+  // The author may have placed an entire army, fleet or reserve. Only ambient forces compete for room.
+  const exempt = (unit) => isPlayers(unit) || unit.source === "scenario" || Boolean(unit.committedTo || unit.frontService);
   const mine = units.filter(exempt);
   const theirs = units.filter((unit) => !exempt(unit));
   if (theirs.length === 0) return world;
@@ -3714,7 +3782,13 @@ const normalizeEventImpacts = (value, event = null) => {
     // Once per op, however many times its event is read (reportUnitOpDrop).
     unitOps: normalizeArray(value.unitOps)
       .map((entry, index) => {
-        const normalized = normalizeUnitOp(entry);
+        let proposed = entry;
+        if (activeWars().battlefields && normalizeOptionalString(entry?.op).toLowerCase()==="spawn" && !normalizeOptionalString((entry.unit??entry).id)) {
+          const u=entry.unit??entry;
+          const identity=JSON.stringify([event?.id,event?.date,index,u.ownerCode,u.type,u.name,u.lng,u.lat]);
+          proposed={...entry,unit:{...u,id:"formation-"+hashSeed(identity).toString(36)+"-"+hashSeed("unit"+identity).toString(36)}};
+        }
+        const normalized = normalizeUnitOp(proposed);
         if (!normalized && !awaitsPlacement(entry)) reportUnitOpDrop(entry, index, event);
         return normalized;
       })
@@ -3822,6 +3896,20 @@ export const normalizeEventEntry = (entry, index = 0) => {
   // The places the event said it is about, as the engine found them on the
   // map (runtime/eventPlaces.js): what its card links to.
   const places = normalizeEventPlaces(entry.places);
+
+  // Some import and draft flags are intentionally absent from a timeline
+  // card. Preserve their exclusion from scripted history across save/reload.
+  // A generated event can still be waiting for its permanent event ID.
+  const campaignId = typeof entry.campaignId === "string" && entry.campaignId.length <= 240
+    && entry.campaignId === entry.campaignId.trim() ? entry.campaignId : "";
+  const historyEvidenceExcluded = entry.historyEvidenceExcluded
+    || (entry.campaignId != null && !campaignId)
+    || (entry.visibility != null && entry.visibility !== "public")
+    || (entry.audience != null && (!Array.isArray(entry.audience) || (entry.audience.length && !audience.length)))
+    || entry.hidden || entry.private || entry.secret || entry.classified || entry.public === false
+    || entry.draft || entry.accepted === false || entry.trigger || entry.outcomes
+    || ["draft", "proposed", "rejected"].includes(normalizeOptionalString(entry.status).toLowerCase());
+
   const digest = normalizeEventDigest(entry.digest);
   // The polities the event says it is about (runtime/eventConcerns.js), read
   // as its combatants are.
@@ -3841,6 +3929,8 @@ export const normalizeEventEntry = (entry, index = 0) => {
     // Only when present, so an event without one saves exactly as before.
     ...(npcReaction ? { npcReaction } : {}),
     ...(audience.length ? { audience } : {}),
+    ...(historyEvidenceExcluded ? { historyEvidenceExcluded: true } : {}),
+    ...(campaignId ? { campaignId } : {}),
     ...(places.length ? { places } : {}),
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
@@ -4445,6 +4535,23 @@ export const normalizeSimulationHistory = (value) => {
   .filter(Boolean);
 };
 
+// A shared screen receives only public net ratings for foreign militaries.
+// Never honor display data from a save, an imported scenario or a host writer.
+const worldWarSettings = raw => {
+    const rules = normalizeWarSettings(raw);
+    if (!rules || !raw?.projectedMilitaryEffects || !remoteRuntimeActive()
+        || !isCanonicalGameDate(raw.projectedMilitaryEffectsDate)) return rules;
+    const ratings = [];
+    for (const [owner, values] of Object.entries(raw.projectedMilitaryEffects).slice(0, 512)) {
+        const accepted = ["quality", "technology", "land", "sea", "air", "readiness"]
+            .filter(key => Number.isInteger(values?.[key]) && Math.abs(values[key]) <= MILITARY_EFFECT_LIMITS[key])
+            .map(key => [key, values[key]]);
+        if (accepted.length) ratings.push([owner, Object.fromEntries(accepted)]);
+    }
+    return ratings.length ? { ...rules, projectedMilitaryEffects: Object.fromEntries(ratings),
+        projectedMilitaryEffectsDate: raw.projectedMilitaryEffectsDate } : rules;
+};
+
 export const normalizeWorldState = (world) => {
   // A battlefield saved under a war's id is renamed, and what names it follows
   // (fronts/record.js withWarIdFrontsRenamed), before anything below reads them.
@@ -4480,6 +4587,16 @@ export const normalizeWorldState = (world) => {
         normalizeArray(claimants).map((name) => resolveOwner(name)).filter(Boolean).slice(0, 4),
       ])
       .filter(([regionId, claimants]) => regionId && claimants.length),
+  );
+
+  const regionContests = Object.fromEntries(
+    Object.entries(nextWorld.regionContests ?? {}).flatMap(([id, names]) => {
+      const current = regionClaimants[id];
+      if (!Array.isArray(current)) return [];
+      const tagged = normalizeArray(names).slice(0, 4).map((name) => resolveOwner(name));
+      const live = current.filter((name) => tagged.some((actor) => samePolity(actor, name)));
+      return live.length ? [[id, live]] : [];
+    }),
   );
 
   // Settled disputes: unique region ids, none of them disputed again — a live
@@ -4604,6 +4721,7 @@ export const normalizeWorldState = (world) => {
       : 0,
     polityOverrides,
     regionClaimants,
+    regionContests,
     settledRegionClaims,
     groups,
     groupAreas,
@@ -4731,21 +4849,34 @@ export const normalizeWorldState = (world) => {
       ? Math.max(0, Math.trunc(Number(nextWorld.diplomaticLedgerVersion)))
       : 0,
     wars: normalizeWorldWars(nextWorld),
+    ...(nextWorld.warArchive !== undefined ? { warArchive: normalizeWarArchive(nextWorld.warArchive) } : {}),
     // Shape and length only: the engine wrote every record, and this runs on
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
+    ...(nextWorld.militaryModifierStartDate !== undefined ? {
+      militaryModifierStartDate: isCanonicalGameDate(nextWorld.militaryModifierStartDate) ? nextWorld.militaryModifierStartDate : "",
+    } : {}),
+    ...(nextWorld.militaryModifierChanges !== undefined ? { militaryModifierChanges: normalizeMilitaryModifierChanges(nextWorld.militaryModifierChanges) } : {}),
+    ...(nextWorld.groundEquipment ? { groundEquipment: normalizeGroundEquipment(nextWorld.groundEquipment) } : {}),
+    ...(nextWorld.airCampaign ? { airCampaign: normalizeAirCampaign(nextWorld.airCampaign) } : {}),
     airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
     airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
     naviesRaised: normalizeNaviesRaised(nextWorld.naviesRaised),
+    ...(nextWorld.navalRefits !== undefined ? { navalRefits: normalizeNavalRefits(nextWorld.navalRefits, units) } : {}),
     blockades: normalizeBlockades(nextWorld.blockades),
+    ...(nextWorld.maritimeOrders!==undefined ? {maritimeOrders: maritimeOrders(nextWorld.maritimeOrders,units)} : {}),
+    ...(nextWorld.maritimeTraffic!==undefined ? {maritimeTraffic: readTraffic(nextWorld.maritimeTraffic)} : {}),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),
     warResources: normalizeWarResources(nextWorld.warResources),
+    ...(Array.isArray(nextWorld.formationDesigns) ? { formationDesigns: designList(nextWorld.formationDesigns, true) } : {}),
+    ...(Array.isArray(nextWorld.nationalRosters) ? { nationalRosters: normalizeRosters(nextWorld.nationalRosters) } : {}),
+    ...(Array.isArray(nextWorld.militaryAid) ? { militaryAid: normalizeMilitaryAid(nextWorld.militaryAid) } : {}),
     attrition: normalizeAttrition(nextWorld.attrition),
     // How the scenario's wars are fought (warSettings.js): null where it says nothing.
-    warSettings: normalizeWarSettings(nextWorld.warSettings),
+    warSettings: worldWarSettings(nextWorld.warSettings),
     // Its own unit types (unitTypes.js).
     unitTypes,
     // What it draws on its map for war (warGeography.js).
@@ -4929,9 +5060,10 @@ export const readWorldStateView = async ({ force = false } = {}) => {
   return normalized;
 };
 
-export const readWorldState = async ({ force = false, strict = false } = {}) => {
+export const readWorldState = async ({ force = false, strict = false, captureBasis } = {}) => {
   const raw=await readJson(JSON_URLS.world, strict?{force}:{defaultValue:WORLD_DEFAULTS,force});
   if(strict&&(!raw||typeof raw!=="object"||Array.isArray(raw)))throw new Error("The world could not be read; nothing was changed.");
+  if (captureBasis) captureBasis(worldWriteBasis(raw));
   const world = withMapClaims(
     normalizeWorldState(raw),
     getPrimedScenarioRegionCatalog(),
@@ -5408,7 +5540,7 @@ export const mutateCanonicalTurnState = (mutator, {
 // changed after the call was made. `fence`: see underFence.
 const RUNTIME_DOCUMENTS = {
   world: {
-    read: ({strictRead=false}={}) => readWorldState({ force: true,strict:strictRead }),
+    read: ({strictRead=false, captureBasis}={}) => readWorldState({ force: true, strict: strictRead, captureBasis }),
     write: (value, options) => writeWorldState(value, options),
   },
   chats: {
@@ -5462,6 +5594,7 @@ export const mutateRuntimeDocument = (key, mutator, {
   guardRuntimeGeneration = true,
   fence = null,
   strictRead = false,
+  matchWorld = false,
   ...writeOptions
 } = {}) => {
   const document = RUNTIME_DOCUMENTS[key];
@@ -5479,7 +5612,9 @@ export const mutateRuntimeDocument = (key, mutator, {
     assertRuntimeGeneration();
     if (writeOptions.expectedActor) assertActorIdentity(writeOptions.expectedActor,
       normalizeGameData(await readJson(JSON_URLS.game,{force:true})));
-    const current = await document.read({strictRead});
+    const captureBasis = matchWorld ? hash => { writeOptions.expectedWorld = hash; } : undefined;
+    const current = await document.read({ strictRead, captureBasis });
+    if (matchWorld && !writeOptions.expectedWorld) throw new Error("Invalid actor write target.");
     const next = await apply(current);
     assertRuntimeGeneration();
     if (next === null || next === undefined) return null;
@@ -5668,13 +5803,13 @@ export const readStrictCanonicalBundle = async () => {
   return {bundle,colors:cloneValue(basis.colors),basis};
 };
 
-export const readGameStateBundle = async ({ force = false } = {}) => {
+export const readGameStateBundle = async ({ force = false, strictHistory = false } = {}) => {
   const [actions, chats, events, game, world] = await Promise.all([
     readActionsState({ force }),
     readChatsState({ force }),
-    readEventsState({ force }),
-    readGameData({ force }),
-    readWorldState({ force }),
+    readEventsState({ force, strict: strictHistory }),
+    readGameData({ force, strict: strictHistory }),
+    readWorldState({ force, strict: strictHistory }),
   ]);
 
   return {
@@ -5733,6 +5868,9 @@ export const viewAsSeen = async ({ world, events, chats, game } = {}, { unseen =
   } catch { /* no restore point to stage from: the finished world, less the unseen papers */ }
   const seenDate = normalizeOptionalString(seenTurnEvents.at(-1)?.date) || normalizeOptionalString(turn.fromDate);
   return {
+    // A finished map is a display fallback only. A speaker must never
+    // attribute its contents to an earlier reveal date.
+    revealIncomplete: !seenWorld || !seenDate,
     world: seenWorld ?? { ...world, reports: withoutUnseenReports(world?.reports, hidden) },
     events: withoutUnseenEvents(events, hidden),
     chats: withoutUnseenChats(chats, hidden),
@@ -5809,7 +5947,8 @@ const samePolity = (a, b) =>
 // (settleRegionClaims). An empty array left behind is a
 // permanent phantom difference to useWorldState's JSON comparison and a stripe
 // nobody can see (Nations.jsx tests `regionClaimants[id]?.length`).
-const writeRegionClaimants = (world, regionId, values) => {
+const writeRegionClaimants = (world, regionId, values, { contest, claim } = {}) => {
+  const prior = normalizeArray(world.regionContests?.[regionId]);
   const kept = [];
   for (const raw of normalizeArray(values)) {
     const name = normalizeOptionalString(raw);
@@ -5818,6 +5957,16 @@ const writeRegionClaimants = (world, regionId, values) => {
   }
   if (kept.length > 0) {
     world.regionClaimants[regionId] = kept.slice(0, 4);
+    if (prior.length || contest) {
+      // Restating a territorial claim promotes a temporary contest. Starting
+      // fighting over an existing claim must never demote that claim.
+      const marked = world.regionClaimants[regionId].filter((name) =>
+        (!claim || !samePolity(name, claim)) &&
+        ((contest && samePolity(name, contest)) || prior.some((actor) => samePolity(name, actor))));
+      world.regionContests = { ...world.regionContests };
+      if (marked.length) world.regionContests[regionId] = marked;
+      else delete world.regionContests[regionId];
+    }
     if (Array.isArray(world.settledRegionClaims) && world.settledRegionClaims.includes(regionId)) {
       world.settledRegionClaims = world.settledRegionClaims.filter((id) => id !== regionId);
     }
@@ -5834,16 +5983,23 @@ const writeRegionClaimants = (world, regionId, values) => {
 // declared.
 const settleRegionClaims = (world, regionId) => {
   delete world.regionClaimants[regionId];
+  if (world.regionContests?.[regionId]) {
+    world.regionContests = { ...world.regionContests };
+    delete world.regionContests[regionId];
+  }
   if (!Array.isArray(world.settledRegionClaims)) world.settledRegionClaims = [];
   if (!world.settledRegionClaims.includes(regionId)) world.settledRegionClaims.push(regionId);
 };
 
 // A world with the claimants given taken off their regions ([{ regionId, claimant }]): contests on a battlefield's
 // ground that nothing holds up any more (AI/frontTurn.js checkContests). The world itself when none is there.
-export const withoutClaimants = (world, expired) => {
+export const withoutClaimants = (world, expired, { contestsOnly = false } = {}) => {
   const list = normalizeArray(expired).filter((entry) => normalizeOptionalString(entry?.regionId) && normalizeOptionalString(entry?.claimant));
   const held = world?.regionClaimants && typeof world.regionClaimants === "object" ? world.regionClaimants : {};
-  const touched = list.filter((entry) => normalizeArray(held[entry.regionId]).some((name) => samePolity(name, entry.claimant)));
+  // A claim can be declared in the same turn that an earlier contest lapses.
+  const touched = list.filter(({regionId, claimant}) =>
+    normalizeArray(held[regionId]).some((name) => samePolity(name, claimant)) &&
+    (!contestsOnly || normalizeArray(world.regionContests?.[regionId]).some((name) => samePolity(name, claimant))));
   if (touched.length === 0) return world;
   const next = {
     ...world,
@@ -6048,8 +6204,7 @@ const applyPolityAndTerritoryImpacts = ({
 
     // De-duplicated case-insensitively: a claim restated across several jumps is
     // one dispute, not a region striped four times in the same colour.
-    if (current.some((entry) => samePolity(entry, claimant))) continue;
-    writeRegionClaimants(world, claim.regionId, [...current, claimant]);
+    writeRegionClaimants(world, claim.regionId, [...current, claimant], { claim: claimant });
   }
 
   // A transfer is a change of LEGAL SOVEREIGNTY (cession, annexation, sale,
@@ -6113,7 +6268,9 @@ const applyPolityAndTerritoryImpacts = ({
       foundPolityIfUnknown(world, colors, actor);
       const claimants = [...existing, actor];
       if (legalSovereign && currentController && !samePolity(legalSovereign, currentController)) claimants.push(legalSovereign);
-      writeRegionClaimants(world, regionId, claimants.filter((name) => !samePolity(name, currentController)));
+      const added = !existing.some((name) => samePolity(name, actor));
+      writeRegionClaimants(world, regionId, claimants.filter((name) => !samePolity(name, currentController)),
+        { contest: added ? actor : null });
       continue;
     }
 
@@ -6418,7 +6575,7 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
   regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
-  projectTurn = null, requirePoliticalActorOps = false, scriptedPoliticalOutcomes = [],
+  projectTurn = null, requirePoliticalActorOps = false, scriptedPoliticalOutcomes = [], formationContext = null,
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6427,6 +6584,9 @@ export const applyEventImpactsToWorld = ({
   const statsStart = normalizeGameDate(motion?.originDate);
   const statsEnd = normalizeGameDate(motion?.statsToDate);
   const turnEvents = normalizeEvents(events);
+  const wars = activeWars();
+  const formationDecisions = [];
+  const originalUnits = nextWorld.units;
   const authoredPolitical = scriptedPoliticalRequirements(scriptedPoliticalOutcomes);
   const appliedScriptedPoliticalOutcomes = [];
   if (requirePoliticalActorOps && normalizeArray(events).reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0) !== turnEvents.reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0)) {
@@ -6808,26 +6968,43 @@ export const applyEventImpactsToWorld = ({
     if (event.impacts.unitOps?.length) {
       // A battalion's owner is the same namespace: spawned under a display name
       // it would fly a phantom country's colours beside its own army.
-      const applied = applyUnitOpBatch(
-        nextWorld.units,
-        nextWorld.pendingUnitOrders,
-        event.impacts.unitOps.map((op) =>
-          (op.op === "spawn" && op.unit?.ownerCode
-            ? { ...op, unit: { ...op.unit, ownerCode: resolveOwner(op.unit.ownerCode) } }
-            : op)),
-        {
-          markers: nextWorld.markers,
-          // The scenario's own unit types a spawn may name (unitTypes.js).
-          unitTypes: nextWorld.unitTypes,
-          gameDate: event.date || cursorDate,
-          era: eraSettingOf(nextWorld),
-          elapsedDays: motion ? daysBetweenDates(cursorDate, event.date) : null,
-          round: motion?.round ?? 0,
-          eventId: event.id,
-        },
-      );
-      nextWorld.units = applied.units;
-      nextWorld.pendingUnitOrders = applied.orders;
+      const ops = event.impacts.unitOps.map(op => op.op==="spawn" && op.unit?.ownerCode
+        ? {...op,unit:{...op.unit,ownerCode:resolveOwner(op.unit.ownerCode)}} : op);
+      const gameDate = event.date || cursorDate || formationContext?.date;
+      if (!wars.battlefields) {
+        const applied=applyUnitOpBatch(nextWorld.units,nextWorld.pendingUnitOrders,ops,{
+          markers:nextWorld.markers,unitTypes:nextWorld.unitTypes,gameDate,era:eraSettingOf(nextWorld),
+          elapsedDays:motion?daysBetweenDates(cursorDate,event.date):null,round:motion?.round??0,eventId:event.id,
+        });
+        nextWorld.units=applied.units;
+        nextWorld.pendingUnitOrders=applied.orders;
+      } else {
+        for (const [index,op] of ops.entries()) {
+          const unitId=op.unit?.id ?? op.unitId;
+          const existing=nextWorld.units.find(unit=>unit.id===unitId);
+          const owner=op.unit?.ownerCode ?? existing?.ownerCode;
+          const decision={eventId:event.id,index,unitId,op:op.op};
+          try {
+            if ((formationContext?.fromDate && (diffGameDays(formationContext.fromDate,gameDate) ?? -1)<0)
+              || (formationContext?.toDate && (diffGameDays(gameDate,formationContext.toDate) ?? -1)<0))
+              throw new Error("Formation date outside this turn.");
+            if (formationContext?.protectedOwners?.some(name=>unitNameKey(resolveOwner(name))===unitNameKey(owner)))
+              throw new Error("This order needs the player's approval.");
+            const context={...formationContext,wars,country:owner,date:gameDate,eventId:event.id,
+              prior:originalUnits,round:motion?.round??round,source:"ai"};
+            const result=existing?.storyVessel || op.unit?.storyVessel
+              ? civilianVoyage(nextWorld,op,existing,context)
+              : op.op==="spawn" ? recruitForces(nextWorld,op.unit,context) : orderForces(nextWorld,op,context);
+            nextWorld.units=normalizeUnits(result.units);
+            nextWorld.pendingUnitOrders=normalizePendingUnitOrders(result.pendingUnitOrders);
+            nextWorld.warResources=result.warResources;
+            if (result.airCampaign) nextWorld.airCampaign=result.airCampaign;
+            formationDecisions.push({...decision,accepted:true});
+          } catch (error) {
+            formationDecisions.push({...decision,accepted:false,reason:error.message});
+          }
+        }
+      }
     }
     // Advance the cursor even for events that moved no units, so the NEXT event's
     // budget is measured from this event rather than from the start of the jump.
@@ -6931,6 +7108,7 @@ export const applyEventImpactsToWorld = ({
     colors: nextColors,
     renamedPolities,
     appliedScriptedPoliticalOutcomes,
+    ...(formationDecisions.length ? {formationDecisions} : {}),
     // Stamp the turn as the engine's. A save last written by the old classic
     // system still says "classic", which is how resumeStandingOrders knows game
     // time passed with nothing advancing its orders.
@@ -6951,9 +7129,9 @@ const withoutBelief = (raw) => {
 // A plan held to its owner's means, against a world's sheets: what every door
 // that opens or plans a project passes to applyProjectOps as `boundPlan`. A
 // blank owner is `host`, the country a blank owner means.
-const projectPlanBounder = (world, host = "", statDefinition = null, reviewed = false) => (plan, owner) => {
+const projectPlanBounder = (world, host = "", statDefinition = null, reviewed = false, militaryReform = false) => (plan, owner) => {
   const named = normalizeOptionalString(owner) || normalizeOptionalString(host);
-  const accepted = acceptProjectPlanInWorld(plan, world, named, statDefinition);
+  const accepted = acceptProjectPlanInWorld(plan, world, named, statDefinition, { militaryReform });
   if (reviewed) assertReviewedProjectPrice(plan, accepted);
   return accepted;
 };
@@ -6986,6 +7164,8 @@ export const applyProjectOpsToWorld = ({
   world,
   statDefinition = null,
   reviewedPlan = false,
+  approvedReform = null,
+  startDate = "",
 }) => {
   if (actor !== "engine") assertProjectOpsEffectCapacity(ops);
   const nextWorld = normalizeWorldState(world);
@@ -7046,17 +7226,42 @@ export const applyProjectOpsToWorld = ({
     };
   }) : allowed;
 
-  nextWorld.projects = applyProjectOps(nextWorld.projects, safeOps, {
+  // This approval is outside model-authored operations. A plan alone
+  // cannot create a reform, even when its text names the condition.
+  let reform;
+  if (approvedReform) {
+    const op = safeOps.length === 1 && normalizeProjectOp(safeOps[0]);
+    if (actor !== "player" || !reviewedPlan || resolved.length !== 1 || op?.op !== "create"
+        || op.project.plan?.benefitVersion !== PROJECT_BENEFIT_VERSION || op.project.plan.plannedAt !== date
+        || !isCanonicalGameDate(date) || op.project.id.length > 150) {
+      throw new Error("Review and approve a new project to start a military reform.");
+    }
+    checkMilitaryReformPlan(op.project.plan);
+    reform = reviewedMilitaryReform(nextWorld, player, date, startDate, approvedReform);
+        if (reformExpiresTooSoon(reform, op.project.plan)) {
+            throw new Error("Even at full funding, this reform cannot finish before the condition expires.");
+        }
+  }
+  const previous = nextWorld.projects;
+  nextWorld.projects = applyProjectOps(previous, safeOps, {
     date,
     eventId,
     round,
     host: player,
     engine: actor === "engine",
     allowBudgetCeiling: reviewedPlan && actor === "player",
-    boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player"),
+    boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player", Boolean(reform)),
     onRefusal: (id) => refused.add(id),
   });
 
+  if (reform && !refused.size) {
+    const created = nextWorld.projects.filter(entry => !previous.some(row => row.id === entry.id));
+    if (created.length !== 1 || created[0].status !== "active" || !created[0].plan || created[0].progress !== 0) {
+      throw new Error("A military reform needs a new, funded project.");
+    }
+    created[0].ownerCode = player;
+    created[0].militaryReform = reform;
+  }
   return { refusedProjectIds: [...refused], world: nextWorld };
 };
 
@@ -7323,6 +7528,18 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     }
     if (outcome.type !== "complete" && outcome.type !== "established") continue;
     if (project.effectsAppliedAt) continue;
+    let reformResult;
+    if (project.militaryReform) {
+      if (!isReformCompletion(project, outcome, owner)) continue;
+      if (phase !== "stats") {
+        const changed = completeMilitaryReform(nextWorld, project, outcome, owner);
+        reformResult = changed === nextWorld ? "lapsed" : "removed";
+        if (changed !== nextWorld) {
+          nextWorld.militaryModifierStartDate = changed.militaryModifierStartDate;
+          nextWorld.militaryModifierChanges = changed.militaryModifierChanges;
+        }
+      }
+    }
 
     const structures = [];
     const regionTransfers = [];
@@ -7378,6 +7595,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     }
     projects = projects.map((entry, i) => (i === index
       ? { ...entry, effectsAppliedAt: outcome.date || date, ...projectBenefitReceiptPatch(project, outcome, benefitRows, date),
+          ...(reformResult ? { militaryReform: { ...entry.militaryReform, result: reformResult } } : {}),
         ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
       : entry));
   }
@@ -7425,7 +7643,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
       const terms = project => JSON.stringify([
         project.plan?.benefitVersion ?? null,
         normalizeArray(project.plan?.effects), normalizeArray(project.plan?.yields),
-        project.plan?.customMetricContracts ?? null,
+        project.plan?.customMetricContracts ?? null, project.militaryReform ?? null,
       ]);
       // Every early effect must still identify the same approved project. A
       // missing or rewritten board entry holds the entire unwritten turn.

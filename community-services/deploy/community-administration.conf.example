@@ -1,0 +1,3 @@
+# Optional systemd drop-in for an approved /13 service only.
+[Service]
+LoadCredential=db-community:/etc/erafield/community/credentials/db-community

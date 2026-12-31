@@ -42,11 +42,17 @@ test("the text a zipped scenario carries names the licence, and what it cannot c
   // Plain text: the hub refuses a .txt entry that holds anything else.
   assert.equal(/[\x00-\x08\x0b\x0e-\x1f]/.test(SCENARIO_LICENSE_TEXT), false);
   assert.equal(SCENARIO_LICENSE_FILE, "LICENSE.txt");
+  assert.match(SCENARIO_LICENSE_TEXT, /Exported from erafield \(https:\/\/erafield\.net\)\./);
+  assert.match(SCENARIO_LICENSE_NOTICE, /^Exported from erafield\. /);
+  assert.doesNotMatch(SCENARIO_LICENSE_TEXT + SCENARIO_LICENSE_NOTICE, /open ?historia|made (in|with) erafield/i);
 });
 
 test("an exported scenario carries the record; anything else is left alone", () => {
   const bundle = { schema: "open-historia-scenario-bundle/2", version: 2, scenario: { id: "x" }, data: {}, assets: {} };
+  // An imported scenario can still credit the original author and tool.
+  bundle.scenario.credits = "Alex, Open Historia";
   const stamped = withScenarioLicense(bundle);
+  assert.equal(stamped.scenario.credits, "Alex, Open Historia");
   assert.deepEqual(stamped.license, scenarioLicense());
   assert.equal(stamped.schema, bundle.schema);
   assert.equal(Object.hasOwn(bundle, "license"), false, "the bundle handed in is not changed");

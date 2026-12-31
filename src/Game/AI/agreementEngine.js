@@ -292,6 +292,12 @@ export const sameAgreementParties = (a, b) => {
   const left = list(a?.parties).map(fold).filter(Boolean);
   const right = list(b?.parties).map(fold).filter(Boolean);
   if (left.length !== right.length) return false;
+  if (a?.effects?.defence || b?.effects?.defence) {
+    // A grant runs in one direction. Independent functions can coexist.
+    // Renew an equivalent grant without silently cancelling a different one.
+    const scope = row => Object.keys(row?.effects?.defence || {}).sort().join(",");
+    return scope(a) === scope(b) && left.every((party, index) => party === right[index]);
+  }
   if (isDirectedGroupDeal(a?.type) || fold(a?.type) === "guarantee") {
     return left.every((party, index) => party === right[index]);
   }

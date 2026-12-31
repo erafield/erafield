@@ -6,6 +6,9 @@
 // (src/runtime/fronts/).
 
 import test from "node:test";
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { REFIT_DAYS } from "../../runtime/naval/engine.js";
+import { normalizeNavalRefits } from "../../runtime/naval/record.js";
 import assert from "node:assert/strict";
 import {
   ENGINE_SLICE_MS,
@@ -18,6 +21,7 @@ import {
   frontRunSpan,
   leaveCapturesToTroops,
   planFrontMoments,
+  runCampaignSea,
   runFrontTurn,
   stripFrontOps,
 } from "./frontTurn.js";
@@ -302,4 +306,62 @@ test("what the engine could not do as told is said once a kind, and carries no i
   assert.equal(notes[0].text.split("The Eastern Front").length, 2, "named once");
   assert.equal(notes.some((note) => /front-\d/.test(note.text)), false);
   assert.deepEqual(describeFrontNotes([]), []);
+});
+
+const patrols = [
+  { id: "baltic-a", name: "Riga", type: "naval", ownerCode: "A", lng: 23.375, lat: 57.375, strength: 88, posture: "blockade" },
+  { id: "baltic-b", name: "Klaipeda", type: "naval", ownerCode: "B", lng: 20.875, lat: 55.625, strength: 64, posture: "blockade" },
+];
+const sail = (days, fromDate, units, refits = []) => runCampaignSea({
+  units, days, fromDate, wars: [{ id: "war", status: "active", sideA: ["A"], sideB: ["B"] }],
+}, { campaign: "temporary-border-test", refits });
+
+test("dated naval combat survives daily saves, including the end of a refit", () => {
+  const start = "2026-03-01";
+  const week = sail(7, start, patrols);
+  assert.equal(week.battles.length, 1);
+  assert.equal(week.refits.length, 2);
+  const advance = (schedule) => {
+    let units = patrols;
+    let refits = [];
+    let date = start;
+    const dates = [];
+    for (const days of schedule) {
+      const result = sail(days, date, units, refits);
+      dates.push(...result.battles.map((battle) => battle.date));
+      units = applyFrontUnitChanges(units, result.unitChanges);
+      refits = normalizeNavalRefits(JSON.parse(JSON.stringify(result.refits)), units);
+      date = addGameDays(date, days);
+    }
+    return { dates, units, refits };
+  };
+  const full = advance([35]);
+  assert.ok(full.dates.length >= 2);
+  assert.ok(diffGameDays(full.dates[0], full.dates[1]) >= REFIT_DAYS);
+  assert.deepEqual(advance([3, 4, 28]), full);
+  assert.deepEqual(advance(Array(35).fill(1)), full);
+});
+
+test("refits follow surviving hulls and expire on the exact combat day", () => {
+  const date = "2026-03-05";
+  const hull = { id: patrols[0].id, owner: "A", date };
+  const wrong = [{ ...hull, id: "gone" }, { ...hull, owner: "B" }, { ...hull, date: "bad" }];
+  assert.deepEqual(normalizeNavalRefits(wrong, patrols), []);
+  const fight = (age) => sail(1, "2026-03-04", patrols, [{ ...hull, date: addGameDays(date, -age) }]);
+  assert.equal(fight(REFIT_DAYS - 1).battles.length, 0);
+  assert.equal(fight(REFIT_DAYS).battles.length, 1);
+  assert.equal(fight(-1).battles.length, 1);
+});
+
+test("a dated truce stops its fleets before combat, and only its fleets", () => {
+  const war = { id: "war", status: "active", sideA: ["A"], sideB: ["B"] };
+  const fight = (id, day) => runCampaignSea({
+    units: patrols, days: 7, fromDate: "2026-03-01", wars: [war],
+    warChanges: [{ day, war: { ...war, id, status: "ceasefire" } }],
+  }, { campaign: "temporary-border-test" });
+  const control = sail(7, "2026-03-01", patrols);
+  const day = diffGameDays("2026-03-01", control.battles[0].date);
+  assert.deepEqual(fight("war", day).battles, []);
+  assert.deepEqual(fight("elsewhere", day).battles, control.battles);
+  assert.deepEqual(fight("war", day + 1).battles, control.battles);
 });

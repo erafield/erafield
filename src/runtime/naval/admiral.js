@@ -22,6 +22,7 @@
 //
 // Pure, like the engine: the same input chooses the same.
 
+import { fleetRegistry, fittingUntilDate } from "./fleetRegistry.js";
 import { hostilities, runNaval } from "./engine.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -44,7 +45,8 @@ export const chooseFleetPostures = (input, { players = [], kept = new Set(), run
   const { enemies } = hostilities(input?.wars);
   if (enemies.size === 0) return { units, chosen };
   const played = new Set(list(players).map(fold));
-  const decides = (unit) => unit && fold(unit.type) === "naval" && !clean(unit.committedTo) && clean(unit.id) && Number(unit.strength) > 0
+  const active = new Set(fleetRegistry(units));
+  const decides = (unit) => active.has(unit) && !fittingUntilDate(unit, input.fromDate)
     && !kept.has(clean(unit.id)) && enemies.has(fold(unit.ownerCode)) && !played.has(fold(unit.ownerCode));
   const owners = [...new Set(units.filter(decides).map((unit) => clean(unit.ownerCode)))].sort();
   for (const owner of owners) {
@@ -52,7 +54,7 @@ export const chooseFleetPostures = (input, { players = [], kept = new Set(), run
     const foes = enemies.get(key) ?? new Set();
     const mine = units.filter((unit) => decides(unit) && fold(unit.ownerCode) === key);
     const weigh = () => {
-      const result = run({ ...input, units });
+      const result = run({ ...input, units, namePlaces: false });
       let value = 0;
       for (const fleet of list(result?.fleets)) {
         const whose = fold(fleet.owner);

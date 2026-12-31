@@ -64,33 +64,30 @@ test("a way's countries: those outside the war whose land it goes well into, in 
   assert.equal(landWithin(arena, held, 0.5, 1.5, 1.2), true, "the cell beside it is Neutralia's");
 });
 
-test("a route drawn through a country outside the war says so on its order, and one that only clips its corner does not", () => {
+test("a stale route through another country stops even if it only clips a corner", () => {
   const world = sheet();
-  const record = opened(world);
-  const through = runFronts(input(world, orderTroops(record, { side: 0, troops: north, way: THROUGH, by: "Aland" }), 0)).battlefields[0];
-  assert.deepEqual(through.orders.filter((order) => order.chosen).map((order) => order.attacks), [["Neutralia"]]);
-  assert.deepEqual(normalizeBattlefield(through).orders.find((order) => order.chosen).attacks, ["Neutralia"], "the record keeps it");
-  assert.deepEqual(through.sides, [["Aland"], ["Borduria"]], "nothing has happened yet: no day has passed");
-  // South-east across the very corner of Neutralia: some ten kilometres of it.
-  const clipped = runFronts(input(world, orderTroops(record, { side: 0, troops: north, way: [[20.95, 50.42], [21.3, 50.28], [22.4, 50.0]], by: "Aland" }), 0)).battlefields[0];
-  assert.equal(clipped.orders.find((order) => order.chosen).attacks, undefined);
+  for (const way of [THROUGH, [[20.95, 50.42], [21.3, 50.28], [22.4, 50.0]]]) {
+    const ordered = orderTroops(opened(world), { side: 0, troops: north, way, by: "Aland" });
+    const [field] = runFronts(input(world, ordered, 0)).battlefields;
+    const [order] = normalizeBattlefield(field).orders.filter(entry => entry.chosen);
+    assert.deepEqual([order.order, order.way, order.attacks], ["hold", undefined, undefined]);
+    assert.deepEqual(field.sides, [["Aland"], ["Borduria"]]);
+  }
 });
 
-test("troops sent into a country outside the war bring it in against them: its land is fought over, it raises troops, and the run says who joined", () => {
+test("an explicit entry into war opens the ground to routing and raises the new side's formations", () => {
   const world = sheet();
-  const told = orderTroops(opened(world), { side: 0, troops: north, way: THROUGH, by: "Aland" });
-  const result = runFronts(input(world, told, 14));
+  const declaration = { day: 1, type: "war", warId: "war-1", op: "join-b", names: ["Neutralia"] };
+  const joined = runFronts(input(world, opened(world), 1, { moments: [declaration] })).battlefields[0];
+  const told = orderTroops(joined, { side: 0, troops: north, way: THROUGH, by: "Aland" });
+  const result = runFronts(input(world, told, 14, { wars: [
+    { id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria", "Neutralia"] },
+  ] }));
   const [record] = result.battlefields;
-
-  // It is in the war from the day the first of them came to its border, on the side they are not on.
-  assert.equal(result.joins.length, 1);
-  const [join] = result.joins;
-  assert.deepEqual([join.name, join.warId, join.side, join.by, join.battlefield], ["Neutralia", "war-1", 1, "Aland", "The front"]);
-  assert.ok(join.day >= 1 && join.day <= 5, `on day ${join.day}`);
+  assert.deepEqual(result.joins, [], "the army order did not create an additional joining");
   assert.deepEqual(record.sides, [["Aland"], ["Borduria", "Neutralia"]]);
-  assert.deepEqual(result.news.filter((entry) => entry.k === "invaded").map((entry) => [entry.s, entry.at, entry.d]), [[0, "country: Neutralia", join.date]]);
-  // It is in the war now, so the route attacks nobody new, and nothing that reads the order says it does.
-  assert.deepEqual(record.orders.filter((order) => order.chosen).map((order) => order.attacks), [undefined], "the route is still being marched, and no longer says it attacks");
+  assert.ok(!result.news.some(entry => entry.k === "invaded"));
+  assert.deepEqual(record.orders.filter(order => order.chosen).map(order => order.attacks), [undefined]);
   assert.doesNotMatch(describeBattlefield(record, { viewer: "Aland" }), /not in the war/);
   // It stands on its own ground: a few formations of its own, in its own north.
   const theirs = decodeTroops(record.troops[1]);
@@ -102,41 +99,41 @@ test("troops sent into a country outside the war bring it in against them: its l
   const reached = map.troops[0].filter((troop) => troop.strength > 0 && troop.lng > 21.05 && troop.lat > 50.35).length;
   assert.ok(reached >= 3, `${reached} of Aland's troops are inside Neutralia`);
 
-  // The same troops with the same route and no such country in the way of it
-  // would have been stopped at a wall: before any of this, they were.
+  // Without a declaration, the same country is still a wall.
   const walled = runFronts(input(world, orderTroops(opened(world), { side: 0, troops: north, way: [[20.95, 50.42], [21.3, 50.28], [22.4, 50.0]], by: "Aland" }), 14));
   assert.deepEqual(walled.joins, []);
   assert.deepEqual(walled.battlefields[0].sides, [["Aland"], ["Borduria"]]);
   assert.equal(readBattlefield(walled.battlefields[0], world).holderAt(21.6, 50.7), 2, "Neutralia's land is still a wall to this war");
 });
 
-test("the story naming the day such a country joins does not move the day: its attackers bring it in when they reach it", () => {
+test("a blocked route cannot defer an explicit declaration until troops arrive", () => {
   const world = sheet();
   const told = orderTroops(opened(world), { side: 0, troops: north, way: THROUGH, by: "Aland" });
   const alone = runFronts(input(world, told, 14));
-  // The answer to the same period says Neutralia joined Borduria's side "on the first day".
+  assert.deepEqual(alone.joins, []);
+  assert.deepEqual(alone.battlefields[0].sides, [["Aland"], ["Borduria"]]);
   const storied = runFronts(input(world, told, 14, { moments: [{ day: 0, type: "war", warId: "war-1", op: "join-b", names: ["Neutralia"] }] }));
-  assert.deepEqual(storied.joins, alone.joins);
-  assert.deepEqual(storied.battlefields[0].troops, alone.battlefields[0].troops, "the same run, to the last troop");
+  assert.deepEqual(storied.joins, []);
+  assert.deepEqual(storied.battlefields[0].sides, [["Aland"], ["Borduria", "Neutralia"]]);
   // A country nobody is marching on joins on the day the story says, as it always has.
   const other = runFronts(input(world, opened(world), 3, { moments: [{ day: 1, type: "war", warId: "war-1", op: "join-b", names: ["Neutralia"] }] }));
   assert.deepEqual(other.battlefields[0].sides, [["Aland"], ["Borduria", "Neutralia"]]);
   assert.deepEqual(other.joins, [], "and the engine has nothing to tell the ledger: the story wrote it");
 });
 
-test("what a route attacks is said wherever the order is read: on its plan in the war room, and in the brief the story is written from", () => {
+test("a blocked route falsely threatens no invasion in either the plan or the brief", () => {
   const world = sheet();
   const through = runFronts(input(world, orderTroops(opened(world), { side: 0, troops: north, way: THROUGH, by: "Aland" }), 0)).battlefields[0];
   const routes = plansOf(through, 0, { cities: world.map.cities, player: "Aland", people: ["aland"] }).filter((plan) => plan.kind === "route");
-  assert.deepEqual(routes.map((plan) => [plan.attacks, plan.begun, plan.picked.length]), [[["Neutralia"], false, 8]]);
-  assert.match(describeBattlefield(through, { viewer: "Aland" }), /8 formations sent along a route drawn for them, into Neutralia, which is not in the war/);
+  assert.deepEqual(routes, []);
+  assert.doesNotMatch(describeBattlefield(through, { viewer: "Aland" }), /into Neutralia, which is not in the war/);
   // A route inside the war's own ground attacks nobody and says nothing of the kind.
-  const inside = runFronts(input(world, orderTroops(opened(world), { side: 0, troops: north, way: [[21.3, 50.0], [22.4, 49.8]], by: "Aland" }), 0)).battlefields[0];
+  const inside = runFronts(input(world, orderTroops(opened(world), { side: 0, troops: [11, 12], way: [[21.3, 50.0], [22.4, 49.8]], by: "Aland" }), 0)).battlefields[0];
   assert.deepEqual(plansOf(inside, 0, { cities: world.map.cities, player: "Aland", people: ["aland"] }).filter((plan) => plan.kind === "route").map((plan) => plan.attacks), [[]]);
   assert.doesNotMatch(describeBattlefield(inside, { viewer: "Aland" }), /not in the war/);
 });
 
-test("the battlefield grows to hold what happens: a route that leaves its frame takes the troops past the old edge, into a country they were sent into as well", () => {
+test("an off-frame hand order stops before any troop crosses the border", () => {
   const wide = (layout) => syntheticMap({ layout, legend, west: 20, north: 51, step: 1, stepLat: 1, cities: [] });
   const go = (world, box, way, days) => {
     const small = createFrame(box, { marginKm: 10 });
@@ -149,13 +146,12 @@ test("the battlefield grows to hold what happens: a route that leaves its frame 
   };
   // Their own war, on a frame that ends in the west of Borduria: the route goes on east of it.
   const own = go(wide(["ABBBBB", "ABBBBB"]), { west: 20, south: 49, east: 22.6, north: 51 }, [[21.4, 50], [22.3, 50.2], [24.6, 50.1]], 14);
-  assert.ok(own.record.frame.cols > own.small.cols, `${own.small.cols} columns grew to ${own.record.frame.cols}`);
-  assert.ok(own.furthest > 23.5, `the furthest of them is at ${own.furthest}, past where the frame ended (22.7)`);
+  assert.ok(own.record.orders.some(order => order.chosen && order.order === "hold" && !order.way));
+  assert.ok(own.furthest < 22.7, "the route cannot grant access beyond the known area");
   assert.deepEqual(own.result.joins, []);
   // And a country outside the war, most of whose land lies beyond the frame.
   const other = go(wide(["ABBNNN", "ABBNNN"]), { west: 20, south: 49, east: 23.3, north: 51 }, [[21.4, 50.5], [22.9, 50.5], [24.4, 50.2]], 14);
-  assert.deepEqual(other.result.joins.map((join) => [join.name, join.side]), [["Neutralia", 1]]);
-  assert.deepEqual(other.record.sides, [["Aland"], ["Borduria", "Neutralia"]]);
-  assert.ok(other.record.frame.cols > other.small.cols, `${other.small.cols} columns grew to ${other.record.frame.cols}`);
-  assert.ok(other.furthest > 23.6, `the furthest of them is at ${other.furthest}, inside Neutralia past the old edge (23.4)`);
+  assert.deepEqual(other.result.joins, []);
+  assert.deepEqual(other.record.sides, [["Aland"], ["Borduria"]]);
+  assert.ok(other.furthest < 23, "no movement into Neutralia");
 });

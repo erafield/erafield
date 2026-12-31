@@ -69,7 +69,11 @@ test("Theme accents stop at HUD chrome; canonical map, warnings and original pal
   assert.match(mapMode, /borderColor: isDiplo \? "var\(--oh-ui-glass-active-line,/);
   assert.match(mapMode, /data-oh-theme-hud=""/);
   assert.match(css, /\[data-oh-ui-theme\]:not\(\[data-oh-ui-theme="default"\]\) \[data-oh-theme-hud\]:focus-visible/);
-  assert.match(advisorDock, /backgroundColor: "#a8181e"/);
+  assert.match(advisorDock, /className="ef-war-launch"/);
+  const warButton = read("./warLaunch.css");
+  assert.match(warButton, /button\.ef-war-launch \{[^}]*background: #162d33;/);
+  assert.match(warButton, /button\.ef-war-launch:focus-visible \{[^}]*outline: 2px solid #ffdf97;/);
+  assert.doesNotMatch(warButton, /--oh-ui-(accent|glass)/);
   const tokens = uiThemeTokens({ preset: "forest" });
   assert.equal(tokens["--oh-ui-accent"], "#78C8A1");
   assert.ok(tokens["--oh-ui-glass-active"].startsWith("rgba("), "chosen HUD controls stay translucent");

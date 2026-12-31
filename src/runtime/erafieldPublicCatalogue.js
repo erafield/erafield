@@ -20,7 +20,7 @@ export async function readCatalogueWithRetry({origin,request,raw,signal,timeoutM
  const once=async()=>{if(deadline.aborted)throw deadline.reason;const response=await request(new Request(url,{method:"GET",headers:{Accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:deadline}));return readPublicCatalogueResponse(response,url,target);};
  try{return await once();}catch(e){if(e?.code!==unavailable||deadline.aborted)throw e;await retryDelay(deadline);return once();}
 }
-export function createPublicCatalogueController({origin,desktop=false,web=false,request,coverStore=null}={}){
+export function createPublicCatalogueController({origin,desktop=false,web=false,request,coverStore=null,editorial=false,showFeatured=true}={}){
  if(!publicCatalogueOriginAllowed({origin,desktop,web})||typeof request!=="function"||coverStore!==null&&typeof coverStore?.prime!=="function")throw Error("INVALID_PUBLIC_CATALOGUE_CONFIGURATION");
  let state=initial(),generation=0,abort=null,disposed=false;
  const listeners=new Set();
@@ -28,6 +28,12 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
  const begin=()=>{generation++;abort?.abort();abort=new AbortController();return {mine:generation,signal:abort.signal};};
  const current=mine=>!disposed&&mine===generation;
  async function call(raw,signal){
+  // Only a validated unsupported-query response can negotiate an older gateway.
+  if(editorial){
+   const path=raw+(raw.includes("?")?"&":"?")+"editorial=1";
+   try{return await readCatalogueWithRetry({origin,request,raw:path,signal});}
+   catch(e){if(signal.aborted||e.code!=="INVALID_QUERY")throw e;editorial=false;}
+  }
   return readCatalogueWithRetry({origin,request,raw,signal});
  }
  async function search(input=defaults){
@@ -41,28 +47,32 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
    raw="/v1/workshop?"+new URLSearchParams({q:q.q,sort:q.sort,...(q.category?{category:q.category}:{}),limit:"24"});
    parsePublicCatalogueTarget(raw);
   }catch{return emit({phase:"unavailable",busy:null,workshop:null,featured:Object.freeze([]),creatorProfile:null,workshopError:"INVALID_CATALOGUE_QUERY"});}
-  emit({phase:"loading",busy:"workshop",workshop:null,featured:Object.freeze([]),workshopQuery:q,workshopError:null,featuredError:false,creatorProfile:null,socialError:null});
+  emit({phase:"loading",busy:"workshop",workshop:null,featured:Object.freeze([]),workshopQuery:q,workshopError:null,featuredError:false,featuredPending:showFeatured&&!q.q&&!q.category,creatorProfile:null,socialError:null});
   let results;
-  try{results=await call(raw,signal);}catch{if(!current(mine))return state;return emit({phase:"unavailable",busy:null,workshopError:unavailable,featured:Object.freeze([])});}
+  try{results=await call(raw,signal);}catch{if(!current(mine))return state;return emit({phase:"unavailable",busy:null,workshopError:unavailable,featuredPending:false,featured:Object.freeze([])});}
   if(!current(mine))return state;
   // Only validated listings gate interaction. Visible covers join the first
   // batch in the shared store. Keep the optional shelf off the critical path.
   emit({phase:"ready",busy:null,workshop:results.items});
   if(!current(mine))return state;
-  if(coverStore)try{await coverStore.prime(results.items,signal);}catch{/* Cards remain usable without artwork. */}
-  if(!current(mine)||q.q||q.category)return state;
-  // Preserve serial catalogue reads. A new search or creator view owns
-  // the next generation even if the previous request ignores cancellation.
+  if(!showFeatured||q.q||q.category||!editorial){
+   if(coverStore)try{await coverStore.prime(results.items,signal);}catch{/* Best effort. */}
+  }
+  if(!showFeatured||!current(mine)||q.q||q.category)return state;
+  // Prioritize the curated covers over the gallery without blocking search results.
   try{
    const {items}=await call("/v1/workshop/featured",signal);
-   return current(mine)&&items.length?emit({featured:items}):state;
-  }catch{return current(mine)?emit({featuredError:true}):state;}
+   if(!current(mine))return state;
+   emit({featured:items,featuredPending:false});
+  }catch{if(current(mine))emit({featuredError:true,featuredPending:false});}
+  if(editorial&&coverStore&&current(mine))try{await coverStore.prime([...state.featured,...results.items],signal);}catch{/* Cards remain usable without artwork. */}
+  return state;
  }
  async function loadCreator(scenarioId,versionId){
   if(disposed)return state;
   const selected=[...(state.workshop??[]),...state.featured,...(state.creatorProfile?.items??[])].find(x=>x.scenarioId===scenarioId&&x.versionId===versionId);
   if(!selected)return emit({creatorProfile:null,socialError:unavailable});
-  const {mine,signal}=begin();emit({busy:"creator-profile",creatorProfile:null,socialError:null});
+  const {mine,signal}=begin();emit({busy:"creator-profile",creatorProfile:null,socialError:null,featuredPending:false});
   try{
    const result=await call("/v1/workshop/creator?"+new URLSearchParams({scenarioId,versionId}),signal);
    if(!current(mine))return state;

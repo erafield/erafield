@@ -77,3 +77,15 @@ test("pack snapshots keep attribution without copying private designs, paths or 
  await assert.rejects(importPack({size:packBytes+1}));
  await assert.rejects(importPack(new Blob([JSON.stringify({...pack,schema:"invalid"})])));
 });
+
+test("a cached thumbnail cannot authorize a new copy after moderation",async()=>{
+ let entry,visible=true,calls=0;
+ const disk={read:async()=>[entry],save:async rows=>{entry=rows[0];}};
+ const store=setup(async()=>{calls++;return visible?image():new Response(null,{status:404});},{disk});
+ await get(store,1);
+ assert.ok(entry);
+ assert.equal(await store.originalBase64(row(1)),png);
+ visible=false;
+ await assert.rejects(store.originalBase64(row(1)));
+ assert.equal(calls,3);
+});

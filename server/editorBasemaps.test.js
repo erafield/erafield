@@ -40,3 +40,9 @@ test("Ocean remains the default without overriding authored scenarios", () => {
   assert.match(assets, /export const DEFAULT_BASEMAP_ID = "ocean"/);
   assert.match(assets, /if \(isBuiltinBasemapId\(scenarioId\)\) return scenarioId/);
 });
+
+test("erafield map cards keep source credits without offering upstream publication", () => {
+  assert.match(picker, /fromCommunity && <CommunitySourceBadge url=\{communityUrl\}/);
+  assert.match(picker, /!PRIVATE_BUILD && onPublish && !fromCommunity && \(/);
+  assert.match(picker, /!PRIVATE_BUILD && \(\s*<a\s+href="https:\/\/github\.com\/Open-Historia\//);
+});

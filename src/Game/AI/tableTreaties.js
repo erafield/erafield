@@ -52,6 +52,7 @@ export const tableTreatiesWorld=(world,raw,{
     }
     const treaty=readTreaty({...entry,answer:"accept"});
     if(!treaty){refuse(entry,"Treaty type or parties are invalid");continue;}
+    if(treaty.effects?.defence){refuse(entry,"Military permissions require a bilateral proposal");continue;}
     const parties=treaty.parties.map(resolve);
     if(!treaty.parties.every(name=>hasChatDiplomaticAuthority(world,name))||new Set(parties.map(fold)).size!==parties.length||!parties.every(name=>roster.has(fold(name)))){
       refuse(entry,"Treaty parties must be distinct AI governments at this table");continue;

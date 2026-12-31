@@ -2,6 +2,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT } from "../../runtime/mobileUi.js";
 import Map from "react-map-gl/maplibre";
+import * as mapLibre from "maplibre-gl";
+import { guardMapStartup, mapStartupErrorHandler } from "./mapStartup.js";
 import { useCustomBackground, useOwnBasemap } from "./useCustomBackground.js";
 import { useDetailedMap } from "./useDetailedMap.js";
 import { useGameBasemapPick } from "./useBasemapPick.js";
@@ -15,7 +17,8 @@ import { loadNatGeoDarkStyle } from "./natGeoDarkStyle.js";
 import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime/mapPerfTrace.js";
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
-import { reduceMotionEnabled, MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
+import { attachMapNavigation } from "./mapNavigation.js";
+import { getMapSetting, reduceMotionEnabled, MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { scenarioAppearance } from "../../runtime/scenarioAtlases.js";
 import { buildPhysicalAtlasStyle, normalizeMapRenderQuality, mapRenderPixelRatio, physicalAppearanceKey, usesMidnightPresentation } from "./physicalAtlas.js";
 import { mapArchiveUrl } from "../../runtime/worldFiles.js";
@@ -47,6 +50,8 @@ configureMapRuntime();
 // Not Yet Available" placeholders get replaced with upscaled ancestor tiles.
 ensureBasemapProtocol();
 ensurePmtilesProtocol();
+
+const worldMapLib = guardMapStartup(mapLibre);
 
 // Grading applied to whichever ESRI basemap is picked: cap brightness so it
 // sits against the dark UI, with a little desaturation/contrast that suits both
@@ -700,6 +705,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   const nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;
   const browserOnline = useBrowserOnline();
   const stream = useCartography(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle, referenceId);
+  const streamOnError = stream.style ? stream.onError : undefined;
+  const onMapError = useMemo(() => mapStartupErrorHandler(streamOnError), [streamOnError]);
   const appearanceKey = stream.style
     ? ":" + stream.key + ":" + renderQuality
     : physicalAppearanceKey({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas, quality: renderQuality });
@@ -1169,7 +1176,12 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         frame = requestAnimationFrame(attach);
         return;
       }
-      detach = attachMapGestures(mapInstance, { still: reduceMotionEnabled });
+      const stopGestures = attachMapGestures(mapInstance, { still: reduceMotionEnabled });
+      const stopNavigation = attachMapNavigation(mapInstance, () => getMapSetting(MAP_SETTING_KEYS.edgeScrolling));
+      detach = () => {
+        stopNavigation();
+        stopGestures();
+      };
     };
     attach();
     return () => {
@@ -1235,7 +1247,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         maxBounds={maxBounds}
         cursor="default"
         attributionControl={nativeEarth ? { compact: !stream.style } : false}
-        onError={stream.style ? stream.onError : undefined}
+        mapLib={worldMapLib}
+        onError={onMapError}
         // A right-button drag turns the map (sideways) and tilts it (up and
         // down), and two fingers on a trackpad do the same (mapGestures.js,
         // which turns only while dragRotate is on). MapLibre keeps the

@@ -11,9 +11,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { spendingFactor } from "../../runtime/militaryFunding.js";
-import { MANPOWER_PERCENT, MEN_AT, POWER_SCALE } from "../../runtime/militaryPower.js";
+import { MANPOWER_PERCENT, MEN_AT, POWER_SCALE, militaryPower } from "../../runtime/militaryPower.js";
+import { militaryOverview } from "../../runtime/militaryOverview.js";
 import { TECHNOLOGY_WEIGHT_MODERN } from "../../runtime/warSettings.js";
-import { RANKING_METRICS, buildRanking, openingMetric, rankingMetricsFor, rankingValue, regionCountsOf } from "./countryRanking.js";
+import { RANKING_METRICS, buildRanking, formatMilitaryPotential, openingMetric, rankingMetricsFor, rankingValue, regionCountsOf } from "./countryRanking.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(here, name), "utf8").split("\r\n").join("\n");
@@ -75,10 +76,24 @@ test("a figure from a country's sheet ranks the countries that have one and coun
 const menOf = (people, spending = 50) => POWER_SCALE * ((people * MANPOWER_PERCENT) / 100 / MEN_AT) * spendingFactor(spending) ** TECHNOLOGY_WEIGHT_MODERN;
 const tenth = (value) => Math.round(value * 10) / 10;
 
-test("military power is what the AI rated each country's forces at; a country never rated is left out, whatever its people", () => {
-  assert.equal(metric("military").label, "Military power");
+test("custom military bindings share a single national comparison, distinct from authored metrics", () => {
+  const rows = [
+    { key: "readiness", label: "Preparedness", nativeMetric: "militaryReadiness", kind: "index" },
+    { key: "power", label: "Military power", nativeMetric: "militaryPower", kind: "number" },
+    { key: "legacy", label: "Might", nativeMetric: "militaryPower", kind: "number" },
+    { key: "militaryPower", label: "Legions", kind: "number" },
+  ];
+  const metrics = rankingMetricsFor({ definition: { custom: true }, rows });
+  assert.deepEqual(metrics.map(m => m.key), ["custom:militaryPower", "military", "regions", "reputation"]);
+  assert.equal(formatMilitaryPotential(178167.34, "en-US"), "178,167.3 pts");
+  assert.equal(formatMilitaryPotential(0, "en-US"), "0 pts");
+  for (const value of [null, undefined, NaN, Infinity]) assert.equal(formatMilitaryPotential(value), "—");
+});
+
+test("military potential uses the recorded rating, and leaves out countries without one", () => {
+  assert.equal(metric("military").label, "Military potential");
   // "get rid of that fallback" (the owner, 2026-11-03): nobody rated, nobody ranked, Borduria's ninety million and
-  // Aland's economy notwithstanding (the ranking asks the AI to rate them: stats.jsx RankingSection).
+  // A population on its own is insufficient for a rated comparison.
   const bare = rank("military");
   assert.deepEqual([bare.rows.length, bare.unranked], [0, 4]);
   // Rated: by their rating, the many below the better funded.
@@ -104,6 +119,45 @@ test("a country's own military figures move its power: quality, technology, its 
   assert.equal(of({ ...figures({}), warWeariness: [{ country: "Cisland", value: 100 }] }), tenth(usual * 0.6));
   // A scenario that does not count countries' own figures ranks them by their rating alone.
   assert.equal(of({ ...figures({ quality: 100 }), warSettings: { mechanics: { military: false } } }), tenth(usual));
+});
+
+test("military potential stays comparable across viewers without leaking shortages", () => {
+  const extra = {
+    polityOverrides: {
+      Aland: { name: "Aland", military: { spending: 80 } },
+      Borduria: { name: "Borduria", military: { spending: 30 } },
+    },
+    warSettings: { mechanics: { supply: true } },
+    warResources: [{ country: "Aland", value: 10 }, { country: "Borduria", value: 20 }],
+    blockades: [{ country: "Aland", pressure: 80 }],
+  };
+  const depleted = world(extra);
+  const atFullSupply = world({ warSettings: extra.warSettings, polityOverrides: extra.polityOverrides });
+  const result = rank("military", extra);
+  assert.deepEqual(result, rank("military", { warSettings: extra.warSettings, polityOverrides: extra.polityOverrides }));
+  for (const country of ["Aland", "Borduria"]) {
+    assert.ok(militaryPower(depleted, country) < militaryPower(atFullSupply, country));
+    const score = result.rows.find(row => row.key === country).value;
+    assert.equal(rankingValue(metric("military"), depleted, country), score);
+    for (const viewer of ["Aland", "Borduria"]) {
+      assert.equal(score, tenth(militaryOverview(depleted, country, { viewer }).profile.power));
+    }
+  }
+});
+
+test("military rankings accept legacy name sheets and prefer a canonical sheet when present", () => {
+  const name = "Russian Federation";
+  const sheet = { population: { total: 1e6 }, military: { spending: 60, land: 75, manpowerShare: 20 } };
+  const legacy = { polityOverrides: { RUS: { name } }, countryStats: { [name]: sheet } };
+  const current = { ...legacy, countryStats: { [name]: sheet, RUS: { ...sheet, population: { total: 2e6 } } } };
+  const scores = [legacy, current].map(world => {
+    const countries = [{ key: "RUS", label: name }];
+    const score = buildRanking({ world, countries, metric: metric("military") }).rows[0].value;
+    assert.equal(score, rankingValue(metric("military"), world, "RUS"));
+    assert.equal(score, tenth(militaryOverview(world, name).profile.power));
+    return score;
+  });
+  assert.ok(scores[1] > scores[0]);
 });
 
 test("countries level on a figure share a rank, and a country is listed once", () => {
@@ -155,14 +209,15 @@ test("the tab opens on a figure a few countries have, so a game nobody has asses
 
 test("the tab is in the Stats pane, opens a country from a row, and asks no model for anything", () => {
   const pane = read("stats.jsx");
-  assert.ok(pane.includes(">🏆 Ranking</button>"));
+  assert.match(pane, /onClick=\{\(\) => setStatsView\("ranking"\)\}[\s\S]{0,300}Rankings<\/button>/);
+  assert.ok(pane.includes('if (metric.kind === "weight") return formatMilitaryPotential(value)'));
   assert.ok(pane.includes("aria-pressed={statsView === \"ranking\"}"));
-  assert.ok(pane.includes("{statsView === \"ranking\" && (\n                <RankingSection"));
+  assert.match(pane, /\{statsView === "ranking" && \(\s*<RankingSection/);
   assert.ok(pane.includes("onPick={setTargetCountry}"));
   // Going down the list assesses nobody: the tab loads what is there and generates nothing.
-  assert.ok(pane.includes("} else if (statsView === \"ranking\") {\n            // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)\n            void loadSheet({ generate: false });"));
+  assert.match(pane, /else if \(statsView === "ranking"\) \{[\s\S]{0,300}loadSheet\(\{ generate: false \}\)/);
   const section = pane.slice(pane.indexOf("const RankingSection = "), pane.indexOf("const StatsPaneBody = "));
-  for (const call of ["ensureCountryAssessed", "generateCountryStatSheet", "writeWorldState("]) assert.equal(section.includes(call), false, call);
+  for (const call of ["ensureMilitaryFigures", "ensureCountryAssessed", "generateCountryStatSheet", "writeWorldState("]) assert.equal(section.includes(call), false, call);
   // Names and figures are not the translator's to touch; the wording is.
   assert.ok(section.split("data-no-translate").length - 1 >= 4);
   assert.ok(section.includes("Countries that have not been assessed are left out."));

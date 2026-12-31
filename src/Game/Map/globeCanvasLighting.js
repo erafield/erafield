@@ -8,6 +8,34 @@ const REFINED_RENDER_PIXELS = 180_000;
 const INTERACTIVE_RENDER_PIXELS = 48_000;
 const CANVAS_STATES = new WeakMap();
 
+// War Room drags panBy with duration 0. MapLibre finishes each step before
+// rendering it, so isMoving() is already false and a worker would be painting
+// the previous view. Latch the move until the matching render. Several steps
+// can land in one frame, and the idle globe spin should stay on its worker.
+export const watchGlobeFrames = (map, syncVisuals, isAutoRotating) => {
+  let moved = false;
+  let refineTimer;
+  const handleMovementEnd = () => {
+    if (isAutoRotating()) return;
+    moved = true;
+    clearTimeout(refineTimer);
+  };
+  const handleRender = () => {
+    if (!moved) return syncVisuals();
+    moved = false;
+    syncVisuals({ moved: true });
+    // Once panning stops, replace the small interactive shade with full detail.
+    refineTimer = setTimeout(() => syncVisuals({ forceLighting: true }), 120);
+  };
+  map.on("render", handleRender);
+  map.on("moveend", handleMovementEnd);
+  return () => {
+    clearTimeout(refineTimer);
+    map.off("render", handleRender);
+    map.off("moveend", handleMovementEnd);
+  };
+};
+
 const getRenderSize = (width, height, maxPixels) => {
   const scale = Math.min(1, Math.sqrt(maxPixels / (width * height)));
   return {

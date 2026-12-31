@@ -10,6 +10,7 @@ import {
 import { ensurePmtilesProtocol } from "./mapLibreSetup.js";
 import { capitalExpr, cityPopulationExpr, populationFilter, populationLabelFilter } from "./cityLayerExpressions.js";
 import { useWorldState } from "./useWorldState.js";
+import { useWarRoom } from "./warRoomStore.js";
 import { withPopulationsForYear } from "../../runtime/cityPopulation.js";
 import { gameDateYear } from "../../runtime/gameDates.js";
 import { publishCustomCityIndex } from "../../runtime/placeSearch.js";
@@ -95,7 +96,14 @@ const customCircleSortKey = (pop, capital) => [
 // Stock/custom city labels come from the immutable PMTiles/geojson "city" property.
 // AI renames (world.cityRenames) and the language pack's names are applied as
 // client-side match overrides (cityLabelExpression) without touching the tiles.
-const StockCities = ({ label, pop, capital }) => (
+// The same places remain visible in the War Room. Increase legibility
+// against the weather wash and terrain without changing placement priority.
+const commandLabelSize = (capital, major) => [
+    "interpolate", ["linear"], ["zoom"],
+    3, ["case", capital, 14, major, 12.5, 11],
+    10, ["case", capital, 16, major, 14.5, 13],
+];
+const StockCities = ({ label, pop, capital, warRoom, atlas }) => (
     <Source id="cities-source" type="vector" url={PMTILES_PROTOCOL_URLS.cities}>
     <Layer
     id="cities-shapes"
@@ -181,7 +189,7 @@ const StockCities = ({ label, pop, capital }) => (
         "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"],
         "text-padding": 4,
         "text-radial-offset": 1.0,
-        "text-size": [
+        "text-size": warRoom ? commandLabelSize(capital, [">=", pop, 1000000]) : [
             "interpolate", ["linear"], ["zoom"],
             3.7, [
                 "case",
@@ -205,9 +213,9 @@ const StockCities = ({ label, pop, capital }) => (
     paint={{
         "text-color": "rgba(247,246,240,0.96)",
         "text-halo-color": "rgba(8,12,18,0.90)",
-        "text-halo-width": ["case", capital, 1.5, 1.1],
+        "text-halo-width": warRoom ? 1.9 : ["case", capital, 1.5, 1.1],
         "text-halo-blur": 0.45,
-        "text-opacity": [
+        "text-opacity": warRoom ? (atlas ? 0 : 1) : [
             "case",
             capital, 1,
             [">=", pop, 2500000], 0.96,
@@ -221,7 +229,7 @@ const StockCities = ({ label, pop, capital }) => (
 
 // Same visual language as the stock layers (ranked city circles + haloed labels), but
 // fed from the scenario's cities.geojson and gated by the authored tier.
-const CustomCities = ({ data, label, pop, capital }) => (
+const CustomCities = ({ data, label, pop, capital, warRoom, atlas }) => (
     <Source id="cities-source" type="geojson" data={data}>
     <Layer
     id="cities-shapes"
@@ -312,7 +320,7 @@ const CustomCities = ({ data, label, pop, capital }) => (
         "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"],
         "text-padding": 4,
         "text-radial-offset": 1.0,
-        "text-size": [
+        "text-size": warRoom ? commandLabelSize(capital, [">=", customTier, 3]) : [
             "interpolate", ["linear"], ["zoom"],
             3, [
                 "case",
@@ -335,9 +343,9 @@ const CustomCities = ({ data, label, pop, capital }) => (
     paint={{
         "text-color": "rgba(250,249,244,0.99)",
         "text-halo-color": "rgba(7,10,14,0.94)",
-        "text-halo-width": ["case", capital, 1.6, 1.2],
+        "text-halo-width": warRoom ? 1.9 : ["case", capital, 1.6, 1.2],
         "text-halo-blur": 0.32,
-        "text-opacity": [
+        "text-opacity": warRoom ? (atlas ? 0 : 1) : [
             "case",
             capital, 1,
             [">=", customTier, 4], 0.98,
@@ -438,10 +446,12 @@ const useCityNameTranslations = (source, customData) => {
 };
 
 const Cities = () => {
+    const warRoom = useWarRoom((state) => state.open);
+    const atlas = useWarRoom((state) => state.open && state.reviewDay == null && state.atlasCities?.length > 0);
     // world.customCities marks scenarios whose maps carry their own era-accurate
     // city set (presets, editor maps). Consumed from the shared world-state hook,
     // which follows world writes, rather than a read of its own.
-    const { customCities: customFlag, cityRenames, cityPopulations, capitalNames, retiredCapitalNames } = useWorldState();
+    const { worldKnown, customCities: customFlag, cityRenames, cityPopulations, capitalNames, retiredCapitalNames } = useWorldState();
     const [customData, setCustomData] = useState(null);
     // Whether the asset arrived, not whether it held any cities.
     const [customRead, setCustomRead] = useState(false);
@@ -517,7 +527,8 @@ const Cities = () => {
         };
     }, [customFlag, citiesGeojsonUrl, cityEditorEpoch]);
 
-    const source = resolveCityLayerSource({
+    // A cold resume can mount the map before the scenario has identified its city source.
+    const source = !worldKnown ? "loading" : resolveCityLayerSource({
         customCities: customFlag,
         collection: customData,
         readSucceeded: customRead,
@@ -525,8 +536,8 @@ const Cities = () => {
     const translations = useCityNameTranslations(source, customData);
     const label = React.useMemo(() => cityLabelExpression(cityRenames, translations), [cityRenames, translations]);
     if (source === "loading") return null;
-    if (source === "custom") return <CustomCities data={datedData} label={label} pop={pop} capital={customCapital} />;
-    return <StockCities label={label} pop={pop} capital={stockCapital} />;
+    if (source === "custom") return <CustomCities data={datedData} label={label} pop={pop} capital={customCapital} warRoom={warRoom} atlas={atlas} />;
+    return <StockCities label={label} pop={pop} capital={stockCapital} warRoom={warRoom} atlas={atlas} />;
 };
 
 export default Cities;

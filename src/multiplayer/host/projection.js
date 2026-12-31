@@ -37,8 +37,11 @@
 //   The advice the week itself brings each player (world.seatAdvice) is theirs
 //   alone, and so is their advisor's thread of secrets (advisorDesk.js).
 
+import { sha256 } from "@noble/hashes/sha2.js";
 import { advisorThreadFor } from "./advisorDesk.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
+import { militaryCalendar, normalizeMilitaryModifierChanges, normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { borderStyle } from "../../runtime/borderStyle.js";
 import { normalizeReports } from "../../runtime/reports.js";
 import { visiblePuppetsFor } from "../../runtime/puppets.js";
@@ -72,7 +75,7 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "countryTags", "customCities", "customRegions", "difficulty", "diplomaticLedgerVersion",
   "groupAreas", "groups", "internationalReputation", "labelFont", "labelHaloColor",
   "labelTextColor", "language", "lastJumpMode", "lastJumpTargetDate", "mapCredit", "markers",
-  "ownBasemaps", "ownerCodes", "ownerSchema", "polityOverrides", "powerStatus", "regionClaimants",
+  "ownBasemaps", "ownerCodes", "ownerSchema", "polityOverrides", "powerStatus", "regionClaimants", "regionContests", "militaryModifierStartDate",
   "regionOwnershipOverrides", "regionRenames", "regionSovereigntyOverrides", "settledRegionClaims",
   // Scenario funding BASIS is public; no financial ledger is disclosed.
   "projectFundingMode", "simulationRules", "startingTimelineText", "unitSystem", "wars", "agreements",
@@ -90,8 +93,6 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "warResources",
   // And what attrition has cost each (runtime/attrition.js).
   "attrition",
-  // How the scenario's wars are fought (runtime/warSettings.js): the scenario's own rules.
-  "warSettings",
   // And its own unit types (runtime/unitTypes.js): what a dragon is, every player may know.
   "unitTypes",
   // What the scenario draws on its map for war (runtime/warGeography.js): there for all to see.
@@ -132,7 +133,9 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // Never send a raw pre-migration scene or solo idle counts to guests.
   "activeCatalyst", "idleDiplomacyUsage",
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
-  "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "notes",
+  "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "navalRefits", "notes",
+  // Internal force records and correspondence are never sent as raw ledgers.
+  "warArchive", "maritimeOrders", "maritimeTraffic", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
   // A beta save's record of the work its older lending put on the game's
   // board (runtime/seatBoards.js settleBoards reads it, and drops it).
@@ -256,13 +259,26 @@ const FILTERED_WORLD_KEYS = Object.freeze({
       .map((unit) => (same(unit?.ownerCode, viewer) ? unit : { ...asSeen(unit), orderId: "" }));
     const ids = new Set(standing.map((unit) => clean(unit?.id)));
     const stoodDown = standingDown(actions, viewer, host).filter((unit) => !ids.has(clean(unit.id))).map((unit) => ({ ...asSeen(unit), orderId: "" }));
-    return [...standing, ...stoodDown];
+    // Resolve the host's pending/withdrawn records by their real keys first.
+    // Foreign fleet markers need continuity, but never a host order target.
+    return [...standing, ...stoodDown].map((unit) => {
+      if (unit?.type !== "naval" || same(unit.ownerCode, viewer) || !unit.id) return unit;
+      const identity = JSON.stringify([fold(viewer), fold(unit.ownerCode), unit.id]);
+      const key = sha256(new TextEncoder().encode(identity)).slice(0, 16);
+      return { ...unit, id: "observed-fleet-" + Array.from(key, (n) => n.toString(16).padStart(2, "0")).join("") };
+    });
   },
   // Transporters are seen as fleets are, once under way: a convoy only ordered
   // is its owner's (host/onlyOrdered.js transportSeenBy, the rule a hunt is
   // held to as well), and whom a country's ships hunt is that country's own.
   transports: (world, viewer) => list(world.transports)
     .filter((entry) => transportSeenBy(entry, viewer))
+    .map(entry => {
+      if (!entry?.marines || same(entry.owner, viewer)) return entry;
+      const visible = { ...entry };
+      delete visible.marines;
+      return visible;
+    })
     .map((entry) => (Array.isArray(entry?.hunters) ? { ...entry, hunters: entry.hunters.filter((name) => same(name, viewer)) } : entry)),
   // A line ordered since the last skip is its owner's; once time has passed
   // it is seen by everyone, built or still being built. (`building` stays on a
@@ -283,6 +299,56 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // what has been taken. A side's standing orders and its reserves are its own
   // (runtime/fronts/view.js), and the engine's bookkeeping stays with the host.
   battlefields: (world, viewer) => battlefieldsForViewer(world.battlefields, viewer),
+
+  // Opening stores and the running inventory are national. Only the host
+  // needs the complete ledger to compute the next day's allocations.
+  rosterPending: () => undefined,
+  formationDesigns: (world, viewer) => list(world.formationDesigns).filter(row => same(row?.owner, viewer)),
+  nationalRosters: (world, viewer) => list(world.nationalRosters).filter(row => same(row?.country, viewer)),
+  militaryModifierChanges: (world, viewer, { date = "" } = {}) => {
+    if (!world.militaryModifierChanges || !isCanonicalGameDate(date)) return undefined;
+    return normalizeMilitaryModifierChanges(world.militaryModifierChanges)
+      .filter(row => row.owner === viewer && compareGameDates(row.date, date) <= 0);
+  },
+  warSettings: (world, viewer, { date = "" } = {}) => {
+    // Do not publish the editor's starting patrols, base capacity or roster.
+    if (!isRecord(world.warSettings)) return world.warSettings;
+    const { airBases: _privateBasing, standingForces: _privateRoster, militaryModifiers,
+      projectedMilitaryEffects: _untrusted, projectedMilitaryEffectsDate: _untrustedDate, ...rules } = world.warSettings;
+    if (rules.groundEquipment) rules.groundEquipment = list(rules.groundEquipment).filter(row => same(row?.owner, viewer));
+    if (!militaryModifiers?.length || !isCanonicalGameDate(date)) return rules;
+
+    // Only a country's own, already revealed remedies belong on its Projects
+    // board. Public comparisons need current ratings, never foreign terms,
+    // campaign triggers, private logistics or future transitions.
+    const definitions = normalizeMilitaryModifiers(militaryModifiers);
+    const revealed = new Set(normalizeMilitaryModifierChanges(world.militaryModifierChanges)
+      .filter(row => row.owner === viewer && compareGameDates(row.date, date) <= 0).map(row => row.id));
+    rules.militaryModifiers = definitions.filter(item => item.owner === viewer
+      && (item.activation === "start" || revealed.has(item.id)));
+    const calendar = militaryCalendar(world);
+    const others = new Set(definitions.map(item => item.owner));
+    others.delete(viewer);
+    const ratings = [];
+    for (const owner of others) {
+      const effects = calendar.effects(owner, date);
+      const net = ["quality", "technology", "land", "sea", "air", "readiness"]
+        .filter(key => effects[key]).map(key => [key, effects[key]]);
+      if (net.length) ratings.push([owner, Object.fromEntries(net)]);
+    }
+    if (ratings.length) {
+      rules.projectedMilitaryEffects = Object.fromEntries(ratings);
+      rules.projectedMilitaryEffectsDate = date;
+    }
+    return rules;
+  },
+  groundEquipment: (world, viewer) => {
+    const ledger = world.groundEquipment;
+    if (!isRecord(ledger)) return undefined;
+    const ownRows = rows => list(rows).filter(row => same(row?.owner, viewer));
+    return { asOf: ledger.asOf, stocks: ownRows(ledger.stocks), losses: ownRows(ledger.losses),
+      ...(ledger.partial === true ? { partial: true } : {}) };
+  },
 
   // An agent is known to its owner (who never learns it was turned) and to the
   // country that caught it; to nobody else. One caught whose sender was never
@@ -305,7 +371,11 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // host's seat has the game's own board, as single player does; every other
   // person's is kept beside it (world.seatBoards, gameHost.js "projectOps").
   // A guest's board showed nothing abroad, and nobody saw a guest's public work.
-  projects: (world, viewer, { host, hiddenEventIds }) => boardSeenBy(world, viewer, { host, hiddenEventIds }),
+  projects: (world, viewer, { host, hiddenEventIds }) => boardSeenBy(world, viewer, { host, hiddenEventIds }).map(row => {
+    if (!row.militaryReform || row.militaryReform.owner === viewer) return row;
+    const { militaryReform: _privateTerms, ...visible } = row;
+    return visible;
+  }),
 
   // The turns as every player's Events panel reads them (GameUI/time.jsx): when
   // each ran and which events it wrote, in the order they are shown, with the
@@ -710,7 +780,9 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
   const shown = new Set(list(seenEvents).map((event) => clean(event?.id)));
   // The world's parts sent as documents of their own (game/messages.js
   // VIEW_PARTS): Rostra's feed, which a post changes and nothing else does.
-  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate), worldNormalized });
+  const dated = world?.warSettings?.militaryModifiers?.length && !world.militaryModifierStartDate && isCanonicalGameDate(game?.startDate)
+    ? { ...world, militaryModifierStartDate: game.startDate } : world;
+  const seenWorld = projectWorld(dated ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate), worldNormalized });
   const parts = {};
   for (const [part, { of, key }] of Object.entries(VIEW_PARTS)) {
     if (of !== "world") continue;

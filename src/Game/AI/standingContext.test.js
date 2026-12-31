@@ -326,3 +326,22 @@ test("the ended wars with no outcome are put to the time skip under their keys",
   assert.match(text, /- w1: German Reich–Poland War: German Reich against Poland, Romania, ended 1945-05-08: German unconditional surrender$/m);
   assert.equal(describeWarsAwaitingOutcome([]), "");
 });
+
+test("a dated briefing uses the speaker's current control ledger after recapture", async () => {
+  const war = { status: "active", sideA: ["Poland"], sideB: ["Germany"] };
+  const catalog = async () => [{ id: "POL.1_1", country: "Poland", name: "Warsaw" }];
+  const world = { wars: [war], regionOwnershipOverrides: { "POL.1_1": "Germany" },
+    regionSovereigntyOverrides: { "POL.1_1": "Poland" }, battlefields: [{ orders: ["SECRET"] }] };
+  const read = (view, speaker, date, loader = catalog) =>
+    describeTerritoryForConversation(view, loader, [speaker], { speaker, date });
+  const held = await read(world, "Poland", "1942-10-02");
+  assert.match(held, /Warsaw: sovereign Poland; controller Germany/);
+  assert.match(held, /1942-10-02/);
+  assert.doesNotMatch(held, /SECRET/);
+  assert.equal(await read(world, "France", "1942-10-02"), "");
+  const clear = await read({ wars: [war] }, "Poland", "1942-10-03");
+  assert.match(clear, /1942-10-03/);
+  assert.doesNotMatch(clear, /controller Germany/);
+  assert.equal(await read({ wars: [war], regionClaimants: { "POL.1_1": ["France"] } },
+    "Poland", "1942-10-04", async () => { throw new Error("offline"); }), "");
+});

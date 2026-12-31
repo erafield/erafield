@@ -8,6 +8,7 @@ import {fileURLToPath} from "node:url";
 import {isDeepStrictEqual} from "node:util";
 import {checkFile,checkAdmissionTree,directory,identity,small} from "../electron/erafieldReleaseVerification.mjs";
 import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
+import {geographyPin,geographyTag,mapParts,partSize} from "./stable/map-downloads.mjs";
 import {packageUnix} from "./desktop/unix.mjs";
 import {DESKTOP_ASSET_PATHS} from "./erafield-desktop-assets.mjs";
 import {verifyPayloadArchive} from "./erafield-payload-archive.mjs";
@@ -17,9 +18,6 @@ import {deriveReviewedImageRows,verifyWindowsBuildPlan} from "./erafield-windows
 
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
 const require=createRequire(import.meta.url);
-const geographyTag="beta-v0.2.3";
-const geographyPin="c3f4905a49eba2ae6cf17683e7e3c56064d55233477df2d22541bfaace8876c4";
-const partSize=1024**3;
 const targets={"darwin-arm64":{machine:"Darwin-arm64",extension:"command",resources:"Contents/Resources"},
   "linux-x64":{machine:"Linux-x86_64",extension:"run",resources:"resources"}};
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -32,7 +30,7 @@ export function stableUnixInstallerName(target,version){
   return `erafield-stable-${version}-setup.${targets[target].extension}`;
 }
 
-export function renderStablePosix({target,version,review,map}){
+export function renderStablePosix({target,version,review,map,splits}){
   stableUnixInstallerName(target,version);
   need(digest(review.payload)&&digest(review.archive),"Invalid installer payload pins");
   const {predecessors={}}=review;
@@ -52,11 +50,9 @@ export function renderStablePosix({target,version,review,map}){
     sizes.set(sha256,bytes);
     for(let subdir=path.posix.dirname(file);subdir!==".";subdir=path.posix.dirname(subdir))dirs.add(subdir);
     const sources=[];
-    for(let index=0,offset=0;offset<bytes;index++,offset+=partSize){
-      const name=`erafield-geo-${sha256}-${String(index).padStart(4,"0")}.part`;
-      const size=Math.min(partSize,bytes-offset);
-      parts.set(name,size);
-      sources.push(`"$parts/${name}"`);
+    for(const part of mapParts(entry,splits)){
+      if(!parts.has(part.path))parts.set(part.path,{...part,index:parts.size});
+      sources.push('"${part_files['+parts.get(part.path).index+']}"');
     }
     verify.push(`verify_file ${file} ${bytes} ${sha256}`);
     assemble.push(`cat ${sources.join(" ")} > "$geo/${file}"`);
@@ -68,7 +64,7 @@ export function renderStablePosix({target,version,review,map}){
     GEO:sha(map),TAG:geographyTag,GEOCOUNT:orderedDirs.length+entries.length,
     VERIFYDIRS:orderedDirs.map(dir=>`owned_dir "$geo/${dir}"`).join("\n  "),
     VERIFYFILES:verify.join("\n  "),MAKEDIRS:orderedDirs.map(dir=>`mkdir "$geo/${dir}"`).join("\n  "),
-    PREFLIGHT:[...parts].map(([name,size])=>`check_part ${name} ${size}`).join("\n  "),PARTS:assemble.join("\n  ")};
+    COUNT:parts.size,PREFLIGHT:[...parts.values()].map(row=>`check_part ${row.path} ${row.bytes} ${row.sha256}`).join("\n  "),PARTS:assemble.join("\n  ")};
   const template=fs.readFileSync(new URL("../build-erafield/install-stable.sh",import.meta.url),"utf8").replaceAll("\r","").trimEnd()+"\n";
   const script=template.replace(/__([A-Z]+)__/g,(tag,key)=>{
     if(key==="START")return tag;

@@ -51,11 +51,12 @@ if (!hadWindow) {
 
 // One bundle for the prompt and the engine, so both read and write the same
 // Connections and Fallback list.
-const loadSetup = (privateBuild = false) => {
+const loadSetup = (privateBuild = false, web = false) => {
   const { outputFiles } = buildSync({
     stdin: {
       contents: [
         'export * from "./src/Game/GameUI/apiSetupPrompt.jsx";',
+        'export { webConnectionPatch } from "./src/Game/GameUI/WebProviderControls.jsx";',
         'export { callAI } from "./src/Game/AI/main.jsx";',
         'export { COMMANDCODE_TEMPLATE, COMMANDCODE_BASE_URL, COMMANDCODE_MODEL, COMMANDCODE_KEYS_URL, COMMANDCODE_PRICING_URL, CONNECTION_TEMPLATES, GEMINI_DEFAULT_CHAIN, getResolvedFallbackList, getConnections } from "./src/Game/AI/providerConfig.js";',
       ].join("\n"),
@@ -68,7 +69,7 @@ const loadSetup = (privateBuild = false) => {
     write: false,
     loader: { ".js": "jsx", ".jsx": "jsx" },
     jsx: "automatic",
-    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", VITE_ERAFIELD_PRIVATE_DESKTOP: privateBuild ? "1" : "0" }) },
+    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", VITE_ERAFIELD_PRIVATE_DESKTOP: privateBuild ? "1" : "0", VITE_ERAFIELD_PRIVATE_WEB: web ? "1" : "0", VITE_ERAFIELD_CONNECTED_RELEASE: web }) },
     external: ["react", "react-dom"],
     logLevel: "error",
   });
@@ -108,13 +109,55 @@ test("private setup retains provider configuration without claiming network appr
   assert.equal(local.getResolvedFallbackList()[0].model,"qa");
 });
 
+test("connected browser setup offers local and hosted presets without sending drafts or persisting keys", () => {
+  const before = globalThis.location, fetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.location = new URL("https://erafield.net/play/");
+    globalThis.fetch = () => { calls++; throw Error("Unexpected request"); };
+    const web = loadSetup(false, true);
+    const html = renderToStaticMarkup(h(web.ApiSetupPrompt, { initialChoice: "custom" }));
+    for (const name of ["OpenRouter", "Local Ollama", "LM Studio", "Groq"]) {
+      assert.ok(html.includes(">" + name + "</button>"), name);
+    }
+    assert.match(words(html), /OLLAMA_ORIGINS=https:\/\/erafield\.net/);
+    assert.match(words(html), /API key \(optional\)/);
+    assert.match(words(html), /Load models/);
+    assert.doesNotMatch(html, /Browser play supports Gemini and Command Code/);
+    const save = values => web.saveSetupChoice("custom", { provider: "openai-compatible", ...values });
+    save({ endpoint: "http://localhost:11434/v1", model: "test-local:latest" });
+    const [local] = web.getResolvedFallbackList();
+    assert.equal(local.model, "test-local:latest");
+    assert.equal(local.apiKey, "");
+    const endpoint = "https://openrouter.ai/api/v1";
+    assert.throws(() => save({ endpoint }), /API key/i);
+    save({ endpoint, apiKey: "test-only-tab-key", model: "example/model" });
+    const [hosted, prior] = web.getResolvedFallbackList();
+    assert.equal(hosted.apiKey, "test-only-tab-key");
+    assert.equal(hosted.model, "example/model");
+    assert.equal(prior.connectionId, local.connectionId);
+    assert.equal(prior.apiKey, "");
+    const [remote, offline] = [hosted, local].map(entry => web.getConnections().find(c => c.id === entry.connectionId));
+    assert.equal(remote.name, "OpenRouter");
+    assert.equal(offline.name, "Local Ollama");
+    assert.equal(web.webConnectionPatch(remote, offline).model, "test-local:latest");
+    assert.deepEqual(web.webConnectionPatch(remote, { ...remote, id: "another" }), { connectionId: "another" });
+    assert(!JSON.stringify([...store]).includes("test-only-tab-key"));
+    assert.equal(calls, 0);
+  } finally {
+    if (before === undefined) delete globalThis.location;
+    else globalThis.location = before;
+    globalThis.fetch = fetch;
+  }
+});
+
 test("the prompt opens on three cards: Gemini, Command Code, Custom", () => {
   assert.deepEqual([...SETUP_CHOICES], ["gemini", "commandcode", "custom"]);
   const html = render();
   const [gemini, commandCode, custom] = cards(html);
   assert.deepEqual(cards(html).map((card) => card.choice), ["gemini", "commandcode", "custom"]);
-  // Each with its mark: the two providers' own logos, Custom's three dots.
-  assert.match(gemini.inner, /<img src="\/brands\/gemini\.png" alt="" width="40" height="40"/);
+  // Each card shows its own icon beside the provider name.
+  assert.match(gemini.inner, /<img src="\/brands\/erafield-twins\.svg" alt="" width="40" height="40"/);
   assert.match(commandCode.inner, /<img src="\/brands\/commandcode\.svg" alt="" width="40" height="40"/);
   assert.equal(count(custom.inner, "<circle "), 3);
   assert.match(custom.inner, /<svg width="40" height="40"/);
@@ -151,6 +194,7 @@ test("side by side on a wide screen, one under another on a phone", () => {
 
 test("the Gemini card leads into the free-key steps as they were", () => {
   const html = render({ initialChoice: "gemini" });
+  assert.match(html, /<img src="\/brands\/erafield-twins\.svg" alt="" width="28" height="28"/);
   assert.match(html, /href="https:\/\/aistudio\.google\.com\/app\/apikey" target="_blank" rel="noopener noreferrer"/);
   assert.match(html, /Get a key at Google AI Studio ↗/);
   assert.match(html, /Play the video \(loads YouTube\)/);
@@ -284,10 +328,12 @@ test("saving the Custom choice writes what was typed", () => {
   assert.deepEqual([top.provider, top.endpoint, top.model], ["openai-compatible", "http://localhost:11434/v1", "llama3.3"]);
 });
 
-test("the logos ship with the game, and their sizes match", () => {
-  const png = fs.readFileSync(new URL("../../../public/brands/gemini.png", import.meta.url));
-  assert.equal(png.readUInt32BE(16), 96, "Gemini's mark is 96 px wide");
-  assert.equal(png.readUInt32BE(20), 96, "and 96 px high");
+test("AI setup ships the original twin stars and the Command Code symbol", () => {
+  const twins = fs.readFileSync(new URL("../../../public/brands/erafield-twins.svg", import.meta.url), "utf8");
+  assert.match(twins, /viewBox="0 0 40 40"/);
+  assert.match(twins, /<title>erafield twin stars<\/title>/);
+  assert.doesNotMatch(twins, /<(?:script|image|foreignObject)\b|href\s*=|url\s*\(/i);
+  assert.equal(fs.existsSync(new URL("../../../public/brands/gemini.png", import.meta.url)), false);
   const svg = fs.readFileSync(new URL("../../../public/brands/commandcode.svg", import.meta.url), "utf8");
   assert.match(svg, /^<svg fill="none" height="137" viewBox="0 0 137 137" width="137"/, "Command Code's logomark, square");
 });

@@ -25,10 +25,10 @@ test("country identity remains canonical and its flag aspect ratio is not distor
   assert.match(stats, /className="oh-country-hero-title"/);
 });
 
-test("the four authorized Country views and their existing actions remain accessible", () => {
+test("the five Country views and their existing actions remain accessible", () => {
   assert.match(stats, /className="oh-country-dossier-tabs"/);
-  const views = [...stats.matchAll(/onClick=\{\(\) => setStatsView\("(politics|diplomacy|economy|ranking)"\)\}/g)].map((m) => m[1]);
-  assert.deepEqual(views, ["politics", "diplomacy", "economy", "ranking"]);
+  const views = [...stats.matchAll(/onClick=\{\(\) => setStatsView\("(politics|diplomacy|economy|military|ranking)"\)\}/g)].map((m) => m[1]);
+  assert.deepEqual(views, ["politics", "diplomacy", "economy", "military", "ranking"]);
   assert.match(stats, /aria-pressed=\{statsView === "politics"\}/);
   assert.match(stats, /aria-pressed=\{statsView === "diplomacy"\}/);
   assert.match(stats, /aria-pressed=\{statsView === "economy"\}/);
@@ -193,7 +193,7 @@ test("Country toolbar follows opt-in palette and retains original styling as CSS
 });
 
 test("Live Intelligence Service matches National ledger without replacing its canonical intelligence score", () => {
-  const card = stats.split("const IntelligenceServiceCard = ")[1]?.split("// ---- the Military card")[0] || "";
+  const card = stats.split("const IntelligenceServiceCard = ")[1]?.split("const stabilityColor = ")[0] || "";
   assert.match(card, /className="oh-country-intelligence-stat"/);
   assert.match(card, /className="oh-country-intelligence-stat-heading"/);
   assert.match(card, /className="oh-country-intelligence-stat-label"/);

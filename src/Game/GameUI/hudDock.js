@@ -51,7 +51,7 @@ export const BESIDE_DOCK_LEFT = `${tidy(DOCK_RIGHT_EDGE_REM + 0.5)}rem`;
 
 // The war room's button (main.jsx) stands beside the dock, as tall as the pill,
 // while the player's troops are on a battlefield; Search then begins beyond it.
-export const WAR_ROOM_BUTTON_REM = DOCK_HEIGHT_REM;
+export const WAR_ROOM_BUTTON_REM = 2.4;
 export const BESIDE_WAR_ROOM_LEFT = `${tidy(DOCK_RIGHT_EDGE_REM + 0.5 + WAR_ROOM_BUTTON_REM + 0.5)}rem`;
 
 // The same for a dock of `buttons` launchers: the constants above are a full

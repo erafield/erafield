@@ -1,5 +1,6 @@
 /*! Open Historia - human-friendly editor for existing and manually added Day-one facts. */
 import React from "react";
+import DefenceTerms from "./DefenceTerms.jsx";
 import { DAY_ONE_AGREEMENT_TYPES } from "../../runtime/scenarioPrehistoryDayOne.js";
 
 const fieldLabel = { color: "rgba(255,255,255,0.62)", display: "block", fontSize: "0.65rem", fontWeight: 750, marginBottom: "0.25rem" };
@@ -13,7 +14,7 @@ const numberOrBlank = (value) => {
 };
 const words = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-export default function DayOneFactEditor({ row, fact, problems = [], onChange, onChangeType, onReciprocalChange, onRemove, disabled = false, expanded = false }) {
+export default function DayOneFactEditor({ row, fact, wars = [], problems = [], onChange, onChangeType, onReciprocalChange, onRemove, disabled = false, expanded = false }) {
   const canonicalAgreement = row.family === "worldAgreements";
   const kind = row.family === "canonicalUpdates" ? fact?.kind
     : ({ relationUpdates: "relation", agreementUpdates: "agreement", storylineUpdates: "storyline", worldAgreements: "agreement" }[row.family]);
@@ -121,6 +122,11 @@ export default function DayOneFactEditor({ row, fact, problems = [], onChange, o
                 {countryRows("Signatory countries", "parties")}
               </>
             )}
+            {!legacy && ["guarantee", "military_cooperation"].includes(fact.type) && <DefenceTerms
+              wars={wars.filter(w => w?.status === "active")}
+              sender={fact.guarantor || fact.parties?.[0]} host={fact.beneficiary || fact.parties?.[1]}
+              value={canonicalAgreement ? fact.effects?.defence : fact.defence}
+              onChange={value => change("defence", value)} guarantee={fact.type === "guarantee"} disabled={disabled} />}
             {multiline("Terms / obligations", "terms")}
             {!legacy ? input("Signed / effective date (optional)", "startedDate", { hint: canonicalAgreement ? "YYYY-MM-DD, no later than the scenario start." : "YYYY-MM-DD, before the game begins." }) : null}
             {canonicalAgreement && ["ended", "expired"].includes(fact?.status) ?

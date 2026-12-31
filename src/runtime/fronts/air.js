@@ -31,7 +31,9 @@
 //                   times as much
 //   grounded        they stay on the ground: no wear, and the sky the other's
 //
-// AIR ARMS. A game's map seldom carries a country's aircraft as units ("where
+// AIR ARMS. Campaign runs draw once from the national roster in airCampaign.js.
+// The per-battle fallback below remains for callers without a campaign.
+// A game's map seldom carries a country's aircraft as units ("where
 // is the implementation of air units and stuff in war? im not getting any",
 // the owner, 2026-10-15, of a war in which neither side had a wing on the
 // map). So in a game's run (input.airArms) a country at war that has no wing
@@ -55,13 +57,20 @@
 //
 // Only + - * / and comparisons (sqrt for a distance).
 
+import { wingTrainingUntil } from "./airReadiness.js";
+import { AIR_REACH_KM } from "./airBasesConfig.js";
+import { controlSamples, flightCovers, groundPoint } from "./airLocal.js";
+import { SUSTAINED } from "./constants.js";
+import { airTally } from "./materiel.js";
+import { modernEffects } from "./airModern.js";
 import { airWorth } from "./military.js";
+import { planAirDay, recordSortie } from "./airCampaign.js";
 import { isLive } from "./troops.js";
 import { kmBetween, measureOptions } from "./worldGrid.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
 
 // How far a wing reaches from its base, by era (before 1500, 1500-1849, 1850-1944, from 1945): none before there were any.
-export const AIR_REACH_KM = Object.freeze([0, 0, 500, 900]);
+export { AIR_REACH_KM };
 export const AIR_SUPPORT = 0.25;
 export const AIR_INTERDICT = 0.2;
 // The weight of air a troop takes to cover, and what a day of contesting the sky costs a wing at most.
@@ -87,11 +96,16 @@ const fold = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLowerC
 const OWN_TYPE_REACH_KM = AIR_REACH_KM.find((km) => km > 0) ?? 0;
 const ownTypeReach = (era) => ((AIR_REACH_KM[era] ?? 0) > 0 ? AIR_REACH_KM[era] : OWN_TYPE_REACH_KM);
 
+export const campaignAirOn = (run) => Boolean(run.mech.air && run.input.airCampaign && typeof run.input.airCampaign === "object");
+export const beginAirDay = (run, day) => {
+  if (campaignAirOn(run)) planAirDay(run, day, AIR_REACH_KM[run.era] ?? 0, ownTypeReach(run.era));
+};
+
 // What a wing's country's air arm makes of it (military.js airWorth); a wing of the scenario's own flies at 1 where
 // its country's figures give it no air arm.
 const worthOfWing = (run, wing) => {
   const worth = airWorth(run.militaryOf(wing.owner));
-  return wing.own === true && !(worth > 0) ? 1 : worth;
+  return (wing.own === true || wing.aircraft != null) && !(worth > 0) ? 1 : worth;
 };
 
 // Which battle each wing is over today: once a day for the whole run, the nearest active battle within reach on which its country fights.
@@ -101,13 +115,14 @@ const assignWings = (run, day) => {
   run.airOver = new Map();
   const reach = AIR_REACH_KM[run.era] ?? 0;
   const types = run.input?.unitTypes;
-  const units = (Array.isArray(run.input?.units) ? run.input.units : []).filter((unit) => fold(unit?.type) === "air" && Number(unit.strength) > 0 && Number.isFinite(Number(unit.lng)) && Number.isFinite(Number(unit.lat)));
+  const units = (Array.isArray(run.input?.units) ? run.input.units : []).filter((unit) => fold(unit?.type) === "air" && !["pending", "defeated"].includes(fold(unit.status)) && Number(unit.strength) > 0 && Number.isFinite(Number(unit.lng)) && Number.isFinite(Number(unit.lat)));
   // (Before there were aircraft only the scenario's own air types fly.)
   if (!(reach > 0) && !units.some((unit) => unitFigures(types, unit) !== ORDINARY)) return;
   run.wings = run.wings ?? new Map();
   const measure = measureOptions(run.input?.map);
   units.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
   for (const unit of units) {
+    if (wingTrainingUntil(unit, run.dateOf?.(day))) continue;
     const id = String(unit.id);
     const figures = unitFigures(types, unit);
     const own = figures !== ORDINARY;
@@ -155,8 +170,14 @@ const assignWings = (run, day) => {
         const count = Math.ceil(troops / AIR_ARM_TROOPS);
         for (let index = 0; index < count; index += 1) {
           const id = `${AIR_ARM_MARK}${battle.name}|${member}|${index}`;
-          if (!run.wings.has(id)) run.wings.set(id, { id, owner: member, strength: 100, began: 100, arm: true });
+          if (!run.wings.has(id)) {
+            const prior = battle.armStrength?.[side]?.[at]?.[index];
+            const strength = Number.isFinite(prior) && prior >= 0 && prior <= 100 ? prior : 100;
+            run.wings.set(id, { id, owner: member, strength, began: strength, arm: true });
+          }
           const wing = run.wings.get(id);
+          battle.arms ??= [[], []];
+          (battle.arms[side][at] ??= [])[index] = wing;
           if (!(wing.strength > 0)) continue;
           if (!run.airOver.has(battle)) run.airOver.set(battle, [[], []]);
           run.airOver.get(battle)[side].push(wing);
@@ -166,15 +187,96 @@ const assignWings = (run, day) => {
   }
 };
 
+// Interceptors deny a share of the opposing missions. Escorts still contest
+// the air on support flights. Only the surviving mission weight reaches the
+// troops. Bad weather reduces coverage even when nobody contests the air.
+const localSky = (battle, { flights, weather, measure, demands }, lng, lat) => {
+  const power = flights.map((list, side) => {
+    const defense = battle.airDefense?.[side] ?? 0;
+    const p = { intercept: defense, support: 0, interdiction: 0, recon: 0, strike: 0, escort: 0, screen: defense, present: false };
+    for (const { wing, mission, weight, escort } of list) {
+      if (lng != null && !flightCovers(wing, lng, lat, measure)) continue;
+      p.present = true;
+      const rule = wing.airRule;
+      if (mission === "intercept") p.intercept += weight * (rule?.superiority ?? 1);
+      else p[mission] += weight * (rule?.support ?? 1);
+      p.escort += escort * (rule?.superiority ?? 1);
+      p.screen += (mission === "intercept" ? weight + escort * 0.25 : escort * 0.25) * (rule?.interception ?? 1);
+    }
+    return p;
+  });
+  if (!power[0].present && !power[1].present) return null;
+  const weight = power.map(p => p.escort + p.intercept);
+  const total = weight[0] + weight[1];
+  const holds = weight[0] >= weight[1] ? 0 : 1;
+  const superiority = total > 0 ? Math.abs(weight[0] - weight[1]) / total : 0;
+  const intercept = power.map((p, s) => {
+    if (!(weight[1 - s] > 0)) return 0;
+    const patrol = Math.min(1, 0.8 * p.screen / total * Math.min(1, weather));
+    return patrol + (1 - patrol) * (battle.screen?.[s] ?? 0);
+  });
+  const effects = power.map((p, side) => {
+    const coverage = (role) => Math.min(1, role / demands[side]) * Math.min(1, weather) * (1 - intercept[1 - side]);
+    return {
+      support: 0.2 * coverage(p.support), interdiction: AIR_INTERDICT * coverage(p.interdiction),
+      recon: 0.05 * coverage(p.recon), intercept: intercept[side], strike: coverage(p.strike),
+    };
+  });
+  return { holds, weight, superiority, effects, strike: total > 0 ? effects[holds].strike : 0 };
+};
+
+const aboveTroop = (battle, troop) => {
+  const { lng, lat } = groundPoint(battle, troop);
+  return localSky(battle, battle.wings.sectors, lng, lat);
+};
+
+const campaignSky = (run, battle, wings, weather) => {
+  const measure = measureOptions(run.input.map);
+  const demands = battle.troops.map(rows => Math.max(100, rows.filter(isLive).length * AIR_PER_TROOP));
+  // Freeze each flight's weight before wear. The result cannot depend on
+  // which side's aircraft are removed first during the evening pass.
+  const flights = wings.map((rows, side) => {
+    const list = rows.map(wing => {
+      const base = wing.strength * (wing.effect ?? 1) * worthOfWing(run, wing) * (wing.attack ?? 1);
+      const fighters = wing.fighters ?? 0.5;
+      const weight = base * (wing.mission === "intercept" ? fighters + 0.5 : 1.5 - fighters);
+      return { wing, weight, escort: base * fighters, mission: wing.mission };
+    });
+    for (const screen of battle.airScreens?.[side] ?? []) list.push({ ...screen, escort: 0, mission: "intercept" });
+    return list;
+  });
+  const local = flights.some(rows => rows.some(row => row.wing.baseId));
+  const sectors = { flights, weather, measure, demands };
+  const modifiers = (sky) => sky ? {
+    punch: sky.effects.map((e) => 1 + e.support + e.recon),
+    guard: sky.effects.map((e) => 1 + e.support),
+    legs: [1 - sky.effects[1].interdiction, 1 - sky.effects[0].interdiction],
+  } : null;
+  const summary = localSky(battle, sectors);
+  if (!summary) return null;
+  const air = modifiers(summary);
+  if (local) {
+    summary.sectors = sectors;
+    air.atTroop = troop => modernEffects(battle, modifiers(aboveTroop(battle, troop)));
+  }
+  battle.wings = {
+    ...summary, flying: wings, missions: wings.map((rows) => rows[0]?.mission ?? "grounded"),
+    sorties: wings.map((rows) => rows.length), losses: [0, 0],
+  };
+  return air;
+};
+
 // The morning: what the sky over a battle does to each side today.
 // { punch: [a, b], guard: [a, b], legs: [a, b], flying: [a, b] }, or null when nobody flies.
 export const skyOfWings = (run, battle, day) => {
-  assignWings(run, day);
+  if (campaignAirOn(run)) beginAirDay(run, day);
+  else assignWings(run, day);
   const wings = run.airOver?.get(battle);
   battle.wings = null;
-  if (!wings) return null;
+  if (!wings) return modernEffects(battle, null);
   const flies = battle.sky ? battle.sky.effects.air : 1;
-  if (!(flies > 0)) return null;
+  if (!(flies > 0)) return modernEffects(battle, null);
+  if (run.airReport) return modernEffects(battle, campaignSky(run, battle, wings, flies));
   // (Wings kept grounded do not fly. A wing of the scenario's own weighs its type's attack times as much.)
   const weight = wings.map((list, side) => (airMissionOf(battle, side) === "grounded" ? 0
     : list.reduce((sum, wing) => sum + (wing.strength > 0 ? wing.strength * worthOfWing(run, wing) * (wing.attack ?? 1) : 0), 0) * flies));
@@ -203,11 +305,20 @@ export const skyOfWings = (run, battle, day) => {
 // The evening: what a side's wings sent to strike did to the other's troops, as part of their day's losses (combat.js
 // closeDay, where works take their share off).
 export const airStrikes = (battle) => {
+  const rate = battle.sustainedCombat ? SUSTAINED.airStrike : AIR_STRIKE;
+  if (battle.wings?.sectors) {
+    for (const side of [0, 1]) for (const troop of battle.troops[side]) {
+      if (!isLive(troop)) continue;
+      const sky = aboveTroop(battle, troop);
+      if (sky && sky.holds !== side && sky.strike > 0) troop.loss += (troop.strength / 100) * rate * sky.strike;
+    }
+    return;
+  }
   const strike = battle.wings?.strike;
   if (!(strike > 0)) return;
   for (const troop of battle.troops[1 - battle.wings.holds]) {
     if (!isLive(troop)) continue;
-    troop.loss += (troop.strength / 100) * AIR_STRIKE * strike;
+    troop.loss += (troop.strength / 100) * rate * strike;
   }
 };
 
@@ -221,6 +332,16 @@ export const wearWings = (run, battle) => {
     const wear = sky.strike > 0 && sky.holds === side ? AIR_STRIKE_WEAR : 1;
     for (const wing of sky.flying[side]) {
       if (!(wing.strength > 0)) continue;
+      if (sky.effects) {
+        const risk = wing.mission === "strike" ? AIR_STRIKE_WEAR : wing.mission === "recon" ? 0.75 : 1;
+        const here = sky.sectors ? localSky(battle, sky.sectors, wing.targetLng, wing.targetLat) ?? sky : sky;
+        const pressure = here.weight[1 - side] / (here.weight[0] + here.weight[1] || 1);
+        const wearToday = AIR_LOSS * (0.1 + pressure * 0.45 + here.effects[1 - side].intercept) * risk;
+        const aircraft = wing.aircraft;
+        sky.losses[side] += recordSortie(run, wing, wearToday);
+        if (wing.stock) airTally(battle,side,"destroyed","aircraft",aircraft - wing.aircraft);
+        continue;
+      }
       // (A wing of the scenario's own is worn its type's toughness times less.)
       wing.strength = Math.max(0, wing.strength - (AIR_LOSS * (0.25 + lost) * wear) / (wing.toughness ?? 1));
       wing.changed = true;
@@ -235,4 +356,21 @@ export const wingChanges = (run) => (run.wings ? [...run.wings.values()].filter(
 
 // For the story: who held the sky over a battle, and with how many wings a side.
 // (With what each side's wings were sent to do, for the map that draws them: Game/Map/AirLayers.jsx.)
-export const skyHeld = (battle) => (battle.wings ? { holds: battle.wings.holds, wings: battle.wings.flying.map((list) => list.filter((wing) => wing?.strength > 0).length), superiority: Math.round(battle.wings.superiority * 100) / 100, missions: [airMissionOf(battle, 0), airMissionOf(battle, 1)], ...(battle.wings.strike > 0 ? { strike: true } : {}) } : null);
+export const skyHeld = (battle, chart = null) => {
+  const sky = battle.wings;
+  if (!sky) return null;
+  const permitted = sky.sectors ? new Set((battle.sides ?? []).flat().map(fold)) : null;
+  return {
+    ...(sky.sectors ? { zones: controlSamples(battle, sky.sectors.flights.flat().map(row => row.wing), (lng, lat) => {
+      const control = localSky(battle, sky.sectors, lng, lat);
+      if (!control) return null;
+      const holder = chart?.controllerOf?.(lng, lat, true);
+      return !holder || permitted.has(fold(holder)) ? control : null;
+    }) } : {}),
+    holds: sky.holds, wings: sky.flying.map((list) => list.filter((wing) => wing?.strength > 0).length),
+    superiority: Math.round(sky.superiority * 100) / 100,
+    missions: sky.missions ?? [airMissionOf(battle, 0), airMissionOf(battle, 1)],
+    ...(sky.strike > 0 ? { strike: true } : {}),
+    ...(sky.effects ? { sorties: sky.sorties, losses: sky.losses, effects: sky.effects } : {}),
+  };
+};

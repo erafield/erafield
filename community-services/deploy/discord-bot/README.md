@@ -1,0 +1,42 @@
+# erafield Discord integration
+
+This module uses Node 22.22 built-in fetch and WebSocket. The host supplies the database reader, schedule, bot token and absolute path to a persistent private state directory. Importing the module has no side effects.
+
+## Operating boundary
+
+- Only guild `1577866901466386482` is supported. Supply all seven IDs as decimal strings. The keys are `guildId`, `logChannelId`, `reportsChannelId`, `moderatorRoleId`, `qaTesterRoleId`, `verifiedRoleId` and `trusteeRoleId`.
+- Pin the actual decorated erafield-log and erafield-reports text channel IDs. Both must deny View Channel to everyone. Readers may include the owner, administrator roles, Trustee, Moderator, the bot's managed role or the bot itself. An unrecognized allow, including a member override for an unrecognized person, stops delivery. Give the bot View Channel, Send Messages, Embed Links and Read Message History on these two channels. Keep other channels restricted.
+- Allow Manage Roles at guild level, never Administrator. Put the bot above all three synchronized roles. Leave Trustee manual, preferably above the bot. The worker refuses to assign a managed integration role or one with Administrator or Manage Roles. Keep permissions modest. The bot never changes nicknames, Trustee, unrelated roles, game permissions, links, MFA or membership evidence.
+- The database computes the three desired booleans. Only an appointed moderator maps to Moderator. A linked administrator never becomes Trustee through this worker. QA Tester follows an earned Closed Beta Tester badge independently of the player's display selection. Verified follows the approved identity link. No Discord role grants game authority.
+- Use only the dedicated SQL bridge. The host `query(payload)` returns parsed JSON for roles, profile, events and summary. Do not pass an administrative connection, provider credentials, raw reports or staff evidence into the worker.
+
+## Host API
+
+1. `discover({token,guildId})` performs real read-only Discord requests. It returns channel and role metadata, suggested IDs, readiness and any permission blocker. Review IDs against the actual guild before use. This does not create resources.
+2. `createDiscordBot({token,config,query,stateDir})` constructs the worker. Use exactly one running host for each state directory. A process-local guard rejects overlapping sweeps, including a concurrent self-sync. Restrict the directory to the service account.
+3. `await bot.runOnce({dryRun:true})` performs live metadata, membership and SQL reads without writes, command registration or Gateway access. It returns aggregate counts. Only the test suite uses wholly synthetic inputs.
+4. `await bot.runOnce()` is a writing operation. It processes one event page of up to 25 in sequence, then reconciles the complete linked account snapshot and any previously owned assignments. A true `more` indicates another event page. Host scheduling should catch failures, back off and record only the controlled error code. Discord throttles use the server's delay. One failed stream does not roll back the other or any game decision.
+5. `await bot.start()` is separate and also writes. It registers missing guild slash commands, checks the Gateway session budget and opens a WebSocket with zero intents. No public interaction endpoint is required. Check `bot.status().ready` after the asynchronous READY packet. A stopped Gateway requires host attention. `bot.stop()` closes it. Stop scheduling and await any active sweep before shutting down.
+6. Existing unrelated command names remain unchanged. A colliding slash command with different options or description stops registration. Command replies are ephemeral. /verify gives link status and directions, /profile gives the caller's username, /badges shows the caller's displayed badges, /status checks the bot connection, /reports requests staff-only aggregate counts from SQL and /sync reconciles only the caller's links. The bot requests neither message content nor member lists.
+
+## Recovery and privacy
+
+The private `discord-worker.json` contains the guild and bot binding, the last acknowledged event, any uncertain delivery and bot-owned role records keyed by Discord IDs. It is replaced atomically. Secure and back it up with the service state. A binding mismatch or invalid state must be investigated. Starting without it replays retained events and treats current roles as manually assigned. Never edit it while the service is running.
+
+Only successful individual role additions are recorded as owned. A role already on a member is left alone. An ambiguous addition, lost ledger or external manual reassignment of the same role may need human reconciliation. Discord supplies no atomic compare-and-set between membership reads and writes. The worker rechecks membership and the SQL profile before a change and checks Discord afterward. Preserve existing assignments if ownership cannot be established.
+
+Reports and appeals go to erafield-reports. Decisions, account actions, staff changes and badge awards/revocations go to erafield-log. Embeds use fixed titles, subject kind, an optional opaque case reference, timestamp and event number. With community_discord_names.sql, new private decisions show the affected erafield username and the acting staff username. Manual administrator changes show Supabase. Older rows still work. Reports and appeals omit all usernames. No embed includes a mention, reason, link, email address, provider identity or reporter identity. Nonces and a durable pending marker protect retries. For an ambiguous response the worker checks up to 100 recent messages in the pinned private destination, using the bot author and event marker. If it cannot establish a safe retry because history is inaccessible or truncated, review the pending event before resuming. Delivery cannot be guaranteed exactly once across provider failures.
+
+## Offline validation
+
+Run `node --test tests/communityDiscordBot.test.mjs` from the game repository root. The test substitutes every REST call, Gateway packet and SQL result. It requires no secrets or external network.
+
+Official references for maintainers
+
+- [Discord channel permissions and role hierarchy](https://docs.discord.com/developers/topics/permissions)
+- [Guild member role endpoints](https://docs.discord.com/developers/resources/guild)
+- [Messages and nonces](https://docs.discord.com/developers/resources/message)
+- [Rate limits](https://docs.discord.com/developers/topics/rate-limits)
+- [Gateway sessions and heartbeats](https://docs.discord.com/developers/events/gateway)
+- [Guild command registration](https://docs.discord.com/developers/interactions/application-commands)
+- [Interaction responses](https://docs.discord.com/developers/interactions/receiving-and-responding)

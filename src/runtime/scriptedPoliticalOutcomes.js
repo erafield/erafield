@@ -48,8 +48,17 @@ export const verifyScriptedPoliticalTarget = (req, world, operationPolity) => {
   return polity;
 };
 
+// An ID takes precedence over a display name even when two holders share a name.
+export const scriptedIncumbentMatches = (world, polity, office, expected) => {
+  const holder = normalizeOfficeholder(getPoliticalProfile(world, polity)?.government?.[office]);
+  const identity = typeof holder === "string" ? holder : holder?.id || holder?.name;
+  return Boolean(identity && identity === expected);
+};
+
 export const verifyScriptedPoliticalPrecondition = (req, world, operationPolity) => {
   const polity = verifyScriptedPoliticalTarget(req, world, operationPolity);
+  if (req.type === "vacate_office" && req.expectedIncumbent !== undefined
+    && !scriptedIncumbentMatches(world, polity, req.office, req.expectedIncumbent)) fail(req);
   if (isScriptedPartyImpact(req.type) && !exactScriptedParty(world, polity, req.partyId)) fail(req);
 };
 
@@ -78,5 +87,5 @@ export const verifyScriptedPoliticalState = (req, world, { eventComplete = false
 export const scriptedPoliticalRequirements = requirements => list(requirements).filter(req => isScriptedPoliticalImpact(req?.type));
 
 export const sameScriptedPoliticalReceipt = (left, right) => [
-  "type", "beatId", "key", "date", "eventId", "a", "authoredPolity", "office", "leader", "partyId", "seats", "percent"
+  "type", "beatId", "key", "date", "eventId", "a", "authoredPolity", "office", "leader", "expectedIncumbent", "partyId", "seats", "percent"
 ].every(field => left?.[field] === right?.[field]);

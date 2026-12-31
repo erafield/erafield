@@ -26,6 +26,18 @@ test("the grouped impact picker offers every native impact and guards inherited 
   const inherited = render([],{inheritedWar:true});
   assert.doesNotMatch(inherited,/\+ Start a war/);
   assert.match(inherited,/<option[^>]*value="start_war"[^>]*disabled/);
+  assert.match(inherited,/<option[^>]*value="join_war"[^>]*disabled/);
+});
+
+test("war entry is a choice of joining country and opposing participants, independent of the war title",()=>{
+  const html = render([{type:"join_war",actor:"A",ally:"B",opponent:"C"}]);
+  assert.match(html,/Joining country/);
+  assert.match(html,/Country to support/);
+  assert.match(html,/Opposing country/);
+  assert.match(html,/North/);
+  assert.match(html,/South/);
+  assert.match(html,/East/);
+  assert.doesNotMatch(html,/War name \(optional\)|\+ Start a war/);
 });
 
 test("only explicit rivalries are checked and the traditional declaration still opens as two sides",()=>{

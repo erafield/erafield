@@ -123,16 +123,40 @@ test("fatigue is carried from one run to the next, and a battlefield kept before
 });
 
 test("the story is told how many of a side's troops are exhausted", () => {
-  // (Aland kept attacking all along its line: a staff of its own. Borduria's answers a breakthrough, staff.js.)
-  const pressing = (battle, side) => (battle.sides[side][0] === "Aland" ? { order: "advance", sector: "all" } : undefined);
-  const long = runFronts(war({ mechanics: { fatigue: true }, days: 60, staffPolicy: pressing }));
+  // Keep the defender holding so there are still attackers to report on day 60.
+  let observed;
+  const watch = ({ day, troops }) => {
+    if (day === 60) observed = troops[0].filter((troop) => troop.strength > 0 && troop.fatigue >= FATIGUE_EXHAUSTED).length;
+  };
+  const long = runFronts(war({ mechanics: { fatigue: true }, days: 60, staffPolicy: fixed, watch }));
   const [record] = long.battlefields;
   const strength = record.brief.strength;
   const exhausted = strength.map((side) => side.tired ?? 0);
   const decoded = record.brief.carry.tired.map(decodeLevels);
   assert.ok(exhausted[0] > 0, JSON.stringify(strength));
+  assert.equal(exhausted[0], observed);
   assert.ok(exhausted[0] <= decoded[0].filter((value) => value >= FATIGUE_EXHAUSTED - 1 / 63).length + 1);
-  assert.match(describeBattlefield(record), new RegExp(`${exhausted[0]} of them exhausted`));
+  assert.match(describeBattlefield(record), new RegExp(`Aland ${strength[0].n} formations [^,]+, ${exhausted[0]} of them exhausted`));
   // Off, nothing is said of it.
-  assert.doesNotMatch(describeBattlefield(runFronts(war({ days: 60, staffPolicy: pressing })).battlefields[0]), /exhausted/);
+  assert.doesNotMatch(describeBattlefield(runFronts(war({ days: 60, staffPolicy: fixed })).battlefields[0]), /exhausted/);
+});
+
+test("the story omits exhausted casualties while still reporting the other side's tired troops", () => {
+  // Supply an explicit end-of-day casualty fixture. A balanced fight need not
+  // wipe out either side on the exact day the report is written.
+  const watch = ({ day, troops }) => {
+    if (day !== 60) return;
+    assert.ok(troops[0].some((troop) => troop.strength > 0 && troop.fatigue >= FATIGUE_EXHAUSTED));
+    for (const troop of troops[0]) troop.strength = 0;
+  };
+  const [record] = runFronts(war({ mechanics: { fatigue: true }, days: 60, staffPolicy: fixed, watch })).battlefields;
+  const [lost, held] = record.brief.strength;
+  const story = describeBattlefield(record);
+  assert.equal(lost.n, 0);
+  assert.equal(Object.hasOwn(lost, "tired"), false);
+  assert.ok(decodeLevels(record.brief.carry.tired[0]).length > 0);
+  assert.ok(decodeLevels(record.brief.carry.tired[0]).every((value) => value === 0));
+  assert.match(story, /Aland 0 formations \(0%\), reserves/);
+  assert.ok(held.tired > 0);
+  assert.match(story, new RegExp(`Borduria ${held.n} formations [^,]+, ${held.tired} of them exhausted`));
 });

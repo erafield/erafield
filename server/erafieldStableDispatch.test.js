@@ -24,6 +24,10 @@ test("release workflows require the original ID and branch, stable and website u
         assert.ok(job.if.startsWith("github.repository == 'erafield/erafield' && "));
         assert.doesNotMatch(job.if,/erafield-internal|repository\.private/);
         for(const v of ["private","public"])assert.ok(job.if.includes("github.event.repository.visibility == '"+v+"'"));
+      }else if(name==="beta-release"){
+        const privateBeta="((github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.event.repository.visibility == 'private')";
+        const publicBeta="(github.repository == 'erafield/erafield' && github.event.repository.private == false && github.event.repository.visibility == 'public' && inputs.route == 'all-platforms')";
+        assert.ok(job.if.startsWith("("+privateBeta+" || "+publicBeta+") && "));
       }else assert.ok(job.if.startsWith("(github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true &&"));
       assert.ok(job.if.includes("github.repository_id == '1481630439'"));
       assert.ok(job.if.includes("github.ref == 'refs/heads/"+branch+"'"));

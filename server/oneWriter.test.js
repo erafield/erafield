@@ -31,3 +31,11 @@ test("nothing is refused when no game is shared, and nothing is let through with
   assert.equal(hostedWriteRefusal({ engine: noCredential, hosted, target: { gameId: "game-baltic" } }, ""), HOSTED_GAME_WRITE_REFUSED);
   assert.equal(hostedWriteRefusal({ engine: noCredential, hosted, target: { gameId: "game-baltic" }, offered: "" }), HOSTED_GAME_WRITE_REFUSED, "an empty credential is never one");
 });
+
+
+test("an engine credential is not valid outside its live writer lifetime",()=>{
+  for(const engine of [null,engineOf(false),engineOf(true)]){
+    assert.equal(hostedWriteRefusal({engine,hosted,target:{gameId:"another-game"},offered:"expired"}),HOSTED_GAME_WRITE_REFUSED);
+  }
+  assert.equal(hostedWriteRefusal({engine:engineOf(false),hosted,target:{gameId:"game-baltic"}}),"");
+});

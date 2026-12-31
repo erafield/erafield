@@ -31,9 +31,10 @@ export function formationDraft(unit) {
     return {name:unit.name??"",type:formationTypeKey(unit),strength:String(unit.strength??""),status:unit.status??"",note:unit.note??"",composition:unit.composition??"",posture:unit.posture??""};
 }
 export const formationDraftDirty = (unit,draft) => JSON.stringify(formationDraft(unit))!==JSON.stringify(draft);
-export function formationTypeChoices(unit,types,allowed,ownerCode=unit.ownerCode) {
+export function formationTypeChoices(unit,types,allowed,ownerCode=unit.ownerCode,native=false) {
     const current=formationTypeKey(unit);
-    const permits=base => allowed===null || !Array.isArray(allowed) || allowed.includes(base);
+    const permits=base => (!native || base===unit.type || ![base,unit.type].some(type=>type==="air"||type==="naval"))
+        && (allowed===null || !Array.isArray(allowed) || allowed.includes(base));
     return {
         base:UNIT_TYPES.filter(base=>permits(base)||current===base),
         custom:types.filter(type=>type.id===unit.unitType || (permits(type.base)&&mayFieldUnitType(type,ownerCode))),

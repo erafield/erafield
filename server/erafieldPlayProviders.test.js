@@ -294,3 +294,106 @@ test("browser provider routes cannot use alternate ports or aliases of reserved 
         await assert.rejects(playProviderFetch(url, {method:url.includes("models?") && url.startsWith(command) ? "GET" : "POST"}, undefined, () => assert.fail()));
     }
 });
+
+function connectedTransport() {
+    // Exercise the same compile-time boundary as a release on erafield.net.
+    const build = buildSync({
+        entryPoints: ["src/runtime/web/playProviders.js"], bundle: true, format: "iife",
+        globalName: "game", write: false, platform: "browser",
+        define: { "import.meta.env": JSON.stringify({ VITE_ERAFIELD_PRIVATE_WEB: true, VITE_ERAFIELD_CONNECTED_RELEASE: true }) },
+    });
+    const scope = {
+        location: { origin: "https://erafield.net" }, URL, Headers, Response, TransformStream,
+        TextDecoderStream, TextEncoderStream, fetch: () => assert.fail("Unexpected network request"),
+    };
+    vm.runInNewContext(build.outputFiles[0].text, scope);
+    return scope.game;
+}
+
+test("connected play accepts compatible HTTPS and local servers with the correct defaults and key requirements", async () => {
+    const web = connectedTransport();
+    for (const [input, base, required] of [
+        [" http://localhost:11434/ ", "http://localhost:11434/v1", false],
+        ["http://127.0.0.1:1234", "http://127.0.0.1:1234/v1", false],
+        ["https://OpenRouter.ai", "https://openrouter.ai/api/v1", true],
+        ["https://openrouter.ai/api/v1/chat/completions/", "https://openrouter.ai/api/v1", true],
+        ["http://localhost:11434/v1/models", "http://localhost:11434/v1", false],
+        ["https://proxy.example/services/models", "https://proxy.example/services/models", false],
+        ["https://proxy.example/v1/messages", "https://proxy.example/v1/messages", false],
+        [command + "/chat/completions", command, true],
+        ["https://api.groq.com/", "https://api.groq.com/openai/v1", true],
+        ["https://api.anthropic.com/v1/", "https://api.anthropic.com/v1", true],
+        ["https://api.openai.com", "https://api.openai.com/v1", true],
+        ["https://custom.example/My-Path/inference///", "https://custom.example/My-Path/inference", false],
+        [command, command, true],
+    ]) {
+        assert.equal(web.normalizePlayEndpoint("openai-compatible", input), base);
+        assert.equal(web.playNeedsKey("openai-compatible", input), required);
+        assert.equal(web.playEndpointAllowed("openai-compatible", input), true);
+    }
+    for (const suffix of ["/messages", "/models/"]) {
+        const base = "https://proxy.example/Tenant/v1";
+        assert.equal(web.normalizePlayEndpoint("anthropic-compatible", base + suffix), base);
+        assert.equal(web.normalizePlayEndpoint("anthropic-compatible", base + "/chat/completions"), base + "/chat/completions");
+    }
+    for (const provider of ["gemini", "anthropic", "openai"]) {
+        assert.equal(web.playEndpointAllowed(provider), true);
+        assert.equal(web.playNeedsKey(provider), true);
+    }
+    for (const base of [
+        "http://192.168.10.2:3000/api/v1", "http://host.local/v1", "http://[::1]:11434/v1",
+        "http://localhost.example/v1", "https://worker.erafield.net/v1", "https://custom.example/../v1",
+        "https://custom.example/%2e%2e/v1", "https://custom.example/a%2Fb", "https://@custom.example",
+        "https:custom.example/v1", "https://custom.example/v1?key=test", "https://custom.example/v1#",
+    ]) {
+        assert.equal(web.normalizePlayEndpoint("openai-compatible", base), "", base);
+        assert.equal(web.playEndpointAllowed("anthropic-compatible", base), false, base);
+        await assert.rejects(web.playProviderFetch(base + "/models", {}, undefined, () => assert.fail()));
+    }
+    await assert.rejects(web.playProviderFetch("http://localhost:11434/v1/models", {}, undefined, () => {
+        throw new TypeError("fetch failed");
+    }), /OLLAMA_ORIGINS=https:\/\/erafield\.net/);
+});
+
+test("connected model discovery and generation bind saved keys to their exact providers and base paths", async () => {
+    const web = connectedTransport();
+    const flow = [
+        ["a", "openai-compatible", "https://openrouter.ai", "https://openrouter.ai/api/v1", "/chat/completions"],
+        ["b", "anthropic-compatible", "https://custom.example/team", "https://custom.example/team", "/messages"],
+        ["c", "anthropic", "", "https://api.anthropic.com/v1", "/messages"],
+        ["d", "openai", "", "https://api.openai.com/v1", "/chat/completions"],
+    ];
+    const rows = flow.map(([id, provider, endpoint]) => ({ id, provider, endpoint, apiKey: key + id }));
+    rows.push({ id: "g", provider: "gemini", endpoint: "", apiKey: key + "g" });
+    web.playKeys.save(rows, persisted => assert.ok(!JSON.stringify(persisted).includes(key)));
+    const replies = [];
+    const send = async (target, options) => {
+        replies.push(target);
+        assert.equal(options.credentials, "omit");
+        assert.equal(options.redirect, "error");
+        assert.equal(options.referrerPolicy, "no-referrer");
+        return new Response(null, {status: 204, headers: { "x-info": key + "a" }});
+    };
+    const impossible = () => assert.fail("Credential reached an unrelated provider");
+    for (const [id, provider, , base, route] of flow) {
+        const headers = provider.startsWith("anthropic")
+            ? { "x-api-key": key + id, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" }
+            : { Authorization: "Bearer " + key + id };
+        const reply = await web.playProviderFetch(base + "/models", { headers }, undefined, send);
+        if (id === "a") assert.equal(reply.headers.get("x-info"), "[redacted]");
+        await web.playProviderFetch(base + route, { headers, method: "POST" }, undefined, send);
+        for (const target of [base + "/another/models", "https://other.example/v1/models", command + "/models"]) {
+            await assert.rejects(web.playProviderFetch(target, { headers }, undefined, impossible), /destination/);
+        }
+    }
+    const target = "https://custom.example/v1/models";
+    for (const headers of [
+        { "x-goog-api-key": key + "g" }, { Authorization: "Bearer " + key + "g" },
+        { Authorization: "Basic site-login" }, { Cookie: "account" }, { "x-erafield-provider-key": key },
+        { Authorization: "Bearer " + key, "x-api-key": key },
+    ]) await assert.rejects(web.playProviderFetch(target, { headers }, undefined, impossible), /destination/);
+    await web.playProviderFetch(target, { headers: { Authorization: "Bearer new-draft" } }, undefined, send);
+    await web.playProviderFetch("http://localhost:11434/v1/models", {}, undefined, send);
+    await web.playProviderFetch(google + ":generateContent", { method: "POST" }, key + "g", send);
+    assert.equal(replies.length, flow.length * 2 + 3);
+});

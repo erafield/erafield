@@ -68,9 +68,16 @@ test("only a clean stable web identity can supply the matching revision", () => 
 
 test("the landing page links source and licensing and the library mounts links outside account controls", () => {
   const landing = read("../../../erafield-site/index.html");
-  assert.equal(hrefs(landing).filter(href => href === repository).length, 2);
-  assert.ok(landing.includes('>Source code (AGPL-3.0 or later) '));
-  assert.ok(landing.includes('href="https://www.gnu.org/licenses/agpl-3.0.html"'));
+  const footer = landing.match(/<footer\b[^>]*>[\s\S]*?<\/footer>/)?.[0];
+  assert.ok(footer);
+  const credits = footer.match(/<p id="foundations">[\s\S]*?<\/p>/)?.[0];
+  assert.ok(credits);
+  assert.deepEqual(hrefs(credits), [
+    "https://openhistoria.com/", "https://www.gnu.org/licenses/agpl-3.0.html", repository,
+  ]);
+  assert.match(credits, />GNU Affero General Public License v3\.0 \(AGPL-3\.0\)<\/a> or later\./);
+  assert.match(credits, /<a [^>]+>Source code<\/a>/);
+  assert.equal((credits.match(/target="_blank" rel="noopener noreferrer"/g) ?? []).length, 3);
 
   const library = read("./libraryBar.jsx");
   assert.match(library, /\{PRIVATE_BUILD&&!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="rail"\/>\}/);
@@ -80,20 +87,32 @@ test("the landing page links source and licensing and the library mounts links o
 test("the header, hero and closing Play controls link directly to the browser game", () => {
   const landing = read("../../../erafield-site/index.html");
   const areas = [
-    landing.match(/<header role="banner">.*?<\/header>/)?.[0],
-    landing.match(/<div class="hero-poster">[^\n]+/)?.[0],
-    landing.match(/<section aria-label="Play erafield".*?<\/section>/)?.[0],
+    landing.match(/<header role="banner">[\s\S]*?<\/header>/)?.[0],
+    landing.match(/<section\b[^>]*aria-labelledby="hero-title"[^>]*>[\s\S]*?<\/section>/)?.[0],
+    landing.match(/<section\b[^>]*aria-labelledby="start-title"[^>]*>[\s\S]*?<\/section>/)?.[0],
   ];
-  assert.equal(hrefs(landing).filter(href => href === "/play/").length, 3);
+  const fallback = repository + "/releases";
+  const anchors = [...landing.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
+  for (const target of ["/play", fallback]) {
+    assert.equal(anchors.filter(href => href === target).length, 3, target);
+  }
   for (const area of areas) {
     assert.ok(area);
-    const play = area.match(/<a class="btn primary" href="\/play\/"[^>]*>.*?<\/a>/)?.[0];
-    assert.ok(play);
+    const links = area.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
+    const play = links.find(link => link.includes('href="/play"'));
+    const download = links.find(link => link.includes('href="' + fallback + '"'));
+    assert.ok(play && download);
     assert.match(play, /aria-label="Play in browser"|>Play in browser<\/a>/);
-    assert.match(area, /<button disabled=""[^>]+data-preview="download"/);
+    assert.match(download, /aria-label="Download for desktop"|>Download for desktop<\/a>/);
+    assert.match(download, /aria-haspopup="dialog" aria-controls="downloads"/);
+    for (const link of [play, download]) {
+      assert.doesNotMatch(link.split(">")[0], /aria-(?:disabled|hidden)="true"|\shidden\b|data-preview=/);
+    }
   }
   assert.doesNotMatch(landing, /data-preview="play"|The browser edition is still in development|Browser and desktop editions are planned/);
-  assert.match(landing, /querySelectorAll\('\[data-preview="download"\]'\)/);
+  assert.match(landing, /<dialog [^>]*id="downloads"/);
+  assert.match(landing, /downloads\.showModal\(\)/);
+  assert.ok(!landing.includes("/releases/latest"));
 });
 
 test("the browser edition shows once after presentation and previews only its own notice", () => {

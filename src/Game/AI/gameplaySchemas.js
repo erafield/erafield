@@ -829,6 +829,7 @@ export const PROJECT_PLAN_SCHEMA = {
     secrecy: projectSecrecySchema,
     tags: stringArraySchema("Short lowercase categories: military, naval, economic, research, infrastructure."),
     ...projectPlanSchema.properties,
+    reformId: textSchema("Optional military reform ID from the offered list for this project. Omit for ordinary projects."),
     focus: projectOpSchema.properties.focus,
   },
   required: ["name", "summary", "durationDays", "monthlyCost", "milestones", "effects"],
@@ -3931,7 +3932,7 @@ const WAR_ROOM_SCHEMA = {
         type: "object",
         properties: {
           speaker: nonEmptyTextSchema("The army whose general speaks, exactly as the prompt lists it: 1st Army."),
-          text: nonEmptyTextSchema("What he says: one to three sentences in his own voice."),
+          text: nonEmptyTextSchema("What he says in one to three sentences. Use natural place names without city or region tags."),
           stance: {
             type: "string",
             enum: [...WAR_ROOM_STANCES],
@@ -3960,6 +3961,11 @@ const WAR_ROOM_SCHEMA = {
       type: "array",
       description: "Only when the prompt asks for names: every general's rank and name, in the order the prompt lists the armies.",
       items: textSchema("One general's rank and name, as that army writes them at this date."),
+    },
+    armies: {
+      type: "array",
+      description: "When asked for army names, give every army a distinct name in the listed order.",
+      items: textSchema("Local army name only, fitting the country and date."),
     },
   },
   required: ["lines"],

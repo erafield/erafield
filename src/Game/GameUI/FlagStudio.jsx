@@ -25,8 +25,11 @@ async function exportImage(row){
 }
 const fileName=name=>name.replace(/[^\p{L}\p{N} _-]/gu,"").trim().slice(0,64)||"flag";
 
+import { useEditorPresence } from "../../runtime/discordPresence.js";
+
 export default function FlagStudio({onPick,verified=false,username=null,disabled=false,initial="templates"}) {
   const [page,setPage]=useState(initial),[mine,setMine]=useState([]),[query,setQuery]=useState("");
+  useEditorPresence(page==="design" ? "flag-editor" : null);
   const [draft,setDraft]=useState(()=>resumeDesign()||templates.at(-1)),[session,restart]=useState(0);
   const [renaming,setRenaming]=useState(null);
   const [busy,setBusy]=useState(false),[notice,say]=useState(""),[error,warn]=useState("");

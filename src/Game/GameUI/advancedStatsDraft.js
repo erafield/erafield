@@ -90,7 +90,7 @@ export function validateAdvancedStatsSections(sections) {
   return sections;
 }
 export const advancedStatsValue = (sections, layout) => ({ custom: true, version: 2, sections: validateAdvancedStatsSections(sections), ...(layout === undefined ? {} : { layout: reconcileStatsLayout(layout, sections) }) });
-// Customizing the built-in layout is a presentation edit. These five
+// Customizing the built-in layout is a presentation edit. These six
 // template-owned cards already have canonical backend sources. Connect
 // them only on creation of a fresh draft, never by inspecting a saved key
 // or label. Other authored/custom cards retain their original semantics.
@@ -98,6 +98,7 @@ const DEFAULT_CONNECTED_ECONOMIC_DESCRIPTIONS = Object.freeze({
   totalPopulation: "Canonical national population count.",
   gdp: "Annual nominal economic output in constant 2026 USD.",
   gdpPerCapita: "Native GDP divided by the same national population.",
+  inflation: "Price inflation in percent.",
   budgetBalance: BUDGET_BALANCE_DEFINITION,
   publicDebt: PUBLIC_DEBT_DEFINITION,
 });

@@ -766,6 +766,60 @@ test("a final truce cannot erase the days already fought", () => {
   assert.deepEqual(both.warWeariness, last.warWeariness);
 });
 
+test("collective ceasefires bind only after every ally and opponent signs identical terms this turn",async()=>{
+  const { peaceReplyKey, withTurnPeaceOffers } = await import("../../runtime/peaceTerms.js");
+  const { applyWarUpdates } = await import("./nativeWarLedger.js");
+  const date="1915-01-10", players=["Aland","Cisland"];
+  const active = { ...world(), wars:[{...WAR,sideA:["Aland","Cisland"]}],blockades:[{country:"Borduria",by:["Cisland","Aland"]}] };
+  const propose=(state,to,days=7)=>playerDiplomacy(state,{op:"propose",ref:WAR.id,country:"Aland",players,to,date,round:8,terms:{ceasefire:true,coalition:true,days}});
+  const vote=(state,reply="accept")=>answerPeaceProposal(state,{from:"Borduria",to:"Aland",verdict:{verdict:reply},players,date,round:8,
+    replyKey:peaceReplyKey(state.peaceOffers,"Aland","Borduria")});
+  const ally=(put,op="accept")=>playerDiplomacy(put.world,{op,ref:put.offerId,country:"Cisland",players,date,round:8});
+  assert.ok(propose(active,"Outside").error);
+  assert.ok(propose(active,"Borduria",0).error);
+  const partial=vote(propose(active,"Borduria").world);
+  assert.equal(partial.outcome,"signed");
+  assert.equal(war(partial.world).status,"active");
+  assert.equal(partial.world.blockades.length,1);
+  const pending=propose(JSON.parse(JSON.stringify(partial.world)),"Cisland");
+  const refused=ally(pending,"decline");
+  assert.ok(refused.world.peaceOffers.every(o=>o.status!=="signed"));
+  assert.equal(war(ally(propose(refused.world,"Cisland")).world).status,"active");
+  assert.equal(war(ally(propose(partial.world,"Cisland",30)).world).status,"active");
+  const changed={...pending.world,wars:[{...war(pending.world),sideB:["Borduria","D"]}]};
+  assert.ok(ally({...pending,world:changed}).error);
+  assert.ok(withTurnPeaceOffers(pending.world.peaceOffers,{wars:active.wars,round:9,date}).every(o=>o.status==="lapsed"));
+  const signed=ally(pending).world;
+  assert.equal(war(signed).truceUntil,"1915-01-17");
+  assert.equal(war(signed).status,"ceasefire");
+  assert.deepEqual(signed.blockades,[]);
+  assert.ok(signed.peaceOffers.every(o=>o.status==="accepted"));
+  const paused=applyWarUpdates({world:signed,stopDate:"1915-01-16",round:9}).world;
+  assert.equal(war(paused).status,"ceasefire");
+  const expired=applyWarUpdates({world:paused,stopDate:"1915-02-01",round:10});
+  assert.equal(war(expired.world).status,"active");
+  assert.equal(war(expired.world).lastUpdatedDate,"1915-01-17");
+  assert.equal(war(expired.world).truceUntil,undefined);
+  assert.equal(expired.breaches,undefined);
+  const ended=applyWarUpdates({world:paused,updates:[{op:"end",id:WAR.id,baselineDate:"1915-01-16"}],stopDate:"1915-02-01",round:10});
+  assert.equal(war(ended.world).status,"ended");
+});
+
+test("breaking a truce is dated, limited to participants and costs reputation once",()=>{
+  const date="1915-01-10",players=["Aland","Dorland"];
+  const paused={...world(),wars:[{...WAR,status:"ceasefire",lastUpdatedDate:date}],internationalReputation:{Aland:65},
+    battlefields:[{warId:WAR.id,status:"frozen"},{warId:"other",status:"frozen"}]};
+  const resume=(state,country="Aland",since=date)=>playerDiplomacy(state,{op:"resume",country,ref:WAR.id,date,round:9,players,terms:{since,until:""}});
+  assert.ok(resume(paused,"Dorland").error);
+  assert.ok(resume(paused,"Aland","1915-01-01").error);
+  const next=resume(paused);
+  assert.equal(next.error,"");
+  assert.equal(next.world.internationalReputation.Aland,50);
+  assert.equal(war(next.world).status,"active");
+  assert.deepEqual(next.world.battlefields.map(b=>b.status),["active","frozen"]);
+  assert.ok(resume(next.world).error);
+});
+
 test("a bilateral ceasefire freezes only the signed front without a peace settlement", async () => {
   const { peaceReplyKey, readPeaceVerdict } = await import("../../runtime/peaceTerms.js");
   const players = ["Aland"];

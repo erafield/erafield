@@ -78,6 +78,7 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
  const flags=useDesignerScenarioFlags(details,true);
  const effectiveRules=Object.hasOwn(form,"warSettings")?form.warSettings:world.warSettings;
  const defaults=militaryDefaultsFor(effectiveRules,form.gameDate);
+ const settings=warSettingsOf({warSettings:effectiveRules});
  const reset=(row,source=world)=>{
   const base=row?militaryProfileBaseline(source,row):null;
   setBaseline(base);setDraft(militaryProfileDraft(base));setMessage("");
@@ -118,6 +119,7 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
   </aside>
   <div className="oh-politics-main oh-military-main">{entry?<><Profile key={selected} {...{entry,draft,change,defaults,flag,blocked}}/>
    {!entry.group&&modifiers.owner===entry.key&&<DesignerMilitaryModifiers key={"mods-"+selected} draft={modifiers} blocked={blocked} rulesChanged={rulesChanged}
+    profile={parsed} settings={settings}
     onChange={next=>{setModifiers(next);setMessage("");}}/>}
   </>:<p>No military profiles available.</p>}</div>
   <aside className="oh-politics-inspector"><header className="oh-politics-pane-header"><strong>Military inspector</strong></header>
@@ -125,7 +127,7 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
      <PoliticsMeter label="Comparative rating coverage" value={ratedCount(parsed.error?entry.military:parsed.military)} max={MILITARY_RATED_FIELDS.length}/>
      {(parsed.error?entry.military?.readiness:parsed.military?.readiness)==null?<div className="oh-politics-meter"><small>Military readiness</small><strong>Unassessed</strong></div>:<PoliticsMeter label="Military readiness" value={parsed.error?entry.military?.readiness:parsed.military?.readiness}/>}
      <section className="oh-politics-block"><strong>Population dependency</strong><PoliticsFacts items={[["Population",entry.population>0?fmt(entry.population):uiString("Not set")],["Source",uiString(({statistics:"Statistics baseline",legacy:"Legacy population",group:"Group population",invalid:"Invalid population baseline",missing:"Missing population"})[entry.populationSource])]]}/>{entry.populationConflict&&<p role="status">Statistics takes precedence. Legacy fallback: <span data-no-translate>{fmt(entry.legacyPopulation)}</span>.</p>}{!entry.group&&<button type="button" disabled={blocked} onClick={onStatistics}>Manage starting statistics →</button>}</section>
-     {warSettingsOf({warSettings:effectiveRules}).mechanics.military===false&&<p>Military figures are disabled by the scenario's warfare rules.</p>}
+     {settings.mechanics.military===false&&<p>Military figures are disabled by the scenario's warfare rules.</p>}
      <section className="oh-politics-block"><strong>Scenario defaults</strong><PoliticsFacts items={[["Men per counter",fmt(defaults.menPerCounter)],["Manpower (%)",fmt(defaults.manpowerShare)+"%"],["Mobilisation",defaults.muster.map(p=>fmt(p[1])).join(" / ")+" d"]]}/></section>
      <section className="oh-politics-block">{[["rules","Warfare rules"],["deployment","Deployment"],["generation","Generation"]].map(([key,label])=><button key={key} type="button" disabled={blocked} onClick={()=>onTab(key)}>{label} →</button>)}<button type="button" disabled={blocked} onClick={onMap}>Open Map Editor →</button></section>
    </>}</div>

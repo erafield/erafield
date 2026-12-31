@@ -40,6 +40,17 @@ const listen = () => {
   return { stop, count: () => calls };
 };
 
+test("a full scenario still draws the last front and separate home forces after reload", () => {
+  const fronts = Array.from({length:32},(_,i)=>battlefield({name:"Border "+(i+1)}));
+  const home = battlefield({name:"Home forces",status:"standing",home:true,warId:""});
+  resetFrontsForTest(written([...fronts,home]).battlefields);
+  const names = getFrontTargets().map(target=>target.name);
+  assert.equal(names.length,33);
+  assert.ok(names.includes("border 32"));
+  assert.ok(names.includes("home forces"));
+  resetFrontsForTest([]);
+});
+
 test("what is on the list when a save is opened is shown as it stands", () => {
   resetFrontsForTest([battlefield()]);
   const [target] = getFrontTargets();

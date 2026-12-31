@@ -1,5 +1,6 @@
 /*! Open Historia — native eligibility and exactly-once resolution for scenario scripted events © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 
+import { scriptedWarTransition } from "../../../server/scriptedImpacts.js";
 import { resolvePolityIdentity, resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { gameDateDayNumber as dateKey } from "../../runtime/gameDates.js";
 export { resolveScriptedPolityIdentity };
@@ -109,7 +110,8 @@ const resolvedScriptedState = (resolvedState, pendingState) => ({
 // Keep only the bounded verification record. Never copy model prose, the
 // evidence packet or the held turn's cache into a permanent resolution.
 const verdictRecord = entry => ["justified", "contradicted", "insufficient"].includes(entry?.verdict)
-  ? { verdict: entry.verdict, refs: array(entry.refs).slice(0, 8).map(ref => text(ref).slice(0, 240)) }
+  ? { verdict: entry.verdict, refs: array(entry.refs).slice(0, 8).map(ref => text(ref).slice(0, 240)),
+    ...(Array.isArray(entry.blockerRefs) ? { blockerRefs: entry.blockerRefs.slice(0, 3).map(ref => text(ref).slice(0, 240)) } : {}) }
   : {};
 export const historyRecord = entry => ({
   key: text(entry?.key).slice(0, 80),
@@ -318,6 +320,37 @@ export const evaluateScriptedEventConditions = (triggerInput, world = {}, option
   };
 };
 
+// A settlement commits both coalitions, including unnamed allies. Only the
+// side initiating a resumption breaks the truce. Match the precise rivalry.
+export function scriptedWarTargets(row, world, date) {
+  const actor = resolveScriptedPolityIdentity(world, row.actor);
+  const opponent = resolveScriptedPolityIdentity(world, row.opponent);
+  if (!actor || !opponent || actor === opponent) return [];
+  return array(world?.wars).flatMap(war => {
+    if (!["active", "ceasefire"].includes(war?.status) || dateKey(war.startedDate) == null
+      || dateKey(war.startedDate) > dateKey(date)) return [];
+    const includes = (side, key) => array(side).some(name => resolveScriptedPolityIdentity(world, name) === key);
+    const [actors, opponents] = includes(war.sideA, actor) ? [war.sideA, war.sideB] : [war.sideB, war.sideA];
+    return includes(actors, actor) && includes(opponents, opponent) ? [{ war, actors, opponents }] : [];
+  });
+}
+
+// Filter before the weighted draw, then recheck in the chronological ledger
+// preview in case an earlier scripted event changed who would be committed.
+export function requiresPlayerConsent(entry, world, date, playerPolities) {
+  return array(entry?.impactRows).some(row => {
+    const op = scriptedWarTransition(row?.type);
+    if (!op) return false;
+    if (!Array.isArray(playerPolities)) return true;
+    if (!playerPolities.length) return false;
+    const parties = scriptedWarTargets(row, world, date);
+    const protectedNames = parties.length ? parties.flatMap(({ actors, opponents }) =>
+      op === "resume" ? actors : [...actors, ...opponents]) : op === "resume" ? [row.actor] : [row.actor, row.opponent];
+    return protectedNames.some(polityId => !evaluateScriptedEventCondition(
+      { type: "polity_not_player_controlled", polityId }, world, { playerPolities }).matched);
+  });
+}
+
 const resolutionFor = (event, world, random, scriptedEventState = {}, playerPolities = null) => {
   const trigger = record(event?.trigger);
   const mode = lower(trigger.mode || "always");
@@ -446,9 +479,12 @@ export const planScriptedEvents = (eventsInput, {
     let resolution = pending[id];
     if (!resolution || !["fired", "skipped"].includes(lower(resolution.outcome))) {
       const stateForConditions = resolvedScriptedState(resolved, pending);
-      resolution = resolutionFor(event, world, random, stateForConditions, playerPolities);
+      resolution = requiresPlayerConsent(event, world, event.date, playerPolities)
+        ? { outcome: "skipped", mode: event.trigger?.mode || "always", date: event.date, event, reason: "player consent required" }
+        : resolutionFor(event, world, random, stateForConditions, playerPolities);
       if (resolution.outcome === "fired" && array(event?.outcomes).length) {
-        const branch = selectWeightedOutcome(event, random);
+        const outcomes = event.outcomes.filter(entry => !requiresPlayerConsent(entry, world, event.date, playerPolities));
+        const branch = selectWeightedOutcome({ ...event, outcomes }, random);
         if (branch.error) {
           resolution = { ...resolution, outcome: "skipped", reason: branch.error };
         } else {

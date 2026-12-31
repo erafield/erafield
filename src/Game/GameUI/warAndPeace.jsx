@@ -33,7 +33,9 @@
 
 import { AgreementDocument, TerritoryPreview } from "./AgreementDocument.jsx";
 import React, { useState } from "react";
-import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
+import { TREATY_BROKEN_REPUTATION } from "../../runtime/alliances.js";
+import { uiString } from "../../runtime/translator.js";
+import { truceRoster, TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
 import { puppetKindLabel } from "../../runtime/puppets.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
@@ -50,7 +52,7 @@ const refusalText = (error) => {
   if (error === "not-yours") return "This is not yours to answer.";
   if (error === "played") return "That side is led by another player: make peace with them in a chat.";
   if (error === "crossed") return "Another player fights on against you in this war, so no peace can take you out of it yet.";
-  if (error === "not-bilateral") return "A ceasefire needs one country on each side of an active war.";
+  if (error === "not-bilateral") return "The parties or terms have changed. Reopen the ceasefire proposal.";
   if (error === "no-war") return "That war is over.";
   if (error === "not-in-war") return "You are not in that war.";
   return clean(error) || "That could not be done.";
@@ -78,7 +80,12 @@ export { refusalText as peaceRefusalText };
 // Terms in the player's words: the ground, the land and the country handed
 // over, the money, and any other conditions.
 export const TermsText = ({ terms }) => {
-  if (terms?.ceasefire) return <div>Fighting stops on acceptance. Control and borders stay as they are.</div>;
+  if (terms?.ceasefire) return <div>
+    {terms.coalition ? <>Every country on both sides must sign this turn. Control and borders stay as they are.</>
+      : <>Fighting stops on acceptance. Control and borders stay as they are.</>}
+    <div>{terms.days ? uiString("Fighting resumes after {{days}} days unless peace is agreed.", {days:terms.days})
+      : uiString("The armistice lasts until peace is agreed or a side breaks it.")}</div>
+  </div>;
   const payment = terms?.reparations ?? null;
   const share = payment ? Math.round(payment.share * 1000) / 10 : 0;
   const annexed = terms?.annexed ?? null;
@@ -186,7 +193,7 @@ export const PeaceOfferCard = ({ offer, viewer, Flag }) => {
     if (!answer.ok) setError(refusalText(answer.error));
   };
   const truce = offer?.terms?.ceasefire;
-  const state = truce && offer.status === "accepted" ? "Ceasefire agreed" : open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
+  const state = offer.status === "signed" ? "Signed · awaiting other countries" : truce && offer.status === "accepted" ? "Ceasefire agreed" : open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
   return (
     <div role="group" data-peace-offer={offer?.id}>
       <AgreementDocument record={offer} viewer={viewer} Flag={Flag} peace state={state || "Pending acceptance"} actions={<>
@@ -259,8 +266,14 @@ export const termsFromForm = ({ viewer = "", enemy = "", ground = TERRITORY_REST
 //   busy            the chat is waiting on a reply
 //   onSend          (terms) => Promise<string>: "" once they were put, else why not
 //   onCancel        closes the form
-export const PeaceTermsForm = ({ viewer, enemy, allowCeasefire = false, person = false, busy = false, onSend, onCancel }) => {
-  const [territory, setTerritory] = useState(TERRITORY_RESTORED);
+export const PeaceTermsForm = ({ viewer, enemy, war, offers = [], ally = false, allowCeasefire = false, person = false, busy = false, onSend, onCancel }) => {
+  const members = [...(war?.sideA ?? []), ...(war?.sideB ?? [])];
+  const collective = members.length > 2;
+  const signed = offers.filter(o => o.warId === war?.id && o.status === "signed" && fold(o.from) === fold(viewer) && o.roster === truceRoster(war));
+  const [territory, setTerritory] = useState(ally || signed.length ? "ceasefire" : TERRITORY_RESTORED);
+  const [duration, setDuration] = useState(signed[0]?.terms.days ?? 0);
+  const truce = {ceasefire:true, ...(collective && {coalition:true}), ...(duration && {days:duration})};
+  const remaining = members.filter(name => fold(name) !== fold(viewer) && !signed.some(o => fold(o.to) === fold(name) && (o.terms.days ?? 0) === duration));
   const [money, setMoney] = useState("none");
   const [country, setCountry] = useState("free");
   const [theirs, setTheirs] = useState("");
@@ -273,7 +286,7 @@ export const PeaceTermsForm = ({ viewer, enemy, allowCeasefire = false, person =
     setSending(true);
     setSaid("");
     try {
-      const error = await onSend?.(territory === "ceasefire" && allowCeasefire ? { ceasefire: true } : termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
+      const error = await onSend?.(territory === "ceasefire" && allowCeasefire ? truce : termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
       if (error) setSaid(refusalText(error));
     } catch (error) {
       setSaid(refusalText(error?.message || String(error || "")));
@@ -283,14 +296,33 @@ export const PeaceTermsForm = ({ viewer, enemy, allowCeasefire = false, person =
   };
   return (
     <div data-peace-terms-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
-      <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Propose peace</div>
+      <strong>{war?.title || uiString("Propose peace")}</strong>
+      {war?.status === "ceasefire" && <div style={{display:"flex",gap:".5rem",alignItems:"center",justifyContent:"space-between"}}>
+        <span>{war.truceUntil ? uiString("Ceasefire until {{date}}", {date:war.truceUntil}) : uiString("Armistice in effect")}</span>
+        <button type="button" className="oh-tap" disabled={busy || sending} style={buttonStyle(false)} onClick={async()=>{
+          if (!window.confirm(uiString("Resume fighting on this front? Breaking the ceasefire costs {{cost}} reputation.",{cost:TREATY_BROKEN_REPUTATION}))) return;
+          setSending(true);
+          const answer=await send("resume",war.id,{since:war.lastUpdatedDate || "",until:war.truceUntil || ""});
+          setSending(false);
+          if(answer.ok) onCancel?.();
+          else setSaid(refusalText(answer.error));
+        }}>Break ceasefire</button>
+      </div>}
       <div style={{ fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>{person ? "Your terms are sent in this chat, where they accept or decline them." : "Your terms are sent in this chat. Their leader answers them in the reply: accepts, declines or offers other terms."}</div>
       <select aria-label="The ground" value={territory} onChange={(event) => setTerritory(event.target.value)} style={fieldStyle}>
         {allowCeasefire && <option value="ceasefire">Ceasefire only</option>}
-        <option value={TERRITORY_RESTORED}>The old borders: every region goes back</option>
-        <option value={TERRITORY_AS_HELD}>Each side keeps the ground it holds</option>
+        {!ally && <option value={TERRITORY_RESTORED}>The old borders: every region goes back</option>}
+        {!ally && <option value={TERRITORY_AS_HELD}>Each side keeps the ground it holds</option>}
       </select>
-      {territory === "ceasefire" && allowCeasefire ? <TermsText terms={{ ceasefire: true }} /> : <>
+      {territory === "ceasefire" && allowCeasefire ? <>
+        <label>Duration <select aria-label="Ceasefire duration" value={duration} onChange={event=>setDuration(Number(event.target.value))} style={fieldStyle}>
+          <option value={0}>Indefinite armistice</option>
+          {[7,30,90,365].map(days=><option key={days} value={days}>{uiString("{{days}} days",{days})}</option>)}
+        </select></label>
+        <TermsText terms={truce}/>
+        {collective && <small>{uiString("Ask each remaining country in diplomacy for the same terms this turn. Still needed from {{names}}.", {names:remaining.join(", ")})}</small>}
+        {signed.some(o=>(o.terms.days ?? 0)!==duration) && <small>Changing the duration requires new signatures.</small>}
+      </> : <>
       <select aria-label="Their country" value={country} onChange={(event) => setCountry(event.target.value)} style={fieldStyle}>
         {COUNTRY_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
       </select>
@@ -304,7 +336,7 @@ export const PeaceTermsForm = ({ viewer, enemy, allowCeasefire = false, person =
       {said ? <div role="status" style={{ color: "#fca5a5", fontSize: ".58rem" }}>{said}</div> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem" }}>
         <button type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
-        <button type="button" className="oh-tap-row" disabled={sending || busy || (territory === "ceasefire" && !allowCeasefire)} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
+        <button type="button" className="oh-tap-row" disabled={sending || busy || (territory === "ceasefire" && (!allowCeasefire || (collective && !remaining.some(name=>fold(name)===fold(enemy)))))} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
       </div>
     </div>
   );

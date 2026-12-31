@@ -1,7 +1,7 @@
 /*! erafield | Military modifier authoring. AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modifierDraft, modifierDraftDirty, modifierPatch, newModifier } from "./designerModifierDraft.js";
+import { modifierRatingPreview, modifierDraft, modifierDraftDirty, modifierPatch, newModifier } from "./designerModifierDraft.js";
 import { compactWarSettings, withWarSettings } from "./scenarioWarSettings.js";
 import { scriptedSaveIssue } from "./scriptedEventAuthoring.js";
 
@@ -11,6 +11,19 @@ const world = { warSettings: { militaryModifiers: [mud] },
   polityOverrides: { Alba: { name: "Alba", code: "Alba", status: "active", formerNames: ["Old Alba"] } } };
 const change = { type: "military_modifier", polity: "Old Alba", modifierId: "mud", operation: "activate" };
 const event = { date: "2026-01-15", text: "Rain", outcomes: [{ text: "Flood", impactRows: [change] }] };
+
+test("modifier previews preserve the draft and use the same service and readiness floors as a campaign", () => {
+  const profile = Object.freeze({ quality: 65, land: 3, air: 0, technology: 98, readiness: 0 });
+  assert.deepEqual(modifierRatingPreview(profile, "quality", "-15"), { base: 65, current: 50 });
+  assert.deepEqual(modifierRatingPreview(profile, "technology", 10), { base: 98, current: 100 });
+  assert.deepEqual(modifierRatingPreview(profile, "land", -20), { base: 3, current: 1 });
+  assert.deepEqual(modifierRatingPreview(profile, "air", 10), { base: 0, current: 0 });
+  assert.deepEqual(modifierRatingPreview(profile, "readiness", 10), { base: 0, current: 10 });
+  assert.deepEqual(modifierRatingPreview(null, "readiness", 10), { base: null, current: null });
+  assert.deepEqual(modifierRatingPreview(null, "quality", -8), { base: 50, current: 42 });
+  assert.equal(modifierRatingPreview(profile, "attack", 10), null);
+  for (const invalid of ["", 40, 0, -2.5]) assert.equal(modifierRatingPreview(profile, "quality", invalid), null);
+});
 
 test("a modifier can stand alone and survives changes to other war rules", () => {
   const clean = modifierDraft({}, "Alba");

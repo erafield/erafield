@@ -33,6 +33,7 @@
 // same stat-sheet write the Stats pane's Refresh uses (persistStatSheet).
 
 import { countryStatsTrackingMonthsElapsed, guardCountryStatContinuity, isCompleteCountryStatSheet, mergeCountryStatPatch } from "../../runtime/countryStats.js";
+import { nativeReadingRange } from "../../runtime/statIndexDefinitions.js";
 import { diffGameDays, isGameDate } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
 import { describeCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
@@ -411,8 +412,15 @@ export const statsRefreshPatch = (value, indexRows = [], { allowMetadata = false
   }
   const groups = {
     indices: Object.fromEntries(list(indexRows).map(row => [clean(row?.key), [0, 100, Math.round]]).filter(([key]) => key)),
-    population: { total: [1, Number.MAX_SAFE_INTEGER, Math.round], annualGrowthRate: [-20, 20, n => Math.round(n * 10000) / 10000] },
-    economy: { gdp: [1, Number.MAX_VALUE], gdpGrowth: [-100, 100], inflation: [-1000, 1000], unemployment: [0, 100], publicDebt: [0, 1000], budgetBalance: [-1000, 1000] },
+    population: { total: [1, Number.MAX_SAFE_INTEGER, Math.round], annualGrowthRate: [...nativeReadingRange("annualPopulationGrowth"), n => Math.round(n * 10000) / 10000] },
+    economy: {
+      gdp: [1, Number.MAX_VALUE],
+      gdpGrowth: nativeReadingRange("gdpGrowth"),
+      inflation: nativeReadingRange("inflation"),
+      unemployment: nativeReadingRange("unemployment"),
+      publicDebt: nativeReadingRange("publicDebt"),
+      budgetBalance: nativeReadingRange("budgetBalance"),
+    },
     gdpBreakdown: { agriculture: [0, 100], industry: [0, 100], services: [0, 100] },
   };
   for (const [group, limits] of Object.entries(groups)) {

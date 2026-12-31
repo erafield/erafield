@@ -14,6 +14,17 @@ const events = [
   { id: "evt-3", title: "France and Belgium sign an armistice", warId: "war-france-belgium" },
 ];
 
+test("a skip cannot break a player's ceasefire on their behalf or invent an anonymous breach", () => {
+  const paused = {...wars[0],status:"ceasefire",sideB:["Ukraine","Ally"]};
+  const breach = actors => holdPlayersWars({wars:[paused],players:["Ukraine"],events,
+    updates:[{id:paused.id,op:"resume",actors,eventIds:["evt-2"]}]});
+  for (const actors of [[],["Ukraine"],["Ally"],["Elsewhere"]]) {
+    assert.equal(breach(actors).updates.length,0);
+    assert.ok(!breach(actors).events.some(e=>e.id==="evt-2"));
+  }
+  assert.equal(breach(["Russian Federation"]).updates.length,1);
+});
+
 test("a skip that ends a player's war is refused, with the event that told it", () => {
   const updates = [{ id: "war-russia-ukraine", op: "end", actors: ["Russian Federation"], opponents: ["Ukraine"], eventIds: ["evt-1"] }];
   const held = holdPlayersWars({ updates, events, wars, players: ["Ukraine"] });

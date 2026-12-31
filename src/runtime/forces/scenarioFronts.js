@@ -36,7 +36,8 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { normalizeScenarioFronts, scenarioFrontWars } from "../fronts/scenarioFronts.js";
+import { operationalFronts } from "../fronts/scenarioConflicts.js";
+import { normalizeScenarioFronts, scenarioWarLedger } from "../fronts/scenarioFronts.js";
 import { FIELD_WORKS_MOST, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
@@ -55,7 +56,7 @@ export const STANCE_POSTURES = Object.freeze({ hold: "defend", "dig in": "defend
 export const scenarioStances = (fronts) => {
   const told = new Map();
   for (const front of normalizeScenarioFronts(fronts)) {
-    for (const side of [0, 1]) {
+    for (const side of front.sides.keys()) {
       const posture = STANCE_POSTURES[front.stance[side]] ?? "";
       if (!posture) continue;
       for (const name of front.sides[side]) if (nameKey(name) && !told.has(nameKey(name))) told.set(nameKey(name), posture);
@@ -126,8 +127,12 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
   let next = normalizeForces(forces);
   const postures = [];
   const stood = [];
-  const ledger = [...list(wars), ...scenarioFrontWars(fronts, wars, date)];
-  for (const front of list(fronts)) {
+  const ledger = scenarioWarLedger(fronts, wars, date);
+  const contacts = ([side,enemies]) => {
+    const others = new Set(enemies.map(nameKey));
+    return side.some(member=>stretchOf(atlas, era, holderOf, member, others)) ? [{}] : [];
+  };
+  for (const front of operationalFronts(list(fronts),contacts)) {
     for (const side of [0, 1]) {
       const others = new Set(front.sides[1 - side].map(nameKey));
       const stance = front.stance[side];

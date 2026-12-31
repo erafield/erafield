@@ -149,19 +149,13 @@ const readFrontMap = async (world, game, campaignId) => {
     map: { key, cities, structures, ...engineMapOf(measure) },
   };
 };
-
-// The wars as each record of the turn's war ledger leaves them, one stage a
-// record: what tells the engine on which day a war began, was joined, froze or
-// ended. The ledger's own merge, a record at a time, so a record it refuses
-// moves nothing here either. It reads only the wars, so they are all it is given.
-const warStagesOf = ({ wars, agreements, updates, events, stopDate, round }) => {
+// Project the same intermediate ledger states as the real turn, including
+// expiry on quiet days. Initial and final snapshots alone can lose a truce.
+export const warStagesOf = ({ wars, agreements, updates, events, stopDate, round }) => {
   const stages = [asArray(wars)];
-  for (const update of asArray(updates)) {
-    try {
-      stages.push(applyWarUpdates({ world: { wars: stages.at(-1), agreements }, updates: [update], events, stopDate, round, limit: Infinity }).wars);
-    } catch (error) {
-      console.warn("[fronts] a war record could not be read for the battlefields; they follow the wars as they stood.", error);
-    }
+  if (asArray(updates).length || stages[0].some(war => war?.truceUntil)) {
+    applyWarUpdates({ world:{wars,agreements}, updates, events, stopDate, round, limit:Infinity,
+      onStage: snapshot => stages.push(snapshot) });
   }
   return stages;
 };
@@ -389,7 +383,7 @@ export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "
       watchProjects: foreignReports ? boardsOf(world, game) : [],
       events: [],
       frontOrders: asArray(given),
-      warStages: [asArray(world?.wars)],
+      warStages: warStagesOf({ wars:world?.wars, stopDate:target, round }),
       fromDate,
       toDate: target,
       requestedDays,

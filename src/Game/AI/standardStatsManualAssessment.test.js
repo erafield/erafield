@@ -32,8 +32,8 @@ test("G5C: scoped tool has explicit patch envelope, exact creator index keys, no
   assert.equal(patch.required,undefined);
   assert.deepEqual(Object.keys(patch.properties.indices.properties),["industrialResilience"]);
   assert.equal(patch.properties.indices.additionalProperties,false);
-  assert.equal(patch.properties.population.properties.annualGrowthRate.minimum,-20);
-  assert.equal(patch.properties.population.properties.annualGrowthRate.maximum,20);
+  assert.equal(patch.properties.population.properties.annualGrowthRate.minimum,-100);
+  assert.equal(patch.properties.population.properties.annualGrowthRate.maximum,1e18);
   for(const key of ["territorialComponents","territorialMacroComponentsText","continuity","populationCalibration","economicCalibration","customStats","indexKeys","capitalMap","backend"])assert.equal(Object.hasOwn(patch.properties,key),false,key);
   assert.equal(Object.hasOwn(patch.properties.economy.properties,"gdpPerCapita"),false);
   assert.equal(Object.hasOwn(patch.properties.economy.properties,"gdp"),true);

@@ -328,7 +328,7 @@ export const PLAYER_REQUESTS = Object.freeze({
   // the war's id, with `terms`). Whose answer it is is the seat's country.
   // `to`, for "propose": the country the terms are put to, a person on the
   // other side by name (warAndPeace.js proposePeace).
-  peace: obj({ t: literal("peace"), id: REQUEST_ID, op: str(8, { enum: ["accept", "decline", "honour", "refuse", "propose"] }), ref: str(160, { min: 1 }), terms: json(3), to: COUNTRY }, ["to"]),
+  peace: obj({ t: literal("peace"), id: REQUEST_ID, op: str(8, { enum: ["accept", "decline", "honour", "refuse", "propose", "resume"] }), ref: str(160, { min: 1 }), terms: json(3), to: COUNTRY }, ["to"]),
   // A treaty between two players (runtime/treatyOffers.js): put to another
   // player's country ("propose", with its type, title and terms), signed or
   // declined by the one it was put to, or withdrawn by the one who put it
@@ -391,7 +391,9 @@ export const PLAYER_REQUESTS = Object.freeze({
     // A vote the line calls, in a group conversation (runtime/chatThreads.js
     // createPlayerPollEvent): its question and its choices.
     poll: obj({ question: str(POLL_QUESTION_MAX_CHARS, { min: 1 }), options: list(str(POLL_LABEL_MAX_CHARS, { min: 1 }), POLL_OPTION_LIMIT) }),
-  }, ["fromDraft", "demand", "poll"]),
+    // The host binds a proposal to this exact line, including when it opens a thread.
+    peace: obj({ ref: str(160, { min: 1 }), to: COUNTRY, terms: json(3) }),
+  }, ["fromDraft", "demand", "poll", "peace"]),
   // The player's own advisor conversation, changed (game/advisorChanges.js):
   // what its save changed, never the conversation whole. The host keeps it
   // with the seat (runtime/seatAdvisors.js) and is its one writer.

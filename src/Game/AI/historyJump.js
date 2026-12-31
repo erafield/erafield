@@ -99,8 +99,11 @@ export function confirmHistoryReceipts({ state, base, before, after, idMap, camp
   for (const [id, entry] of Object.entries(state)) {
     if (!entry.history || Object.hasOwn(base || {}, id)) continue;
     const context = { before, after, idMap, date: entry.date, campaignId };
-    const convert = decision => decision?.refs?.length
-      ? { ...decision, refs: remapHistoryRefs(decision.refs, context) } : decision;
+    const convert = decision => ({
+      ...decision,
+      ...(decision?.refs?.length ? { refs: remapHistoryRefs(decision.refs, context) } : {}),
+      ...(decision?.blockerRefs?.length ? { blockerRefs: remapHistoryRefs(decision.blockerRefs, context) } : {}),
+    });
     const history = convert(entry.history);
     const outcomes = history.outcomes && Object.fromEntries(Object.entries(history.outcomes)
       .map(([key, decision]) => [key, convert(decision)]));

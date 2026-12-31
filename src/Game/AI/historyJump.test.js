@@ -102,3 +102,17 @@ test("shared campaigns cannot confirm a jump that requires the private adjudicat
   assert.equal(ordinary.active,false);
   assert.equal(historyCostLabel(ordinary),"");
 });
+
+test("event and ending blocker references follow accepted IDs even when no positive citation survives", () => {
+  const before = [{ id: "tmp", date: origin, title: "Talks", description: "The two sides signed." }];
+  const after = [{ ...before[0], id: "saved" }];
+  const node = { verdict: "insufficient", refs: [], blockerRefs: ["event:tmp"] };
+  const state = { a: { date: addGameDays(origin, 1), outcome: "skipped", history: {
+    ...node, disposition: "blocked", outcomes: { end: node },
+  } } };
+  const args = { state, before, after, idMap: new Map([["tmp", "saved"]]), bindings: [] };
+  const { history } = confirmHistoryReceipts(args).a;
+  assert.deepEqual(history.blockerRefs, ["event:saved"]);
+  assert.deepEqual(history.outcomes.end.blockerRefs, ["event:saved"]);
+  assert.throws(() => confirmHistoryReceipts({ ...args, after: [] }), /no longer retained/);
+});

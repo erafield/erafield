@@ -1,5 +1,6 @@
 /*! erafield | Foreign posting authority, shared by mobilization and combat. AGPL-3.0-or-later. */
-import { defenceRights, MAX_VOLUNTEERS } from "./defenceAgreements.js";
+import { volunteerLimitOf } from "./warfareLimits.js";
+import { compatibleVolunteerHosts, defenceRights } from "./defenceAgreements.js";
 import { diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { personnelOfFormation } from "./fronts/formationPersonnel.js";
 
@@ -28,6 +29,12 @@ export function readPost(p) {
   return post;
 }
 
+// Return trips keep a place until the division has actually come home.
+export function postedFormations(world,sender,kind,exceptId) {
+  return (world.units??[]).filter(u=>u.id!==exceptId && same(u.ownerCode,sender)
+    && (u.frontService?.post?.kind===kind || (kind==="volunteers" && u.frontService?.post?.kind==="return" && u.frontService.post.warId)));
+}
+
 // Enforce the agreed quota and the national limit separately. Count every
 // assigned formation including those travelling, understrength or attached
 // to another front. A renamed or upgraded formation never earns another slot.
@@ -44,17 +51,17 @@ export function postPermission(world,unit,p,date,standard) {
   const volunteer=p.kind==="volunteers";
   const limit=volunteer ? rights.warId===p.warId && rights.volunteers : rights.divisions;
   if (!limit || (p.via??[]).some(n=>!defenceRights(world,sender,n,date).transit)) return false;
-  const assigned=(world.units??[]).filter(u=>u.id!==unit.id && same(u.ownerCode,sender)
-    && (u.frontService?.post?.kind===p.kind || (volunteer && u.frontService?.post?.kind==="return" && u.frontService.post.warId)));
+  const assigned=postedFormations(world,sender,p.kind,unit.id);
   const here=assigned.filter(u=>same(u.frontService.post.host,p.host));
   if (here.length>=limit) return false;
   if (!volunteer) return true;
   const war=(world.wars??[]).find(w=>w.id===p.warId);
-  const ownSide=[war?.sideA,war?.sideB].find(side=>side?.some(n=>same(n,p.host)));
-  if (!ownSide || assigned.some(u=>u.frontService.post.warId===p.warId && !ownSide.some(n=>same(n,u.frontService.post.host)))) return false;
+  if (!war || assigned.some(({frontService:{post}}) =>
+    !compatibleVolunteerHosts(world,war,p.host,post.warId,post.host))) return false;
   const men=u=>personnelOfFormation(u)??standard;
-  return Number.isFinite(standard) && standard>0 && assigned.length<MAX_VOLUNTEERS
-    && [unit,...assigned].reduce((n,u)=>n+men(u),0)<=MAX_VOLUNTEERS*standard
+  const national = volunteerLimitOf(world);
+  return Number.isFinite(standard) && standard>0 && assigned.length<national
+    && [unit,...assigned].reduce((n,u)=>n+men(u),0)<=national*standard
     && [unit,...here].reduce((n,u)=>n+men(u),0)<=limit*standard;
 }
 
@@ -63,7 +70,7 @@ export function dutyOnFront(run, battle, unit, day) {
   if (!post || post.kind==="return" || post.kind==="station" || battle.home || !battle.warId) return null;
   const date=run.dateOf(day);
   if (post.arrive && !(diffGameDays(post.arrive,date)>=0)) return null;
-  const wars=Array.from(run.wars.values(),w=>({id:w.id,status:w.status,sideA:w.sides[0],sideB:w.sides[1]}));
+  const wars=Array.from(run.wars.values(),w=>({id:w.id,status:w.status,sideA:w.sides[0],sideB:w.sides[1],conflict:w.conflict}));
   const war=wars.find(w=>w.id===battle.warId);
   if (!war || war.status!=="active") return null;
   const sender=unit.ownerCode;

@@ -246,6 +246,12 @@
 .se-date-choice label { color:var(--se-muted); font-weight:500; }
 .se-narrative { display:grid; gap:1rem; grid-template-columns:minmax(0,1fr); }
 .se-narrative > * { min-width:0; }
+.se-requirements { display:grid; gap:.9rem; align-content:start; grid-template-columns:minmax(0,1fr); }
+.se-requirements.se-outcome-rule { grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
+.se-workspace label.se-blocker-test {
+  display:flex; gap:.6rem; align-items:start; min-width:0; color:var(--se-gold); overflow-wrap:anywhere;
+}
+.se-blocker-test small { display:block; margin-bottom:.2rem; }
 .se-criteria { display:grid; align-content:start; min-width:0; }
 .se-criteria-title,.se-criteria-foot { display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
 .se-criteria-title, .se-story > .se-row { min-height:2rem; }

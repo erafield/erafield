@@ -4,17 +4,14 @@
 import { diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { aggregateTerritorialEconomy, normalizeCountryStatSheet } from "./countryStats.js";
 import { advanceCustomGrowthSheet, normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
+import { validNativeReading } from "./statIndexDefinitions.js";
 
 const DAYS_PER_YEAR = 365.2425;
-const MAX_GROWTH = 100;
-const MIN_GROWTH = -100;
-const MAX_POPULATION_GROWTH = 20;
-const MIN_POPULATION_GROWTH = -20;
 
-const rateOf = (value, min, max) => {
+const rateOf = (value, key) => {
   if (value === undefined || value === null || value === "") return null;
   const number = Number(value);
-  return Number.isFinite(number) && number >= min && number <= max ? number : NaN;
+  return validNativeReading(key, number) ? number : NaN;
 };
 const safeCarry = (value, limit) => {
   const number = Number(value);
@@ -40,8 +37,8 @@ const distributePopulation = (components, total) => {
 const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
   // Validate raw, pre-normalization rates. An unbounded provider value must not
   // be silently clamped to a plausible rate and then compounded.
-  const growth = rateOf(source?.economy?.gdpGrowth, MIN_GROWTH, MAX_GROWTH);
-  const demographic = rateOf(source?.population?.annualGrowthRate, MIN_POPULATION_GROWTH, MAX_POPULATION_GROWTH);
+  const growth = rateOf(source?.economy?.gdpGrowth, "gdpGrowth");
+  const demographic = rateOf(source?.population?.annualGrowthRate, "annualPopulationGrowth");
   if (Number.isNaN(growth) || Number.isNaN(demographic)) return null;
   if (growth === null && demographic === null) return null;
   if (source?.continuity?.progressionBlocked === true) return null;
@@ -93,7 +90,7 @@ const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
     ? baselineGdp + safeCarry(sheet.continuity?.gdpRemainder, 1e9)
     : null;
   const exactGdp = hasGdp ? previousExactGdp * gdpMultiplier : null;
-  if (hasGdp && (!(exactGdp > 0) || !Number.isFinite(exactGdp))) return null;
+  if (hasGdp && (exactGdp < 1 || !validNativeReading("gdp", exactGdp))) return null;
 
   const continuity = {
     ...(sheet.continuity || {}),

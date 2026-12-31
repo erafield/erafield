@@ -36,6 +36,7 @@
 import { readAirZones } from "./airLocal.js";
 import { readMateriel } from "./materiel.js";
 import { validPersonnel } from "./formationPersonnel.js";
+import { MAX_FRONT_LIMIT } from "../warfareLimits.js";
 import { readPersonnel } from "./casualties.js";
 import { readAssaults } from "./frontage.js";
 import { PACKED_TEXT, decodeMask, decodeTroops, savedWaypoint, troopLayoutOf } from "./codec.js";
@@ -51,7 +52,6 @@ import {
   LOG_TEXT_MAX,
   MARK_MAX,
   LINE_MARKS,
-  MAX_BATTLEFIELDS,
   MAX_CLOSED_BATTLEFIELDS,
   MAX_HOME_FORCES,
   MAX_CONTESTED_REGIONS,
@@ -320,7 +320,7 @@ export const normalizeBattlefields = (value) => {
   }
   // (Forces at home are kept beside the battlefields of wars, never in their place: home.js.)
   const homes = open.filter((record) => record.home === true).slice(0, MAX_HOME_FORCES);
-  const list = [...open.filter((record) => record.home !== true).slice(0, MAX_BATTLEFIELDS), ...homes, ...closed.slice(-MAX_CLOSED_BATTLEFIELDS)];
+  const list = [...open.filter((record) => record.home !== true).slice(0, MAX_FRONT_LIMIT), ...homes, ...closed.slice(-MAX_CLOSED_BATTLEFIELDS)];
   made.add(list);
   results.set(value, list);
   return list;

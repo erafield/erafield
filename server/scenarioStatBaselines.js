@@ -18,7 +18,7 @@ const backendKey=id=>id==="totalPopulation"?"population":id;
 export const baselineNativeOwnerMetric=id=>id==="intelligenceService"?id:nativeStatOwnerMetric(id);
 export const baselineNativeRows=()=>{
  return Object.entries(NATIONAL_NATIVE_METRICS).filter(([id,m])=>baselineNativeOwnerMetric(id)===id&&(m.path||id==="intelligenceService")&&id!=="gdpPerCapita").map(([id,m])=>{
-  const bounds=STATS_BACKEND_BOUNDS[backendKey(id)];
+  const bounds=m.kind==="percentage"?undefined:STATS_BACKEND_BOUNDS[backendKey(id)];
   return {id,label:m.label??nativeLabels[id]??id,kind:m.kind,path:m.path,...(id==="intelligenceService"?{ledger:"intelligence"}:{}),minimum:bounds?.[0]??m.minimum,maximum:bounds?.[1]??m.maximum,integer:id==="totalPopulation"||m.kind==="index"};
  });
 };

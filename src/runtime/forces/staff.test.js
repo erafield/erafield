@@ -5,11 +5,23 @@ import { FORMATIONS_PER_OWNER_MOST, MEN_PER_FORMATION } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { BASE_SIZE, FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST, armyAtHome, armySizeOf, baseGap, calledUp, kindsOf, shareOut, standingSizeOf, stationPlace, stationsOf } from "./muster.js";
 import { createStaff, judgedPosture, mobilise as mobiliseOf } from "./staff.js";
-import { scenarioStances } from "./scenarioFronts.js";
+import { scenarioStances, scenarioFrontsOnForces } from "./scenarioFronts.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 const atWar = [war("Aland", "Borduria")];
+
+test("a third faction musters against its neighbour and stays hostile to its distant rival",()=>{
+  const {atlas,forces,map} = worldOf({layout:["AABBNN","AABBNN"],legend});
+  const sides = [["Aland"],["Borduria"],["Neutralia"]];
+  const fronts = [{name:"Dispute",war:true,sides,stance:["hold","hold","advance"],troops:[4,8,6],generals:[[],[],[]]}];
+  const holderOf = i => map.owners.get(atlas.regions[i].id);
+  const result=scenarioFrontsOnForces({forces,fronts,atlas,holderOf});
+  assert.equal(result.wars.length,3);
+  assert.equal(result.forces.formations.length,18);
+  assert.equal(result.stood.find(s=>s.owner==="Neutralia").count,6);
+  assert.equal(scenarioStances(fronts)("Neutralia"),"attack");
+});
 
 test("a staff does not look again at the start of every turn: when it last looked is kept with the world", () => {
   const kit = worldOf({ layout: ["AAB", "AAB"], legend, wars: atWar });

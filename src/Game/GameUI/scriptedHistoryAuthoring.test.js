@@ -183,3 +183,21 @@ test("conversion requires history even when an any-condition group passes at 100
   assert.equal(supported.eligible[0].selectedOutcomeId, "win");
   assert.deepEqual(supported.pendingState.vote.effectiveWeights, { win: 1 });
 });
+
+test("history blockers are searchable, scoped to their event or outcome and preserved through scenario saves", () => {
+  const draft = { ...event, trigger: { ...event.trigger, blocker: "  Cabinet reconciles.  " },
+    outcomes: event.outcomes.map((row, i) => ({ ...row, blocker: ["Justice appointed.", "  ", 42, "a".repeat(1200)][i] })) };
+  const saved = normalizeFeatureSettings({ worldDirection: { enabled: true, scriptedEvents: [draft] } });
+  const [copy] = resolveFeatures(JSON.parse(JSON.stringify(saved)), {}).worldDirection.scriptedEvents;
+  assert.equal(copy.trigger.blocker, "Cabinet reconciles.");
+  assert.equal(copy.outcomes[0].blocker, "Justice appointed.");
+  assert.equal(copy.outcomes[1].blocker, undefined);
+  assert.equal(copy.outcomes[2].blocker, undefined);
+  assert.equal(copy.outcomes[3].blocker.length, 1000);
+  assert.ok(matchesScriptedEvent(copy, "cabinet reconciles", new Map()));
+  assert.ok(matchesScriptedEvent(copy, "justice appointed", new Map()));
+  assert.deepEqual(normalizeScriptedEvents([copy]), [copy]);
+  const [ordinary] = normalizeScriptedEvents([{ ...copy, trigger: { ...copy.trigger, mode: "rules" } }]);
+  assert.equal(ordinary.trigger.blocker, undefined);
+  assert.equal(ordinary.outcomes[0].blocker, undefined);
+});

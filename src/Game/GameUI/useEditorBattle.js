@@ -84,6 +84,6 @@ export function useOpening({id,date,world,front,loaded,preview}){
  },[geo,key,date,preview,savedPreview]);
  const visible=snapshot?.key===key&&snapshot?.geo===geo&&(!preview||snapshot.source===world)?snapshot:null;
  const result=visible?.result;
- return {cities:geo?.cities,record:result?.battlefields?.[0],row:result?.fronts?.[0],issues:result?.issues??[],
+ return {cities:geo?.cities,records:result?.battlefields??[],rows:result?.fronts??[],issues:result?.issues??[],
   loading:Boolean(key&&!visible&&!geo?.error),error:geo?.error||visible?.error||""};
 }

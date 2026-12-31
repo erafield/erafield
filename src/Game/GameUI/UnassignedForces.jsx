@@ -1,4 +1,7 @@
 /*! erafield | Existing land formations outside a command. AGPL-3.0-or-later (see LICENSE). */
+import { uiString } from "../../runtime/translator.js";
+import { volunteerLimitOf } from "../../runtime/warfareLimits.js";
+import { postedFormations } from "../../runtime/foreignForcesPolicy.js";
 import { availableSlots, rosterOf, slotId } from "../../runtime/nationalRoster.js";
 import React, { useEffect, useRef, useState } from "react";
 import { actorStamp } from "../../../server/runtimeActorTransition.js";
@@ -100,7 +103,7 @@ export default function UnassignedForces({ world, game, locked, activeGame, setB
             {options.map((g,i)=><option key={i} value={i}>{g.host} · {g.kind==="volunteers"?"Volunteers":"Station troops"} · {g.limit}</option>)}
           </select>
         </label>
-        <p>{deal.kind==="volunteers"?"You command volunteers in this war. Up to three divisions across all hosts."
+        <p>{deal.kind==="volunteers"?uiString("You command these troops. Volunteer divisions across all hosts ({{count}} / {{limit}})",{count:postedFormations(world,game.country,"volunteers").length,limit:volunteerLimitOf(world)})
           : deal.guarantee?"Troops on station can defend this ally if the guarantee is called.":"Stationing troops alone does not enter a war."}</p>
         {home.length>0 ? <label>From home
           <select value={choice?.unit.id ?? ""} disabled={locked} onChange={e=>{cancel();pick(e.target.value);}}>

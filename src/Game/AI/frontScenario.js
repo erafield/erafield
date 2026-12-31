@@ -16,7 +16,7 @@ import {
   SCENARIO_FRONTS_EVENT,
   normalizeScenarioFronts,
   scenarioFrontOrders,
-  scenarioFrontWars,
+  scenarioWarLedger,
   withScenarioGenerals,
 } from "../../runtime/fronts/scenarioFronts.js";
 import { runTurnFronts } from "./frontTurn.js";
@@ -41,7 +41,7 @@ export const buildScenarioFronts = async ({ world = {}, game = {}, createFrontRu
   const fronts = normalizeScenarioFronts(world?.scenarioFronts);
   if (fronts.length === 0) return null;
   const date = clean(game?.gameDate || game?.startDate);
-  const wars = [...asArray(world?.wars), ...scenarioFrontWars(fronts, world?.wars, date)];
+  const wars = scenarioWarLedger(fronts, world?.wars, date);
   const run = await runTurnFronts({
     ...map,
     createFrontRun,

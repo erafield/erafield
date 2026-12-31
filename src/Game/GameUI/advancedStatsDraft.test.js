@@ -224,11 +224,13 @@ test("N024: fresh customization preserves native population, GDP, per-capita out
  const {buildCustomStatsAssessment}=await import("../AI/customStatsAssessment.js");
  const {resolveNationalStatReading,assertNoLegacyNativeStatCopies}=await import("../../runtime/statsMetricBindings.js");
  const {ownerMeans}=await import("../../runtime/projectEngine.js");
- const ids=["totalPopulation","gdp","gdpPerCapita","budgetBalance","publicDebt"];
+ const ids=["totalPopulation","gdp","gdpPerCapita","inflation","budgetBalance","publicDebt"];
  const legacy=serializeStatSheet(defaultCustomStatSheetDefinition());
  const draft=customizeStats(),definition=normalizeStatSheetDefinition(serializeStatSheet(draft));
  const rows=definition.sections.flatMap(s=>s.stats);
  for(const id of ids)assert.equal(rows.find(r=>r.key===id).nativeMetric,id);
+ for(const id of ["inflation","budgetBalance","publicDebt"])assert.equal(rows.find(r=>r.key===id).maximum,undefined);
+ assert.equal(rows.find(r=>r.key==="inflation").minimum,-100);
  assert.equal(rows.find(r=>r.key==="agricultureShare").nativeMetric,undefined);
  assert.equal(rows.find(r=>r.key==="nationalStability").nativeMetric,undefined);
  assert.equal(standardStats().custom,false);

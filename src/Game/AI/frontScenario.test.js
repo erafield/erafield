@@ -21,6 +21,7 @@ import {
 } from "../../runtime/fronts/scenarioFronts.js";
 import { enlarge, syntheticMap } from "../../runtime/fronts/syntheticMap.js";
 import { buildScenarioFronts, scenarioFrontsPending } from "./frontScenario.js";
+import { applyWarUpdates } from "./nativeWarLedger.js";
 import { runTurnFronts } from "./frontTurn.js";
 
 // Aland in the west, Borduria in the east and Syldavia beyond it, the sea to the south.
@@ -192,4 +193,165 @@ test("twelve assigned out of thirteen stay twelve at campaign start with a norma
   assert.equal(living(war,0).length,12);
   assert.deepEqual(war.named.map(t=>t.unitId),ids);
   assert.deepEqual(war.brief.carry.mapReserves,["regiment-12"]);
+});
+
+const triangle = () => syntheticMap({
+  layout:enlarge(["AAAABBBB","AAAABBBB","AAAABBBB","SSSSSSSS","SSSSSSSS"],2),
+  legend,west:20,north:52,step:.15,cities,
+});
+const three = (changes={}) => front({
+  name:"Succession",sides:[["Aland"],["Borduria"],["Syldavia"]],
+  troops:[9,7,5],stance:["hold","dig in","advance"],generals:[["General A"],["General B"],["General S"]],
+  ...changes,
+});
+function totals(battlefields) {
+  const sums = {};
+  for (const field of battlefields) for (const [i,side] of field.sides.entries()) {
+    sums[side[0]] = (sums[side[0]] ?? 0) + living(field,i).length;
+  }
+  return sums;
+}
+
+test("an opening armistice keeps all three sides deployed after a long skip and only resumes one pair",async()=>{
+  const map = triangle();
+  const world = worldOn(map,{scenarioFronts:[{...three(),armistice:true}]});
+  const built = await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  assert.equal(built.wars.filter(w=>w.status==="ceasefire").length,3);
+  assert.equal(built.battlefields.filter(b=>b.status==="frozen").length,3);
+  assert.deepEqual(totals(built.battlefields),{Aland:9,Borduria:7,Syldavia:5});
+  for (const battle of built.battlefields) assert.ok(!battle.orders.some(o=>o.order==="advance"));
+  const saved = JSON.parse(JSON.stringify({...world,...built,scenarioFronts:[]}));
+  const held = await runTurnFronts({createFrontRun,world:saved,events:[],frontOrders:[],
+    warStages:[saved.wars],fromDate:game.gameDate,toDate:"1916-08-15",...mapOf(map)});
+  assert.equal(held.battlefields.filter(b=>b.status==="frozen").length,3);
+  assert.deepEqual(totals(held.battlefields),totals(built.battlefields));
+  assert.deepEqual(held.flips,[]);
+  const id = built.wars[1].id;
+  const resumed = applyWarUpdates({world:saved,updates:[{op:"resume",id}],round:3,stopDate:"1916-08-16"});
+  const next = await runTurnFronts({createFrontRun,world:{...saved,battlefields:held.battlefields},events:[],frontOrders:[],
+    warStages:[saved.wars,resumed.wars],fromDate:"1916-08-15",toDate:"1916-08-19",...mapOf(map)});
+  assert.deepEqual(next.battlefields.filter(b=>b.status==="active").map(b=>b.warId),[id]);
+  assert.equal(next.battlefields.filter(b=>b.status==="frozen").length,2);
+});
+
+test("a three-sided war opens three distinct battles, survives restore and supports a separate peace",async()=>{
+  const map = triangle();
+  const world = worldOn(map,{scenarioFronts:[three()]});
+  const built = await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  assert.equal(built.wars.length,3);
+  assert.equal(new Set(built.wars.map(w=>w.conflict.id)).size,1);
+  assert.deepEqual(built.wars.map(w=>w.conflict.pair),[[0,1],[0,2],[1,2]]);
+  assert.equal(new Set(built.battlefields.map(b=>b.warId)).size,3);
+  assert.deepEqual(totals(built.battlefields),{Aland:9,Borduria:7,Syldavia:5});
+  for (const b of built.battlefields) {
+    for (const [side,[member]] of b.sides.entries()) {
+      const expected = {Aland:"hold",Borduria:"dig in",Syldavia:"advance"}[member];
+      assert.ok(b.orders.some(o=>o.mark==="scenario" && o.s===side && o.order===expected));
+      assert.equal(generalsOf(b,side)[0].name,"General "+member[0]);
+    }
+  }
+  const saved = JSON.parse(JSON.stringify({...world,...built,scenarioFronts:[]}));
+  const id = built.wars[0].id;
+  const peace = applyWarUpdates({world:saved,updates:[{op:"end",id,note:"Separate peace"}],round:2,stopDate:"1916-07-02"});
+  assert.deepEqual(peace.appliedIds,[id]);
+  assert.equal(peace.wars.filter(w=>w.status==="active" && w.conflict?.id===built.wars[0].conflict.id).length,2);
+  const next = await runTurnFronts({createFrontRun,world:saved,events:[],frontOrders:[],
+    warStages:[saved.wars,peace.wars],fromDate:game.gameDate,toDate:"1916-07-03",...mapOf(map)});
+  assert.deepEqual(next.battlefields.filter(b=>b.status==="active").map(b=>b.warId).sort(),
+    built.wars.slice(1).map(w=>w.id).sort());
+  assert.equal(next.battlefields.find(b=>b.warId===id)?.status,"closed");
+});
+
+test("prehistory keeps its ceasefire and ID while an authored breakaway faction fights separately",async()=>{
+  const map=triangle();
+  const prior={id:"war-old",sideA:["Borduria","Syldavia","Partner"],sideB:["Aland"],status:"ceasefire",startedDate:"1916-05-01"};
+  const world=worldOn(map,{wars:[prior],scenarioFronts:[three()]});
+  const built=await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  assert.equal(built.wars.length,3);
+  assert.deepEqual(built.wars[0],{...prior,sideA:["Borduria","Partner"],conflict:{...built.wars[1].conflict,pair:[1,0]}});
+  assert.equal(built.wars.filter(w=>w.status==="active" && [...w.sideA,...w.sideB].includes("Syldavia")).length,2);
+  assert.equal(prior.sideA.length,3);
+});
+
+test("three independent sides keep reserves and named army assignments unique",async()=>{
+  const map = triangle();
+  const units = [20.45,21.95,21.2].map((lng,i)=>({
+    id:"guard-"+i,ownerCode:"Syldavia",lng,lat:50.95,type:"infantry",name:"Guard "+i,strength:83,source:"scenario",
+  }));
+  const ids = units.slice(0,2).map(u=>u.id);
+  const world = worldOn(map,{units,scenarioFronts:[three({
+    troops:[9,7,2],deployment:[null,null,{mode:"placed",ids}],
+    armies:[[],[],[{id:"delta",name:"Delta Command",general:"Samuel Ford",ids}]],
+  })]});
+  const built = await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  const fields = built.battlefields.filter(b=>b.sides[1].includes("Syldavia"));
+  assert.equal(fields.length,2);
+  assert.deepEqual(fields.flatMap(b=>b.named.map(t=>t.unitId)).sort(),ids);
+  assert.deepEqual(totals(built.battlefields),{Aland:9,Borduria:7,Syldavia:2});
+  for (const b of fields) {
+    assert.equal(b.brief.carry.armies[1][0],"Delta Command");
+    assert.equal(b.brief.carry.generals[1][0],"Samuel Ford");
+    assert.ok(b.brief.carry.mapReserves.includes("guard-2"));
+  }
+});
+
+test("six rival coalitions have fifteen pairings, a truce and renewal affect one pairing only",()=>{
+  const sides = ["A","B","C","D","E","F"].map(c=>[c,c+" Ally"]);
+  const wars = scenarioFrontWars(normalizeScenarioFronts([three({sides})]),[],game.gameDate);
+  assert.equal(wars.length,15);
+  assert.equal(new Set(wars.map(w=>w.id)).size,15);
+  assert.deepEqual(wars[14].sideB,sides[5]);
+  const id = wars[0].id;
+  const change = (input,op,extra={})=>applyWarUpdates({world:{wars:input},updates:[{op,id,...extra}],round:2,stopDate:"1916-07-02"});
+  assert.deepEqual(change(wars,"join-a",{actors:["C Ally"]}).appliedIds,[]);
+  const truce = change(wars,"ceasefire").wars;
+  assert.equal(truce.filter(w=>w.status==="active").length,14);
+  assert.equal(truce.find(w=>w.id===id).status,"ceasefire");
+  const ended = change(truce,"end").wars;
+  const renewed = change(ended,"resume").wars;
+  assert.equal(renewed.length,16);
+  assert.deepEqual(renewed.find(w=>w.renews===id).conflict,wars[0].conflict);
+});
+
+test("one pair with two distant land borders shares the same opening budget",async()=>{
+  const map = syntheticMap({layout:[
+    "AAABBBBBBBBBBBBBBBBBBBB",
+    "AAABBBBBBBBBBBBBBBBBBBB",
+    "~~~BBBBBBBBBBBBBBBBBBBB",
+    "~~~BBBBBBBBBBBBBBBBBBBB",
+    "~~~~~~~~~~~~~~~~~~AAAAA",
+    "~~~~~~~~~~~~~~~~~~AAAAA",
+    "~~~~~~~~~~~~~~~~~~~~~~~",
+    "SSSSS~~~~~~~~~~~~~~~~~~",
+  ],legend,west:20,north:46,step:1});
+  const world = worldOn(map,{scenarioFronts:[three()]});
+  const built = await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  assert.equal(built.battlefields.length,2);
+  assert.deepEqual(totals(built.battlefields),{Aland:9,Borduria:7});
+});
+
+test("non-adjacent rivals remain hostile without absorbing troops allocated to a land border",async()=>{
+  const map = sheet();
+  const world = worldOn(map,{scenarioFronts:[three()]});
+  const built = await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  assert.equal(built.wars.length,3);
+  assert.equal(built.battlefields.length,2);
+  assert.deepEqual(totals(built.battlefields),{Aland:9,Borduria:7,Syldavia:5});
+});
+
+test("scenario limits above eight and twelve survive a campaign reload, reduced limits preserve open fronts",async()=>{
+  const names = "ABCDEFGHIJKLMNOP";
+  const borders = [...names].map((c,i)=>i && front({name:"Border "+i, sides:[[names[i-1]],[c]],troops:[2,2]})).filter(Boolean);
+  const map = syntheticMap({layout:enlarge(Array(4).fill(names),2),
+    legend:Object.fromEntries([...names].map(c=>[c,c])),west:20,north:52,step:.2});
+  const world = worldOn(map,{scenarioFronts:borders,warSettings:{frontLimit:15}});
+  const built = await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  assert.equal(built.wars.length,15);
+  assert.equal(built.battlefields.length,15);
+  const loaded = JSON.parse(JSON.stringify({...world,...built,scenarioFronts:[],warSettings:{frontLimit:4}}));
+  const next = await runTurnFronts({createFrontRun,world:loaded,events:[],frontOrders:[],
+    warStages:[loaded.wars],fromDate:game.gameDate,toDate:"1916-07-02",...mapOf(map)});
+  assert.equal(next.battlefields.length,15);
+  const lower = await buildScenarioFronts({world:{...world,scenarioFronts:borders,warSettings:{frontLimit:9}},game,createFrontRun,...mapOf(map)});
+  assert.equal(lower.battlefields.length,9);
 });

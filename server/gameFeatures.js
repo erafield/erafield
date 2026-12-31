@@ -361,9 +361,11 @@ const normalizeScriptedRuleGroup = (source) => {
 
 // Keep history opt-in explicit. Clients that only know "rules" must never
 // turn a gated event into an ordinary roll. Blank notes need no stored field.
-const historyCriteria = (value) => {
-  const criteria = typeof value === "string" ? value.replace(/\r\n/g, "\n").trim().slice(0, 1000) : "";
-  return criteria ? { criteria } : {};
+const historyNote = value => typeof value === "string" ? value.replace(/\r\n/g, "\n").trim().slice(0, 1000) : "";
+const historyCriteria = source => {
+  const criteria = historyNote(source.criteria);
+  const blocker = historyNote(source.blocker);
+  return { ...(criteria ? { criteria } : {}), ...(blocker ? { blocker } : {}) };
 };
 
 export const normalizeScriptedTrigger = (value) => {
@@ -373,7 +375,7 @@ export const normalizeScriptedTrigger = (value) => {
   if (mode === "rules" || mode === "history") {
     return {
       mode,
-      ...(mode === "history" ? historyCriteria(source.criteria) : {}),
+      ...(mode === "history" ? historyCriteria(source) : {}),
       ...normalizeScriptedRuleGroup(source),
       percent: scriptedEventPercent(source.percent ?? source.chancePercent, 100),
     };
@@ -430,7 +432,7 @@ const normalizeScriptedOutcomes = (value, parentId, history) => {
     const id = seen ? `${baseId}-${seen + 1}`.slice(0, 160) : baseId;
     const title = String(entry.title ?? "").replace(/\s+/g, " ").trim().slice(0, 140) || scriptedEventTitle(body);
     outcomes.push({ id, title, text: body, weight: normalizeScriptedOutcomeWeight(entry.weight, 1),
-      ...(history ? historyCriteria(entry.criteria) : {}), ...scriptedImpactFields(entry) });
+      ...(history ? historyCriteria(entry) : {}), ...scriptedImpactFields(entry) });
   }
   return outcomes;
 };

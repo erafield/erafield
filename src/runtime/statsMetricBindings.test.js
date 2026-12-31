@@ -39,11 +39,28 @@ test("native binding defaults use native economic ranges, not an inappropriate g
     row("debtCard", "percentage", "publicDebt"),
     row("budgetCard", "percentage", "budgetBalance"),
   ])).sections[0].stats;
-  // Upstream Beta's native inflation schema starts at -100%, not the older
-  // experimental branch's -1000%. Keep the production bound authoritative.
-  assert.deepEqual([inflation.minimum, inflation.maximum], [-100, 1000]);
-  assert.deepEqual([debt.minimum, debt.maximum], [0, 1000]);
-  assert.deepEqual([balance.minimum, balance.maximum], [-1000, 1000]);
+  assert.deepEqual([inflation.minimum, inflation.maximum], [-100, undefined]);
+  assert.deepEqual([debt.minimum, debt.maximum], [0, undefined]);
+  assert.deepEqual([balance.minimum, balance.maximum], [undefined, undefined]);
+});
+
+test("serialized native cards shed only their historical fixed bounds and survive a round trip", () => {
+  for (const [id, minimum, maximum] of [
+    ["annualPopulationGrowth", -20, 20], ["gdpGrowth", -100, 100],
+    ["gdpGrowthMonthly", -100, 5.94630943593], ["inflation", -100, 1000],
+    ["publicDebt", 0, 1000], ["budgetBalance", -1000, 1000],
+  ]) {
+    const old = fixture([
+      { ...row("nativeRate", "percentage", id), minimum, maximum },
+      { ...row("customRate", "percentage"), minimum, maximum },
+    ]);
+    const normalized = normalizeStatSheetDefinition(old);
+    const [bound, custom] = normalized.sections[0].stats;
+    assert.equal(bound.minimum, NATIONAL_NATIVE_METRICS[id].minimum);
+    assert.equal(bound.maximum, undefined);
+    assert.deepEqual([custom.minimum, custom.maximum], [minimum, maximum]);
+    assert.deepEqual(normalizeStatSheetDefinition(serializeStatSheet(normalized)), normalized);
+  }
 });
 
 test("native reader uses exactly the canonical national path, preserving zero and negative values", () => {
@@ -148,7 +165,7 @@ test("annual demographic growth is an optional, typed and read-only native rate,
   const normalized = normalizeStatSheetDefinition(definition);
   const stat = normalized.sections[0].stats[0];
   assert.equal(NATIONAL_NATIVE_METRICS.annualPopulationGrowth.label, "Annual population growth (%/year)");
-  assert.deepEqual([stat.minimum, stat.maximum], [-20, 20]);
+  assert.deepEqual([stat.minimum, stat.maximum], [-100, undefined]);
   assert.equal(normalizeStatSheetDefinition(serializeStatSheet(normalized)).sections[0].stats[0].nativeMetric, "annualPopulationGrowth");
   assert.deepEqual(nationalStatsAuthoringContract(definition).customKeys, [], "native growth does not become a second AI-written customStats field");
   const native = { population: { total: 1_000_000, annualGrowthRate: -0.6 } };
@@ -203,7 +220,8 @@ test("G5M monthly GDP projection is opt-in, typed, unrounded and never a second 
   assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:0}}).value,0);
   assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:-100}}).value,-100);
   assert.ok(resolveNationalStatReading(monthly,{economy:{gdpGrowth:-12}}).value<0);
-  for(const invalid of [null,undefined,"4",NaN,101,-101])assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:invalid}}).status,"unavailable");
+  assert.ok(resolveNationalStatReading(monthly,{economy:{gdpGrowth:500}}).value>16);
+  for(const invalid of [null,undefined,"4",NaN,1e19,-101])assert.equal(resolveNationalStatReading(monthly,{economy:{gdpGrowth:invalid}}).status,"unavailable");
   assert.equal(resolveNationalStatHistoryReading(monthly,{gdpGrowthMonthly:3}).status,"unavailable");
   assert.equal(resolveNationalStatReading(monthly,{...native,customStats:{gdpGrowthPerMonth:.4}}).status,"review-required");
   assert.equal(resolveNationalStatHistoryReading(monthly,{gdpGrowth:annual,customStats:{gdpGrowthPerMonth:.4}}).status,"review-required");

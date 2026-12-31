@@ -1,4 +1,5 @@
 /*! erafield | Home divisions. AGPL-3.0-or-later (see LICENSE). */
+import { unitFigures } from "../unitTypes.js";
 import { addGameDays, diffGameDays, isCanonicalGameDate } from "../gameDates.js";
 import { normalizeWarResources, resourcesOf } from "../warResources.js";
 import { TROOP_ATTACK, TROOP_DEFENCE, MAX_COMMANDS, REINFORCE_MOST } from "./constants.js";
@@ -22,6 +23,19 @@ export function formationPlan(raw = {}) {
   return { kind, reserve, monthly, days, attack, defence,
     attackRating: Math.round(100 * attack * TROOP_ATTACK[kind]),
     defenceRating: Math.round(100 * defence * TROOP_DEFENCE[kind]) };
+}
+
+// The Unit library, Division Designer and recruitment forecast all show the
+// same trained ratings. Keep the two rounding steps of the original preview.
+export function divisionRatings(draft, types) {
+  const plan = formationPlan(draft);
+  if (!plan) return null;
+  const { attack, toughness, speed } = unitFigures(types, draft);
+  return {
+    plan, speed,
+    attack: Math.round(plan.attackRating * attack),
+    defence: Math.round(plan.defenceRating * toughness),
+  };
 }
 
 export function recruitOf(raw, kind) {

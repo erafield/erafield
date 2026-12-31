@@ -104,6 +104,7 @@ const rulesFromTrigger = (triggerInput) => {
     return {
       mode,
       ...(typeof trigger.criteria === "string" ? { criteria: trigger.criteria } : {}),
+      ...(typeof trigger.blocker === "string" ? { blocker: trigger.blocker } : {}),
       operator: ["all", "any", "at_least"].includes(trigger.operator) ? trigger.operator : "all",
       requiredCount: Number.isFinite(Number(trigger.requiredCount)) ? Math.trunc(Number(trigger.requiredCount)) : 1,
       conditions: array(trigger.conditions),
@@ -563,7 +564,8 @@ const ScriptedEventsEditor = ({
           </div>
         </div>
         <div className="se-narrative">
-          {isHistorical && <HistoryCriteria value={rules.criteria} onChange={criteria=>patchRules(index,{criteria})}/>}
+          {isHistorical && <HistoryCriteria value={rules.criteria} onChange={criteria=>patchRules(index,{criteria})}
+            blocker={rules.blocker} onBlockerChange={blocker=>patchRules(index,{blocker})}/>}
           <div className="se-story">
           <div className="se-row">
             <label>{isHistorical ? "What happens if the history fits?" : "Event instruction"}</label>
@@ -817,7 +819,8 @@ const ScriptedEventsEditor = ({
                   </div>
                   {!hasText && <small>Blank outcomes are discarded.</small>}
                   {rules.mode === "history" && <HistoryCriteria outcome value={outcome.criteria}
-                    onChange={criteria => patchOutcome(index, outcomeIndex, {criteria})} />}
+                    onChange={criteria => patchOutcome(index, outcomeIndex, {criteria})}
+                    blocker={outcome.blocker} onBlockerChange={blocker => patchOutcome(index, outcomeIndex, {blocker})} />}
                   <div style={{ marginTop: "0.45rem" }}>
                     <label style={styles.fieldLabelStyle}>Impacts of this outcome</label>
                     <ScriptedImpactsEditor

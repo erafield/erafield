@@ -14,7 +14,7 @@
 import { guaranteedDefenders } from "../../runtime/defenceAgreements.js";
 import { frontsOn } from "./frontsGate.js";
 import { normalizeEvents, normalizeWorldState, normalizeWorldWars } from "../../runtime/gameState.js";
-import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
+import { addGameDays, compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
 import {
   LIVE_WAR_STATUSES,
   MAX_WAR_SIDE_MEMBERS,
@@ -339,6 +339,8 @@ export const decodeWarUpdates = (value, { limit = MAX_WAR_UPDATES_PER_PASS } = {
         return {
           id: normalizeString(entry.id) || contentWarId({ sideA: entry.actors, sideB: entry.opponents }),
           op: normalizeString(entry.op).toLowerCase(),
+          ...(entry.scriptedTransition === true && { scriptedTransition:true }),
+          ...(entry.truceDays !== undefined && { truceDays:entry.truceDays }),
           actors: uniquePolities(entry.actors),
           opponents: uniquePolities(entry.opponents),
           // The ended war a start renews (interpretWarLedger), carried to the record it opens.
@@ -468,7 +470,8 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
     return { war: normalized };
   };
   // A new war: under the id asked for while no war has ever held it, else a new one.
-  const open = ({ sideA, sideB, title = "", cause = "", renews = "" }) => save({
+  const open = ({ sideA, sideB, title = "", cause = "", renews = "", conflict }) => save({
+    ...(conflict && {conflict}),
     id: map.has(asked) ? mintWarId(asked, new Set(map.keys())) : asked,
     title,
     status: "active",
@@ -518,6 +521,18 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
     const enemy = joinsA ? sideB : sideA;
     const enemyKeys = new Set(enemy.map(polityKey));
     for (const joiner of joiners) {
+      // A third faction in this conflict cannot be folded into one of
+      // its rivals by a bilateral join order.
+      if (prior.conflict) {
+        const faction = prior.conflict.pair[joinsA ? 0 : 1];
+        for (const other of map.values()) {
+          if (other.status === "ended" || other.conflict?.id !== prior.conflict.id) continue;
+          const side = warSideOf(other, joiner);
+          if (side && other.conflict.pair[side === "A" ? 0 : 1] !== faction) {
+            return { error: `${joiner} already belongs to a different side of ${prior.conflict.title}.` };
+          }
+        }
+      }
       if (enemyKeys.has(polityKey(joiner))) return { error: `${joiner} is already on the opposing side of war ${prior.id}.` };
       if (!own.some((entry) => polityKey(entry) === polityKey(joiner))) own.push(joiner);
     }
@@ -540,12 +555,18 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
 
   if (op === "ceasefire") {
     if (prior.status !== "active") return { war: prior };
-    return save({ ...prior, status: "ceasefire" });
+    const days = update.truceDays;
+    if (days === undefined) return save({ ...prior, status: "ceasefire" });
+    if (!Number.isInteger(days) || days < 1 || days > 36500) return { error:"Invalid ceasefire duration." };
+    if (!eventDate && !linkedEvents.length) return save({ ...prior, status:"ceasefire" }); // undated identity probe
+    const truceUntil = eventDate && addGameDays(eventDate, days);
+    if (!truceUntil || compareGameDates(eventDate,truceUntil) >= 0) return { error:"Invalid ceasefire dates." };
+    return save({ ...prior, status:"ceasefire", truceUntil });
   }
   if (op === "resume") {
     if (prior.status === "active") return { war: prior };
     if (prior.status === "ended") {
-      return open({ sideA: prior.sideA, sideB: prior.sideB, title: prior.title, cause: normalizeString(update.note), renews: prior.id });
+      return open({ sideA: prior.sideA, sideB: prior.sideB, title: prior.title, cause: normalizeString(update.note), renews: prior.id, conflict: prior.conflict });
     }
     return save({ ...prior, status: "active", endedDate: "" });
   }
@@ -771,6 +792,12 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
   for (const update of records) {
     if (drop.has(update)) continue;
     const prior = meant(update.id);
+    // An authored stop and resumption can share a turn. Judge both against
+    // the evolving ledger below, never just the opening status.
+    if (update.scriptedTransition && ["resume","ceasefire","end"].includes(update.op)) {
+      next.push(update);
+      continue;
+    }
     if (update.op === "resume" && prior?.status === "active") continue;
     if (update.op === "ceasefire" && prior?.status === "ceasefire") continue;
     // A war that is over flaring again (its resumption, or a join against those
@@ -1144,18 +1171,38 @@ export const validatePregameWarBootstrap = ({
 
 // `limit` as in the decoder: a merged turn passes Infinity, because the cap is
 // per model answer and each segment's answer was held to it already.
-export const applyWarUpdates = ({ world, updates, events = [], stopDate = "", round = 0, limit } = {}) => {
+export const applyWarUpdates = ({ world, updates, events = [], stopDate = "", round = 0, limit, onStage } = {}) => {
   const nextWorld = normalizeWorldState(world);
   const map = warMapFromWorld(nextWorld);
   const decoded = bindWarUpdatesToEvents(updates, events, { limit });
   const appliedIds = [];
-
+  const breaches = [];
+  const resumeDue = date => {
+    if (!date) return;
+    let resumed = false;
+    for (const war of map.values()) {
+      if (war.status !== "ceasefire" || !war.truceUntil || compareGameDates(war.truceUntil, date) > 0) continue;
+      map.set(war.id, normalizeWar({...war, status:"active", lastUpdatedDate:war.truceUntil, updatedRound:round}));
+      resumed = true;
+    }
+    if (resumed) onStage?.([...map.values()]);
+  };
+  const effective = update => firstLinkedDate(update, events) || sortDate(update?.baselineDate) || sortDate(stopDate);
+  // Preserve ordinary ledger ordering. Timed transitions need the events in
+  // date order, including a truce expiring between two authored effects.
+  if (decoded.some(update => update.scriptedTransition || update.truceDays !== undefined)
+    || [...map.values()].some(war => war.truceUntil)) {
+    const dates = new Map(decoded.map(update => [update,effective(update)]));
+    decoded.sort((a,b) => compareGameDates(dates.get(a),dates.get(b)));
+  }
   for (const update of decoded) {
     const linkedEvents = linkedEventsForUpdate(update, events);
     // A Round-Zero baseline may be valid without a historical event card. In
     // that one transport, gameplay.js carries the canonical transition date as
     // baselineDate. Normal-turn records never have it and remain event-dated.
-    const date = firstLinkedDate(update, events) || sortDate(update?.baselineDate) || sortDate(stopDate);
+    const date = effective(update);
+    resumeDue(date);
+    const prior = map.get(update.id);
     const before = map.size;
     const result = applyUpdateToWarMap({ map, update, date, round, linkedEvents });
     if (result.error) {
@@ -1169,15 +1216,19 @@ export const applyWarUpdates = ({ world, updates, events = [], stopDate = "", ro
       const sideB = guaranteedDefenders({ agreements: nextWorld.agreements, wars: [...map.values()] }, war.sideA, war.sideB, date);
       if (sideB !== war.sideB) map.set(war.id, { ...war, sideB });
     }
-    // (The war it changed: a renewal's own id where it opened one.)
+    if (prior?.status === "ceasefire" && result.war.status === "active" && update.op === "resume") {
+      const actor = update.actors.length === 1 && [...prior.sideA,...prior.sideB].find(name => name.toLowerCase() === update.actors[0].toLowerCase());
+      if (actor) breaches.push(actor);
+    }
     appliedIds.push(result.war.id);
+    onStage?.([...map.values()]);
   }
-
+  resumeDue(sortDate(stopDate));
   // In the ledger's order, nothing live cut, and an ended war still named by
   // the world kept (runtime/warRecord.js normalizeWarRecords).
   const wars = normalizeWarRecords([...map.values()], { keep: referencedWarIds(nextWorld) });
 
-  return { world: { ...nextWorld, wars }, wars, appliedIds };
+  return { world: { ...nextWorld, wars }, wars, appliedIds, ...(breaches.length && { breaches }) };
 };
 
 // A war that ended lately stays in view for two rounds, so the model knows the
@@ -1221,6 +1272,8 @@ export const buildCanonicalWarContext = (world, { round = 0 } = {}) => {
   return [
     ...current.map((war) =>
       `- ${war.id} | ${war.status.toUpperCase()} | SIDE A: ${war.sideA.join(", ")} | SIDE B: ${war.sideB.join(", ")} | started ${war.startedDate || "unknown"}` +
+      (war.truceUntil ? ` | Truce expires on ${war.truceUntil}. Fighting resumes automatically unless settled.` : "") +
+      (war.conflict ? ` | Part of ${war.conflict.title}, factions ${war.conflict.pair.map(i=>String.fromCharCode(65+i)).join(" vs ")}. Updates affect this pair only.` : "") +
       (war.note ? ` | latest: ${war.note}` : ""),
     ),
     ...endedLines,

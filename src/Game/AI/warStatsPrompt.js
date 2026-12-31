@@ -221,13 +221,17 @@ export const PEACE_ANSWERS_FIELD = "peaceAnswers";
 //   form      "line": a one-on-one reply's hidden PEACE line; "field": a group
 //             chat's peaceAnswers field
 export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line" } = {}) => {
-  const war = warBetween(world?.wars, speaker, player);
-  if (!war || !clean(speaker) || !clean(player)) return "";
   const open = openOfferBetween(world?.peaceOffers, speaker, player);
+  const war = open?.terms.coalition ? world.wars?.find(row => row.id === open.warId) : warBetween(world?.wars, speaker, player);
+  if (!war || !clean(speaker) || !clean(player)) return "";
   const lines = [];
-  if (open?.terms.ceasefire) {
+  if (open?.terms.coalition) {
+    lines.push(player + " asks for your signature in " + war.title + " (" + describeTerms(open.terms)
+      + "). Accept or decline for your country alone. All belligerents must sign this turn before fighting stops.");
+  } else if (open?.terms.ceasefire) {
     lines.push(fold(open.from) === fold(player)
-      ? player + " proposes a ceasefire only. Acceptance stops fighting immediately without settling the war or changing control."
+      ? player + " proposes a ceasefire only. Acceptance stops fighting immediately without settling the war or changing control." + (open.terms.days ? " Duration in days: " + open.terms.days : "")
+
       : speaker + " has offered a ceasefire. Only the player can accept it.");
   } else if (open && fold(open.from) === fold(player)) {
     const ground = groundReader(world)(war.id, speaker);

@@ -49,7 +49,7 @@ function CountedTextarea({current,common,finish,maxLength}) {
     <CharacterLimitCounter length={length} limit={maxLength} mutedColor="var(--oh-grey-muted)" warningColor="#f87171" warnAtLimit style={{alignSelf:"flex-end"}}/>
   </>;
 }
-function TextField({label,value,update,maxLength,multiline=false,numeric=false,disabled=false,minimum,maximum}) {
+function TextField({label,value,update,maxLength,multiline=false,numeric=false,disabled=false,minimum,maximum,placeholder}) {
   const current=value??"";
   const finish=event=>{
     const input=event.currentTarget,raw=input.value;
@@ -58,7 +58,7 @@ function TextField({label,value,update,maxLength,multiline=false,numeric=false,d
     if(numeric&&next!==undefined&&(!Number.isFinite(next)||(minimum!==undefined&&next<minimum)||(maximum!==undefined&&next>maximum))){input.value=current;return;}
     if(!update(next))input.value=current;
   };
-  const common={defaultValue:current,disabled,maxLength,onBlur:finish};
+  const common={defaultValue:current,disabled,maxLength,placeholder,onBlur:finish};
   return <label className="oh-ads-field"><span>{label}</span>{multiline?<CountedTextarea key={String(current)} current={current} common={common} finish={finish} maxLength={maxLength}/>:<input key={String(current)} {...common} type={numeric?"number":"text"} min={minimum} max={maximum} step={numeric?"any":undefined} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>}</label>;
 }
 function CompositionFields({row,patch,readOnly,sections,compositionForMode}){
@@ -131,7 +131,7 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
         {row.kind!=="index"&&row.kind!=="composition"&&<><div className="oh-ads-subhead">Display formatting</div><div className="oh-ads-two">
           {field(uiString("Prefix"),"prefix",{maxLength:12})}{field(uiString("Suffix / unit"),"suffix",{maxLength:24})}{field(uiString("Decimals"),"decimals",{numeric:true,minimum:0,maximum:4})}
           <label className="oh-ads-check"><input type="checkbox" disabled={readOnly} checked={Boolean(row.compact)} onChange={e=>patch("compact",e.target.checked)}/>Compact K/M/B/T</label>
-          {field(uiString("Minimum"),"minimum",{numeric:true,disabled:readOnly||native})}{field(uiString("Maximum"),"maximum",{numeric:true,disabled:readOnly||native})}
+          {field(uiString("Minimum"),"minimum",{numeric:true,disabled:readOnly||native,placeholder:native?uiString("unbounded"):undefined})}{field(uiString("Maximum"),"maximum",{numeric:true,disabled:readOnly||native,placeholder:native?uiString("unbounded"):undefined})}
         </div></>}
         <div className="oh-ads-subhead">{uiString("Instructions for the AI")}</div>
         {field(native?uiString("Description"):uiString("How is this statistic determined?"),"description",{multiline:true,maxLength:MAX_STAT_DESCRIPTION_CHARS})}

@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { frontLimitOf, volunteerLimitOf } from "../../runtime/warfareLimits.js";
 import { formDiffers } from "../../runtime/editorForm.js";
 import { TECHNOLOGY_WEIGHT_MODERN, WAR_MECHANICS, warCapabilitiesOf, warSettingsOf } from "../../runtime/warSettings.js";
 import { compactWarSettings, warNumberText, withWarMechanic, withWarNumber, withWarSettings } from "./scenarioWarSettings.js";
@@ -113,4 +114,25 @@ test("sustained combat is an explicit scenario choice that can be cleared", asyn
   const on = withWarSettings(null, { sustainedCombat: true });
   assert.equal(warSettingsOf({ warSettings: JSON.parse(JSON.stringify(on)) }).sustainedCombat, true);
   assert.equal(withWarSettings(on, { sustainedCombat: false }), null);
+});
+
+test("front and volunteer limits survive compact forms, isolated changes, resets and legacy saves",()=>{
+  assert.equal(frontLimitOf({}),12);
+  assert.equal(volunteerLimitOf({}),3);
+  assert.equal(compactWarSettings({frontLimit:12,volunteerLimit:3}),null);
+  for (const [frontLimit,volunteerLimit] of [[1,0],[32,64],[19,5]]) {
+    const limits=withWarSettings(null,{frontLimit,volunteerLimit});
+    const edited=withWarMechanic(limits,"weather",false);
+    const world={warSettings:JSON.parse(JSON.stringify(edited))};
+    const settings=warSettingsOf(world);
+    assert.deepEqual([frontLimitOf(world),volunteerLimitOf(world)],[frontLimit,volunteerLimit]);
+    assert.deepEqual([settings.frontLimit,settings.volunteerLimit],[frontLimit,volunteerLimit]);
+    assert.equal(settings.mechanics.weather,false);
+    assert.equal(withWarSettings(limits,{frontLimit:null,volunteerLimit:null}),null);
+    assert.equal(withWarSettings(limits,{frontLimit:null}).volunteerLimit,volunteerLimit);
+  }
+  assert.equal(compactWarSettings({frontLimit:33,volunteerLimit:65}),null);
+  for (const value of [-1,null,false,"0",2.5,NaN]) {
+    assert.equal(compactWarSettings({frontLimit:value,volunteerLimit:value}),null);
+  }
 });

@@ -60,6 +60,23 @@ test("army, custom type, air inventory and fleet posture survive a single scenar
  assert.equal(world.units.length,0);
  assert.ok(planRoomSave(world,world,{...draft,units:draft.units.slice(1)}).error);
 });
+test("a third side keeps its army and reserves through War Room edits and save",()=>{
+ const tri={...front,sides:[["Borduria"],["C"],[ownerCode]],troops:[5,5,5],stance:["hold","hold","hold"],generals:[[],[],[]]};
+ const context={...world,ownerCodes:[...world.ownerCodes,"C"],polityOverrides:{...world.polityOverrides,C:{name:"C"}},scenarioFronts:[tri]};
+ const assigned=attachArmy(tri,2,army);
+ const draft={...makeDraft(),scenarioFronts:[assigned]};
+ assert.deepEqual(assigned.armies,[[],[],[army]]);
+ assert.deepEqual(assigned.deployment,[null,null,{mode:"fill",ids:army.ids}]);
+ assert.deepEqual(availableLandUnits(draft,0,0,ownerCode),[]);
+ assert.deepEqual(availableLandUnits(draft,0,2,ownerCode).map(u=>u.id),army.ids);
+ const saved=planRoomSave(context,context,draft);
+ assert.equal(saved.error,undefined);
+ assert.deepEqual(saved.worldPatch.scenarioFronts,[assigned]);
+ const detached=detachUnits(assigned,2,army.ids);
+ assert.deepEqual(detached.deployment,[null,null,{mode:"fill",ids:[]}]);
+ assert.equal(detached.armies,undefined);
+ assert.deepEqual(assigned.armies[2],[army]);
+});
 test("transfers retain IDs, changing the last assignment keeps an explicit reserve",()=>{
  const draft=makeDraft(), first=draft.scenarioFronts[0];
  assert.equal(availableLandUnits(draft,2,0,ownerCode).length,0);

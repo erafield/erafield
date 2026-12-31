@@ -2,7 +2,7 @@
 import {validateStartingArmies} from "../../runtime/startingArmies.js";
 import {formDiffers} from "../../runtime/editorForm.js";
 import {collectScenarioPoliticalPolities} from "../../runtime/scenarioPolities.js";
-import {normalizeScenarioFronts,MAX_SCENARIO_FRONTS,SCENARIO_STANCES} from "../../runtime/fronts/scenarioFronts.js";
+import {normalizeScenarioFronts,MAX_SCENARIO_FRONTS,MAX_SCENARIO_SIDES,scenarioFrontCost,scenarioFrontLimit,SCENARIO_STANCES} from "../../runtime/fronts/scenarioFronts.js";
 import {MAX_SIDE_MEMBERS,MAX_NAMED_TROOPS,MAX_TROOPS_PER_SIDE,MAX_COMMANDS,BATTLEFIELD_NAME_MAX,GENERAL_NAME_MAX} from "../../runtime/fronts/constants.js";
 import {DEPLOY_FORMS} from "../../runtime/fronts/swarms.js";
 import {normalizeUnitTypes} from "../../runtime/unitTypes.js";
@@ -21,7 +21,58 @@ export const eligibleStartingUnit=(unit,members)=>Boolean(unit&&typeof unit.id==
  ["infantry","armor","artillery","garrison"].includes(unit.type)&&members.some(name=>fold(name)===fold(unit.ownerCode??unit.owner))&&
  Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)&&startingUnitPoint(unit.lng,unit.lat));
 
+export const startingFrontUsage=rows=>rows.reduce((total,row)=>total+scenarioFrontCost(row),0);
+export const frontSideLabel=index=>["Side A","Side B","Side C","Side D","Side E","Side F"][index];
+export function allocationShortage(front,index){
+ const plan=front.deployment?.[index],minimum=front.sides.length-1;
+ if(plan?.mode==="placed")return plan.ids?.length<minimum;
+ return front.troops[index]<minimum&&(front.troops[index]>0||plan?.mode==="fill");
+}
+
+// All parallel lists share the same side index. Adding or removing a side
+// keeps its allies, orders, named formations and army commands together.
+const sideDefaults={sides:[],troops:0,stance:"hold",generals:[],forms:"",deployment:null,armies:[]};
+export function addFrontSide(front){
+ if(!front.war||front.sides.length>=MAX_SCENARIO_SIDES)return front;
+ const next={...front};
+ for(const [field,empty] of Object.entries(sideDefaults)){
+  if(front[field])next[field]=[...front[field],Array.isArray(empty)?[]:empty];
+ }
+ return next;
+}
+export function removeFrontSide(front,index){
+ if(front.sides.length<=2||!Number.isInteger(index)||!front.sides[index])return front;
+ const next={...front};
+ for(const field of Object.keys(sideDefaults)){
+  if(front[field])next[field]=front[field].filter((_,i)=>i!==index);
+ }
+ if(!next.forms?.some(Boolean))delete next.forms;
+ if(!next.deployment?.some(Boolean))delete next.deployment;
+ if(!next.armies?.some(rows=>rows.length))delete next.armies;
+ return next;
+}
+
+// A multi-sided conflict owns every hostile pairing between its sides.
+// Duplicate pairs would leave opening orders and map assignments ambiguous.
+function overlappingPair(fronts){
+ const pairs=[];
+ for(const front of fronts){
+  if(!Array.isArray(front?.sides)||!front.sides.every(Array.isArray))continue;
+  const sides=front.sides.map(side=>new Set(side.map(fold)));
+  const overlaps=(left,right)=>{for(const name of left)if(right.has(name))return true;return false;};
+  for(let i=0;i<sides.length;i++)for(let j=i+1;j<sides.length;j++){
+   const a=sides[i],b=sides[j],exclusive=sides.length>2||Boolean(front.deployment||front.armistice);
+   if(pairs.some(pair=>(exclusive||pair.exclusive)&&(
+    overlaps(a,pair.a)&&overlaps(b,pair.b)||overlaps(a,pair.b)&&overlaps(b,pair.a)
+   )))return true;
+   pairs.push({a,b,exclusive});
+  }
+ }
+ return false;
+}
+
 function deploymentIssue(fronts,units){
+ if(overlappingPair(fronts))return "Each pair of opposing polities needs its own front. Remove the duplicate pairing.";
  const claimed=new Set(),byId=new Map(),duplicates=new Set();
  for(const unit of units){
   if(byId.has(unit?.id))duplicates.add(unit?.id);
@@ -29,16 +80,13 @@ function deploymentIssue(fronts,units){
  }
  for(const front of fronts){
   if(!front?.deployment)continue;
-  if(!Array.isArray(front.deployment)||front.deployment.length!==2||!Array.isArray(front.troops)||!Array.isArray(front.sides)||front.sides.length!==2||!front.sides.every(Array.isArray))return "Review the formation assignments.";
-  // The engine addresses a starting front by its opposing polities. Two
-  // authored plans on the same border cannot be resolved independently.
-  const overlaps=(left,right)=>Array.isArray(right)&&left.some(name=>right.some(other=>fold(name)===fold(other)));
-  if(fronts.some(other=>other!==front&&[0,1].some(side=>overlaps(front.sides[0],other?.sides?.[side])&&overlaps(front.sides[1],other?.sides?.[1-side]))))return "Use one starting front for each pair of opposing polities when assigning formations.";
+  if(!Array.isArray(front.sides)||!front.sides.every(Array.isArray)||!Array.isArray(front.deployment)||front.deployment.length!==front.sides.length||!Array.isArray(front.troops))return "Review the formation assignments.";
   let total=0;
   for(const [side,plan] of front.deployment.entries()){
    if(!plan)continue;
    if(!["placed","fill"].includes(plan.mode)||!Array.isArray(plan.ids))return "Review the formation assignments.";
-   if(plan.mode==="placed"&&!plan.ids.length)return "Select at least one formation for placed units only.";
+   if(plan.mode==="placed"&&allocationShortage(front,side))return "Select at least one formation for each opposing side or choose Fill to total.";
+   if(front.sides.length>2&&plan.mode==="placed"&&front.troops[side]!==plan.ids.length)return "The placed formation count must match the selected force.";
    if(plan.mode==="fill"&&(!front.troops[side]||plan.ids.length>front.troops[side]))return "Set a formation total at least as large as the selected force.";
    total+=plan.ids.length;
    if(total>MAX_NAMED_TROOPS)return "This front has too many named formations.";
@@ -53,32 +101,41 @@ function deploymentIssue(fronts,units){
  return "";
 }
 export function frontDraftIssue(rows,world){
- if(rows.length>MAX_SCENARIO_FRONTS)return "The starting front limit has been reached.";
+ if(rows.length>MAX_SCENARIO_FRONTS||startingFrontUsage(rows)>scenarioFrontLimit(world))return "Too many starting fronts. Increase the front limit in Warfare rules or remove a front.";
  const countries=new Set(startingMilitaryCountries(world,true).map(p=>fold(p.code)));
  for(const front of rows){
-  if(!front||!Array.isArray(front.sides)||front.sides.length!==2||front.sides.some(side=>!Array.isArray(side)||!side.length))return "Each front needs a polity on both sides.";
+  if(!Array.isArray(front?.sides)||front.sides.length<2||front.sides.length>MAX_SCENARIO_SIDES||front.sides.some(side=>!Array.isArray(side)||!side.length))return "Choose at least one polity for each side.";
+  const count=front.sides.length;
   const members=front.sides.flat().map(fold);
-  if(new Set(members).size!==members.length)return "A polity cannot appear on both sides or be repeated.";
+  if(new Set(members).size!==members.length)return "A polity can belong to only one side of a conflict.";
   if(members.some(p=>!countries.has(p)))return "Every front participant must be active and hold territory on the scenario map.";
-  if(front.sides.some(side=>side.length>(front.war?MAX_SIDE_MEMBERS:1)))return "A fortified border must have exactly one polity on each side.";
+  if(!front.war&&(count!==2||front.sides.some(side=>side.length!==1)))return "A fortified border must have exactly one polity on each side.";
+  if(front.sides.some(side=>side.length>MAX_SIDE_MEMBERS))return "This side has too many allies.";
   if(typeof front.name!=="string"||front.name.length>BATTLEFIELD_NAME_MAX)return "The front name is too long.";
-  if(!Array.isArray(front.troops)||front.troops.length!==2||front.troops.some(n=>!Number.isInteger(n)||n<0||n>MAX_TROOPS_PER_SIDE))return "Review the initial formation counts.";
-  if(!Array.isArray(front.stance)||front.stance.length!==2||front.stance.some(s=>!SCENARIO_STANCES.includes(s)||!front.war&&s==="advance"))return "Review the starting orders for each side.";
-  if(front.forms&&(!Array.isArray(front.forms)||front.forms.length!==2||front.forms.some(f=>f!==""&&!DEPLOY_FORMS.includes(f))))return "Review the deployment form for each side.";
-  if(!Array.isArray(front.generals)||front.generals.length!==2||front.generals.some(g=>!Array.isArray(g)||g.length>MAX_COMMANDS||g.some(n=>typeof n!=="string"||n.length>GENERAL_NAME_MAX)))return "Review the commander names.";
+  if(!Array.isArray(front.troops)||front.troops.length!==count||front.troops.some(n=>!Number.isInteger(n)||n<0||n>MAX_TROOPS_PER_SIDE))return "Review the initial formation counts.";
+  if(!Array.isArray(front.stance)||front.stance.length!==count||front.stance.some(s=>!SCENARIO_STANCES.includes(s)||(!front.war||front.armistice)&&s==="advance"))return "Review the starting orders for each side.";
+  if(front.forms&&(!Array.isArray(front.forms)||front.forms.length!==count||front.forms.some(f=>f!==""&&!DEPLOY_FORMS.includes(f))))return "Review the deployment form for each side.";
+  if(!Array.isArray(front.generals)||front.generals.length!==count||front.generals.some(g=>!Array.isArray(g)||g.length>MAX_COMMANDS||g.some(n=>typeof n!=="string"||n.length>GENERAL_NAME_MAX)))return "Review the commander names.";
+  if(front.troops.some((_,i)=>front.deployment?.[i]?.mode!=="placed"&&allocationShortage(front,i)))return "Allow at least one formation per opposing side or choose Automatic allocation.";
  }
  const units=militaryList(world,"units");
  return deploymentIssue(rows,units)||rows.map(row=>validateStartingArmies(row,units)).find(Boolean)||"";
 }
-export function peaceTransition(front,acceptOrderChange=false){
- if(front.sides.some(side=>side.length>1))return {error:"Remove extra allies before changing this war to a fortified border."};
- if(front.stance.includes("advance")&&!acceptOrderChange)return {confirmation:true};
- return {front:{...front,war:false,stance:front.stance.map(s=>s==="advance"?"hold":s)}};
+export function peaceTransition(front,acceptOrderChange=false,armistice=false){
+ if(!armistice&&front.sides.length!==2)return {error:"Remove extra sides before changing this war to a fortified border."};
+ if(!armistice&&front.sides.some(side=>side.length>1))return {error:"Remove extra allies before changing this war to a fortified border."};
+ const executing=front.armies?.some(rows=>rows.some(army=>army.execute));
+ if(!acceptOrderChange&&(executing||front.stance.includes("advance")))return {confirmation:true};
+ const border={...front,war:armistice,armistice,stance:front.stance.map(s=>s==="advance"?"hold":s)};
+ if(executing)border.armies=front.armies.map(rows=>rows.map(army=>army.execute?{...army,execute:false}:army));
+ return {front:border};
 }
 export function planStartingFrontSave(world,baseline,draft){
  if(formDiffers(militaryList(world,"scenarioFronts"),baseline))return {error:"Starting fronts changed outside this editor. Discard and reopen before saving."};
  const original=startingFrontsDraft(baseline);
- if(world?.scenarioFronts!=null&&!Array.isArray(world.scenarioFronts)||original.length!==baseline.length||baseline.some((f,i)=>f.deployment&&formDiffers(f.deployment,original[i].deployment)))return {error:"Existing starting front data contains unsupported records. No records were replaced."};
+ const unsupported=baseline.some((f,i)=>f?.sides?.length>MAX_SCENARIO_SIDES||f?.sides?.length>2&&original[i]?.sides.length!==f.sides.length||
+  f?.deployment&&formDiffers(f.deployment,original[i]?.deployment));
+ if(world?.scenarioFronts!=null&&!Array.isArray(world.scenarioFronts)||original.length!==baseline.length||unsupported)return {error:"Existing starting front data contains unsupported records. No records were replaced."};
  const error=frontDraftIssue(draft,world);
  if(error)return {error};
  const fronts=normalizeScenarioFronts(draft);

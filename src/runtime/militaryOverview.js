@@ -195,7 +195,7 @@ export function militaryOverview(world, name, { date, startDate, round, viewer, 
   }
   return {
     country, profile, readiness: militaryReadinessOf(world, country, lookup),
-    ...(base && { modifiers, effects: calendar.effects(country, date),
+    ...(base && { modifiers, effects: calendar.effects(country, date), baselinePower: base.power,
       baseline: { ...base.figures, readiness: militaryReadinessOf(ratings, country, raw) } }),
     forces: visible ? forcesOf(world, country, isCanonicalGameDate(date) ? date : null, lookup, actor, startDate, round) : null,
   };

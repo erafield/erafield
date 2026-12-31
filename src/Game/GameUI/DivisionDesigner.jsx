@@ -3,8 +3,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ARMS, ROLES, SUPPORTS, KITS, availableDesign, campaignDesigns, designList, designTitle,
   editDesign, kitScale, pattern, typeForDesign } from "../../runtime/fronts/divisionDesigns.js";
-import { formationPlan } from "../../runtime/fronts/recruitment.js";
-import { mayFieldUnitType, unitFigures } from "../../runtime/unitTypes.js";
+import { divisionRatings } from "../../runtime/fronts/recruitment.js";
+import { mayFieldUnitType } from "../../runtime/unitTypes.js";
 import { divisionUpkeep } from "../../runtime/militaryModifiers.js";
 import "./divisionDesigner.css";
 
@@ -66,8 +66,7 @@ export default function DivisionDesigner({world, owner, initial, editor=false, m
     setDraft(row ?? standard(arms[0] ?? "infantry"));
     confirm(false);warn("");
   };
-  const plan=formationPlan(draft);
-  const figures=unitFigures(types,draft);
+  const {plan,attack,defence,speed}=divisionRatings(draft,types);
   const type=typeForDesign(types,draft,owner);
   const scale=kitScale(draft);
   const needs = divisionEquipment(settings, owner, draft, plan);
@@ -119,15 +118,15 @@ export default function DivisionDesigner({world, owner, initial, editor=false, m
         <small>Per division</small>
         <h3 data-no-translate>{designTitle(draft.design) || type?.name || (draft.base==="armor" ? mobileArm : labels[draft.base])}</h3>
         <div className="efd-rating">
-          <div><strong>{Math.round(plan.attackRating*figures.attack)}</strong>Attack</div>
-          <div><strong>{Math.round(plan.defenceRating*figures.toughness)}</strong>Defence</div>
+          <div><strong>{attack}</strong>Attack</div>
+          <div><strong>{defence}</strong>Defence</div>
         </div>
         <dl>
           <dt>Training</dt><dd>{plan.days} days</dd>
           <dt>War resources</dt><dd>{plan.reserve}</dd>
           {settings.mechanics.supply && <><dt>Upkeep per 30 days</dt><dd>{Number(divisionUpkeep(plan.monthly, effects).toFixed(2))}</dd></>}
           <dt>Kit vs standard</dt><dd>{scale*100}%</dd>
-          {type && <><dt>Movement</dt><dd>{Math.round(figures.speed*100)}%</dd></>}
+          {type && <><dt>Movement</dt><dd>{Math.round(speed*100)}%</dd></>}
         </dl>
         <p>A heavier loadout raises attack and defence. It also takes longer to train and costs more to equip.</p>
         {needs.length > 0 && <>

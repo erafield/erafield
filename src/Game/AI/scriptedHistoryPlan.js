@@ -4,7 +4,7 @@ import { scriptedIncumbentMatches } from "../../runtime/scriptedPoliticalOutcome
 import { compileImpactRows, isScriptedOfficeImpact, normalizeImpactRows } from "../../../server/scriptedImpacts.js";
 import {
   evaluateScriptedEventConditions, eventWithSelectedOutcome, historyRecord, normalizeScriptedEventState,
-  planScriptedEvents, referencedScriptedEventIds, resolveScriptedPolityIdentity,
+  planScriptedEvents, referencedScriptedEventIds, requiresPlayerConsent, resolveScriptedPolityIdentity,
 } from "./scriptedEventResolution.js";
 
 const history = event => event.trigger?.mode === "history";
@@ -54,17 +54,26 @@ const candidateFor = (event, world, playerPolities, state) => {
     && !evaluateScriptedEventConditions(trigger, world, { playerPolities, scriptedEventState: state }).matched) {
     return { skip: "conditions" };
   }
+  if (requiresPlayerConsent(event, world, event.date, playerPolities)) return { skip: "player-consent" };
   if (!incumbentsMatch(event, world)) return { skip: "incumbent" };
   if (!list(event.outcomes).length) return { candidate: event };
-  const outcomes = positive(event).filter(branch => incumbentsMatch(branch, world));
+  const outcomes = positive(event).filter(branch => incumbentsMatch(branch, world)
+    && !requiresPlayerConsent(branch, world, event.date, playerPolities));
   return outcomes.length ? { candidate: { ...event, outcomes } } : { skip: "no-outcomes" };
 };
 
 // Transport and evidence validation belong to the judge. Require a complete
 // result here as well, so no missing branch ever becomes an implicit 'no'.
 const checked = (candidate, answer) => {
-  const valid = value => ["justified", "contradicted", "insufficient"].includes(value?.verdict);
-  if (!valid(answer) || positive(candidate).some(branch => !valid(answer.outcomes?.[branch.id]))) {
+  const valid = (value, blocker) => {
+    if (!["justified", "contradicted", "insufficient"].includes(value?.verdict)) return false;
+    const refs = value.blockerRefs;
+    if (!blocker?.trim()) return refs === undefined;
+    return Array.isArray(refs) && refs.length <= 3 && new Set(refs).size === refs.length
+      && refs.every(ref => typeof ref === "string" && ref.trim() && ref.length <= 240);
+  };
+  if (!valid(answer, candidate.trigger.blocker)
+    || positive(candidate).some(branch => !valid(answer.outcomes?.[branch.id], branch.blocker))) {
     throw new Error("Incomplete scripted history decision.");
   }
   return historyRecord(answer);
@@ -76,13 +85,17 @@ const negative = (event, key, disposition, verdict = {}) => ({
 });
 
 const decide = (candidate, verdict, key, options) => {
+  if (verdict.blockerRefs?.length) return negative(candidate, key, "blocked", verdict);
   if (verdict.verdict !== "justified") return negative(candidate, key, verdict.verdict, verdict);
-  const outcomes = positive(candidate).filter(branch => verdict.outcomes[branch.id].verdict === "justified");
+  const outcomes = positive(candidate).filter(branch => {
+    const decision = verdict.outcomes[branch.id];
+    return decision.verdict === "justified" && !decision.blockerRefs?.length;
+  });
   if (list(candidate.outcomes).length && !outcomes.length) return negative(candidate, key, "no-outcomes", verdict);
   // All eligibility predicates have already run. Use the existing native
   // percentage and weighted picker without changing any authored definitions.
   const beat = { ...candidate, trigger: { mode: "rules", percent: candidate.trigger.percent }, outcomes };
-  const receipt = planScriptedEvents([beat], { random: options.random }).pendingState[beat.id];
+  const receipt = planScriptedEvents([beat], { world: options.world, playerPolities: options.playerPolities, random: options.random }).pendingState[beat.id];
   return { ...receipt, mode: "history", history: { ...verdict, key, disposition: receipt.outcome === "fired" ? "fired" : "chance" },
     ...(outcomes.length ? { effectiveWeights: Object.fromEntries(outcomes.map(row => [row.id, row.weight])) } : {}) };
 };
@@ -202,7 +215,7 @@ export const planHistoryEvents = async (input, options = {}) => {
       }
       const verdicts = batch.map(({ candidate }) => checked(candidate, answers?.[candidate.id]));
       for (const [index, { candidate, key }] of batch.entries()) {
-        await save(candidate, key, decide(candidate, verdicts[index], key, { random }));
+        await save(candidate, key, decide(candidate, verdicts[index], key, { world, playerPolities, random }));
       }
       await onPending?.({ ...pending });
     }

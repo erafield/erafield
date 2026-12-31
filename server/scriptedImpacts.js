@@ -38,6 +38,9 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "military_modifier", label: "Change a military modifier", fields: ["polity", "modifierId", "operation"], required: ["polity", "modifierId", "operation"] },
   { type: "start_war", label: "Start a war", fields: ["actor", "opponent", "warTitle"], required: ["actor", "opponent"] },
   { type: "join_war", label: "Join an existing war", fields: ["actor", "ally", "opponent"], required: ["actor", "ally", "opponent"] },
+  { type: "ceasefire_war", label: "Agree a ceasefire", fields: ["actor", "opponent", "days"], required: ["actor", "opponent"] },
+  { type: "resume_war", label: "Resume fighting", fields: ["actor", "opponent"], required: ["actor", "opponent"] },
+  { type: "end_war", label: "Make peace", fields: ["actor", "opponent"], required: ["actor", "opponent"] },
   { type: "install_puppet", label: "Make a polity subordinate", fields: ["polity", "overlord", "kind", "loyalty", "secrecy"], required: ["polity", "overlord", "kind", "loyalty", "secrecy"] },
 ];
 
@@ -55,7 +58,16 @@ export const scriptedPoliticalRowsConflict = (left, right) => {
     && left.partyId === right.partyId
     && (left.type === right.type || left.type === "dissolve_party" || right.type === "dissolve_party");
 };
-export const isScriptedWarImpact = type => type === "start_war" || type === "join_war";
+export const scriptedWarTransition = type => type === "ceasefire_war" ? "ceasefire"
+  : type === "resume_war" ? "resume" : type === "end_war" ? "end" : "";
+export const isScriptedWarImpact = type => type === "start_war" || type === "join_war" || !!scriptedWarTransition(type);
+
+// Only a blank duration means indefinite. Preserve bad input as invalid on reload.
+const ceasefireDays = value => {
+  if (value === undefined || value === "") return undefined;
+  const n = typeof value === "number" ? value : typeof value === "string" && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 0;
+  return Number.isInteger(n) && n >= 1 && n <= 36500 ? n : 0;
+};
 export const isNativeScriptedImpact = (type) => isScriptedPoliticalImpact(type) || isScriptedWarImpact(type) || ["install_puppet", "relocate_capital", "military_modifier"].includes(type);
 export const nativeScriptedImpactRows = (beat) => [
   ...normalizeImpactRows(beat?.impactRows).map((row, index) => ({row, key: "event-" + index})),
@@ -130,7 +142,10 @@ export const normalizeImpactRow = (input) => {
   if (definition.type === "start_war") return normalizeWar(source);
   const row = { type: definition.type };
   for (const field of definition.fields) {
-    if (row.type === "join_war") row[field] = warMember(source[field]);
+    if (field === "days") {
+      const days = ceasefireDays(source.days);
+      if (days !== undefined) row.days = days;
+    } else if (isScriptedWarImpact(row.type)) row[field] = warMember(source[field]);
     else if (field === "regions") row.regions = regionList(source.regions);
     else if (field === "color") { const color = hexColor(source.color); if (color) row.color = color; }
     else if (row.type === "military_modifier" || (isScriptedPartyImpact(row.type) && ["partyId", "seats", "percent"].includes(field))) {
@@ -230,6 +245,9 @@ export const compileImpactRows = (rowsInput) => {
     case "relocate_capital":
     case "start_war":
     case "join_war":
+    case "ceasefire_war":
+    case "resume_war":
+    case "end_war":
     case "install_puppet":
     default:
       break;
@@ -270,7 +288,8 @@ export const impactRowProblems = (rowInput) => {
       seen.add(member);
     }
   }
-  if (row.type === "start_war") {
+  if (row.type === "ceasefire_war" && ceasefireDays(row.days) === 0) missing.push("days");
+  if (row.type === "start_war" || scriptedWarTransition(row.type)) {
     if (!warMember(row.actor)) missing.push("actor");
     if (!warMember(row.opponent) || warMember(row.actor) === warMember(row.opponent)) missing.push("opponent");
   }

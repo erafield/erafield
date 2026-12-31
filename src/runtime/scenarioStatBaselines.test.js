@@ -23,10 +23,18 @@ test("sparse authored custom and native readings seed exactly once and preserve 
  assert.ok(!plan.backendKeys.includes("gdp"));
  assert.ok(!plan.backendKeys.includes("budgetBalance"));
 });
+test("native opening baselines keep high growth and fiscal ratios in the country ledger", () => {
+ const native={totalPopulation:10,gdp:50,annualPopulationGrowth:100,gdpGrowth:220,publicDebt:2100,budgetBalance:-1250,inflation:5000};
+ const source={...world,startingStatBaselines:{Latvia:{native}}};
+ const sheet=seedScenarioStatBaselines(source,source,definition).countryStats.Latvia;
+ assert.equal(sheet.population.total,10);
+ assert.equal(sheet.population.annualGrowthRate,100);
+ for(const key of ["gdp","gdpGrowth","publicDebt","budgetBalance","inflation"])assert.equal(sheet.economy[key],native[key]);
+});
 test("strict baseline validation rejects invalid keys, bounds, precision, and projections",()=>{
  for(const input of [
  {Unknown:baseline.Latvia},{Former:baseline.Latvia},{Latvia:{native:{gdpPerCapita:5}}},
- {Latvia:{native:{totalPopulation:1.5}}},{Latvia:{native:{budgetBalance:101}}},
+ {Latvia:{native:{totalPopulation:1.5}}},{Latvia:{native:{budgetBalance:1e19}}},{Latvia:{native:{annualPopulationGrowth:-100.0001}}},
  {Latvia:{customStats:{nationalStability:-1}}},{Latvia:{customStats:{nationalStability:"0"}}},
  {Latvia:{customStats:{missing:1}}},{Latvia:{customStats:{nationalStability:1.23456789}}},
  {Latvia:{native:{treasuryCash:10}}}

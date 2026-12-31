@@ -3,7 +3,8 @@ import { availableSlots, callUp, rosterOf, slotId } from "./nationalRoster.js";
 import { recruitForces } from "./formationIntake.js";
 import { issueVolunteerKit } from "./fronts/groundEquipment.js";
 import { defenceRights } from "./defenceAgreements.js";
-import { foldPost as fold, modes, postPermission, postPoint } from "./foreignForcesPolicy.js";
+import { volunteerLimitOf } from "./warfareLimits.js";
+import { foldPost as fold, modes, postPermission, postPoint, postedFormations } from "./foreignForcesPolicy.js";
 import { addGameDays, diffGameDays, gameDateYear, isCanonicalGameDate } from "./gameDates.js";
 import { eraOf, kmPerDay } from "./unitMotion.js";
 import { warSettingsOf } from "./warSettings.js";
@@ -263,7 +264,9 @@ function reviewState(world,game,request,chart) {
     basis={host,kind:request.kind,order:"hold",...(request.kind==="volunteers"?{warId:rights.warId}:{})};
   }
   const limit=postingLimit(world,sender,date);
-  check(postPermission(world,unit,basis,date,limit),"No spare places under this agreement. Volunteers are limited to three divisions and their personnel equivalent across all hosts.");
+  check(postPermission(world,unit,basis,date,limit),basis.kind==="volunteers"
+    ? "Check the agreement and the national limit on volunteer divisions and personnel across all hosts."
+    : "No spare places under this agreement.");
   const {km,post:target}=travel(world,unit,basis,date,map,request.to);
   check(postPermission(world,unit,target,target.arrive,limit),"The agreement or a transit right ends before arrival.");
   return response({...post(target),status:"moving",posture:"transit"},km);
@@ -418,6 +421,10 @@ function mobilize(world,date,chart,players,readers) {
       const posted=rows(next.units).filter(u=>same(u.ownerCode,country)&&same(u.frontService?.post?.host,grant.host)
         && u.frontService.post.kind===grant.kind).length;
       let remaining=grant.limit-posted;
+      if (grant.kind==="volunteers") {
+        const assigned=postedFormations(next,country,"volunteers");
+        remaining=Math.min(remaining,volunteerLimitOf(next)-assigned.length);
+      }
       if (remaining<=0) continue;
       const points=[];
       const towns=[];

@@ -5,7 +5,7 @@ import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
 import { invalidScriptedRange, normalizeFeatureSettings, normalizeScriptedTrigger } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
-import { isScriptedWarImpact, impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
+import { isScriptedWarImpact, scriptedWarTransition, impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
 import { historyEvidencePreview, isPublicHistoryRecord } from "../AI/scriptedHistoryEvidence.js";
 import { evaluateScriptedEventConditions } from "../AI/scriptedEventResolution.js";
 import { normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
@@ -218,6 +218,14 @@ export function combineWarRows(rows) {
 
 export function warRowIssue(rows, world) {
   const wars = array(rows).filter(row => isScriptedWarImpact(row.type));
+  const transition = wars.find(row => scriptedWarTransition(row.type));
+  if (transition) {
+    if (wars.length > 1) return "Use a separate event for each change to a war.";
+    const keys = [transition.actor, transition.opponent].map(id => resolveScriptedPolityIdentity(world, id) || text(id));
+    const problems = impactRowProblems(transition);
+    if (problems.includes("days")) return "Choose 1 to 36500 whole days or leave the duration blank.";
+    return problems.length || new Set(keys).size !== 2 ? "Choose two countries on opposing sides of the same war." : "";
+  }
   const joining = wars.find(row => row.type === "join_war");
   if (joining) {
     if (wars.length > 1) return "Use a separate event for each declaration or entry into a war.";
@@ -365,9 +373,9 @@ export function scriptedSaveIssue(events, world) {
 }
 
 export function matchesScriptedEvent(event, query, labels) {
-  const fields = [event.date, event.endDate, event.title, event.text, event.trigger?.criteria];
+  const fields = [event.date, event.endDate, event.title, event.text, event.trigger?.criteria, event.trigger?.blocker];
   for (const item of [event, ...array(event.outcomes)]) {
-    fields.push(item.title, item.text, item.criteria);
+    fields.push(item.title, item.text, item.criteria, item.blocker);
     for (const row of array(item.impactRows)) {
       fields.push(scriptedImpactType(row.type)?.label);
       for (const value of Object.values(row).flat(2)) {

@@ -153,9 +153,12 @@ test("an update is a strict bounded patch, never an independent derived reading 
     { stability: 140 }, { indices: { invented: 3 } }, { economy: { gdpPerCapita: 2 } },
     { economy: { gdp: 9, unemployment: null } }, { gdpBreakdown: { agriculture: 30, industry: 30 } },
     { gdpBreakdown: { agriculture: 0, industry: 0, services: 0 } },
-    { territorialComponents: [{ geography: "Silesia" }] }, { population: { annualGrowthRate: 21 } },
-    { economy: { gdpGrowth: 101 } }, { economy: { publicDebt: -1 } },
+    { territorialComponents: [{ geography: "Silesia" }] }, { population: { annualGrowthRate: -101 } },
+    { economy: { gdpGrowth: -101 } }, { economy: { publicDebt: -1 } },
+    { economy: { inflation: -101 } }, { economy: { unemployment: 101 } },
   ]) assert.equal(statsRefreshPatch(invalid, rows), null, JSON.stringify(invalid));
+  const high = { population: { annualGrowthRate: 250 }, economy: { gdpGrowth: 500, inflation: 2750, publicDebt: 1700, budgetBalance: -1250 } };
+  assert.deepEqual(statsRefreshPatch(high, rows), high);
   assert.deepEqual(statsRefreshPatch({ country: "Prussia" }, rows), {});
 });
 

@@ -11,19 +11,19 @@ export const readDeployment=world=>({
  units:world.units??[],scenarioFronts:startingFrontsDraft(world.scenarioFronts??[]),
  warSettings:world.warSettings??null,unitTypes:world.unitTypes??[]
 });
-export const replaceSide=(pair,side,value)=>side===0?[value,pair?.[1]??null]:[pair?.[0]??null,value];
+export const replaceSide=(rows,side,value)=>Array.from({length:Math.max(rows?.length??2,side+1)},(_,i)=>i===side?value:rows?.[i]??null);
 export const unitOwner=u=>u?.ownerCode??u?.owner;
 export const editFront=(draft,index,front)=>({...draft,scenarioFronts:draft.scenarioFronts.map((row,i)=>i===index?front:row)});
 export const armyList=(front,side)=>front?.armies?.[side]??[];
 export const withArmies=(front,side,armies)=>{
- const next={...front,armies:replaceSide(front.armies??[[],[]],side,armies)};
+ const next={...front,armies:replaceSide(front.armies??front.sides.map(()=>[]),side,armies)};
  if(!next.armies.some(a=>a.length))delete next.armies;
  return next;
 };
 export function withRoster(front,side,ids,mode=front.deployment?.[side]?.mode??(front.troops[side]?"fill":"placed")){
  const full=mode==="fill";
- const deployment=replaceSide(front.deployment,side,mode&&(full||ids.length)?{mode,ids}:null);
- const total=full?Math.max(front.troops[side],ids.length,1):mode==="placed"?ids.length:front.troops[side];
+ const deployment=replaceSide(front.deployment??front.sides.map(()=>null),side,mode&&(full||ids.length)?{mode,ids}:null);
+ const total=full?Math.max(front.troops[side],ids.length,front.sides.length-1):mode==="placed"?ids.length:front.troops[side];
  const next={...front,deployment,troops:replaceSide(front.troops,side,total)};
  if(!deployment.some(Boolean))delete next.deployment;
  return next;
@@ -75,7 +75,7 @@ export function relocate(units,ids,points){
  });
 }
 export function availableLandUnits(draft,index,side,owner){
- const elsewhere=new Set(draft.scenarioFronts.flatMap((f,i)=>[0,1].flatMap(s=>i===index&&s===side?[]:f.deployment?.[s]?.ids??[])));
+ const elsewhere=new Set(draft.scenarioFronts.flatMap((f,i)=>f.sides.flatMap((_,s)=>i===index&&s===side?[]:f.deployment?.[s]?.ids??[])));
  return draft.units.filter(u=>eligibleStartingUnit(u,[owner])&&!elsewhere.has(u.id));
 }
 // Infer create/move intent from exact positions. Validate all records against the

@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyWarUpdates, decodeWarUpdates } from "../Game/AI/nativeWarLedger.js";
+import { defenceError } from "./defenceAgreements.js";
 import { normalizeUnits } from "./gameState.js";
 import { prepareFormationChanges } from "./formationChanges.js";
 import { homeContingents } from "./foreignForces.js";
@@ -214,4 +215,43 @@ test("Without population evidence non-player signatories send existing troops on
   assert.equal(sent.units[0].id,"p");
   assert.equal(sent.units[0].frontService.post.kind,"volunteers");
   assert.equal(advanceForeignForces({...w,units:[]},game.gameDate,chart,{players:["Aland"]}).units.length,0);
+});
+
+test("the scenario volunteer ceiling governs AI and manual dispatch, combined personnel and returns",()=>{
+  const six={...world(),warSettings:{volunteerLimit:6,menPerCounter:10000},
+    agreements:[treaty({...mission,volunteers:6})],
+    units:Array.from({length:7},(_,i)=>unit("p"+i))};
+  const sent=advanceForeignForces(six,game.gameDate,chart,{players:["Aland"]});
+  assert.equal(sent.units.filter(u=>u.frontService.post?.kind==="volunteers").length,6);
+  assert.equal(advanceForeignForces({...six,warSettings:{volunteerLimit:0}},game.gameDate,chart,{players:["Aland"]}).units.filter(u=>u.frontService.post).length,0);
+  const posted=Array.from({length:4},(_,i)=>({...hostPost(),id:"a"+i}));
+  const homeward={...hostPost("return",{warId:"elsewhere",host:"Other"}),id:"r"};
+  const partial={...six,units:[unit(),...posted,homeward]};
+  assert.equal(move(partial).units[0].frontService.post.kind,"volunteers");
+  const extra={...hostPost("volunteers",{warId:"elsewhere",host:"Other"}),id:"b"};
+  assert.throws(()=>move({...partial,units:[...partial.units,extra]}));
+  const large=unit("p",{frontService:{kind:"home",personnel:10001}});
+  assert.throws(()=>move({...partial,units:[large,...posted,homeward]}));
+  assert.throws(()=>move({...partial,warSettings:{volunteerLimit:0}}));
+  const battle=fight(hostPost(),{warSettings:six.warSettings,agreements:six.agreements});
+  assert.equal(battle.battlefields[0].named.find(r=>r.unitId==="p")?.sender,"Poland");
+});
+
+test("different fronts of one war cannot turn a combatant into a volunteer or allow backing rival sides",()=>{
+  const edge=(id,pair,a,b)=>({id,status:"active",conflict:{id:"civil",pair},sideA:[a],sideB:[b]});
+  const first=edge("war-1",[0,1],"Aland","Borduria");
+  const second=edge("war-2",[1,2],"Borduria","Celand");
+  const third=edge("war-3",[0,2],"Aland","Celand");
+  const base={...world(),wars:[first,second,third]};
+  const grant=(host,id)=>treaty({volunteers:1,warId:id},host);
+  assert.equal(defenceError(base,grant("Celand","war-2")),"volunteer-side");
+  const combatant={...base,wars:[first,{...second,sideB:["Poland"]}]};
+  assert.throws(()=>move(combatant));
+  assert.equal(defenceError(combatant,base.agreements[0]),"defence-war");
+  const assigned=(host,warId)=>({...hostPost("volunteers",{host,warId}),id:"v"});
+  const withOther=(host,id)=>({...base,units:[unit(),assigned(host,id)]});
+  assert.throws(()=>move(withOther("Celand","war-2")));
+  assert.equal(move(withOther("Aland","war-3")).units[0].frontService.post.kind,"volunteers");
+  const engaged=fight(hostPost(),{wars:combatant.wars});
+  assert.ok(!engaged.battlefields.some(b=>b.named.some(n=>n.unitId==="p")));
 });

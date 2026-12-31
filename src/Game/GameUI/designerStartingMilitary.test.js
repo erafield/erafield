@@ -5,7 +5,7 @@ import {normalizeUnitTypes} from "../../runtime/unitTypes.js";
 import {deploymentMapIntent,startingUnitStrength,startingUnitMovePatch,startingUnitTypePatch,startingUnitEdit} from "../../runtime/startingUnitAuthoring.js";
 import {renamePolityInWorld,reconcileMapPolityAuthoringOps} from "../../../server/polityRename.js";
 import {patchRowStep} from "../../Editor/documentUndo.js";
-import {startingMilitaryCountries,startingFrontsDraft,planStartingFrontSave,peaceTransition,planDeploymentSave,deploymentDraft,applyDeploymentPlacement,planDeploymentDraftSave} from "./designerStartingMilitary.js";
+import {addFrontSide,removeFrontSide,startingFrontUsage,startingMilitaryCountries,startingFrontsDraft,planStartingFrontSave,peaceTransition,planDeploymentSave,deploymentDraft,applyDeploymentPlacement,planDeploymentDraftSave} from "./designerStartingMilitary.js";
 
 const front={...blankScenarioFront(),name:"Border",sides:[["A"],["B","C"]],troops:[42,0],stance:["advance","hold"],generals:[["First","Second"],["Third"]],forms:["front","swarm"]};
 const types=normalizeUnitTypes([{id:"guards",name:"Guards",base:"infantry",owners:["A"]}]);
@@ -26,10 +26,59 @@ test("front authoring validates active territorial participants and native alloc
  for(const invalid of [{...front,sides:[["A"],[]]},{...front,sides:[["A"],["A"]]},{...front,sides:[["Landless"],["B"]]},{...front,troops:[401,1]},{...front,war:false}]){
   assert.ok(planStartingFrontSave(world,world.scenarioFronts,[invalid]).error);
  }
- assert.ok(planStartingFrontSave(world,world.scenarioFronts,Array(9).fill(front)).error);
+ assert.ok(planStartingFrontSave(world,world.scenarioFronts,Array(13).fill(front)).error);
  assert.ok(planStartingFrontSave({...world,scenarioFronts:[]},world.scenarioFronts,[front]).error);
  assert.deepEqual(planStartingFrontSave(world,world.scenarioFronts,[]).worldPatch,{scenarioFronts:[]});
  assert.deepEqual(planStartingFrontSave({},[],[]).worldPatch,{scenarioFronts:[]});
+});
+test("front capacity counts every opposing pair and honours the scenario setting",()=>{
+ const codes=Array.from({length:34},(_,i)=>"Nation "+(i+1));
+ const setup={ownerCodes:codes,polityOverrides:Object.fromEntries(codes.map(name=>[name,{name}]))};
+ const rows=codes.slice(1).map(code=>({...blankScenarioFront(),sides:[[codes[0]],[code]]}));
+ const save=(n,frontLimit)=>planStartingFrontSave({...setup,warSettings:{frontLimit}},[],rows.slice(0,n));
+ assert.equal(save(9).worldPatch.scenarioFronts.length,9);
+ assert.equal(save(12).worldPatch.scenarioFronts.length,12);
+ assert.match(save(13).error,/front limit/);
+ assert.equal(save(32,32).worldPatch.scenarioFronts.length,32);
+ assert.match(save(33,32).error,/front limit/);
+ const tri={...addFrontSide(rows[0]),sides:[[codes[0]],[codes[1]],[codes[2]]]};
+ const mixed=[tri,rows[2]];
+ assert.equal(startingFrontUsage(mixed),4);
+ assert.match(planStartingFrontSave({...setup,warSettings:{frontLimit:3}},[],mixed).error,/front limit/);
+ assert.equal(planStartingFrontSave({...setup,warSettings:{frontLimit:4}},[],mixed).worldPatch.scenarioFronts.length,2);
+});
+test("multi-sided wars keep every side's orders, assignments and commands together",()=>{
+ const third={...other,ownerCode:"C",id:"placed-3"};
+ const context={...world,units:[...world.units,third]};
+ const troops=[42,0,2],generals=[...front.generals,["Dawn"]],stance=["advance","hold","dig in"];
+ const deployment=[null,null,{mode:"fill",ids:[third.id]}];
+ const armies=[[],[],[{id:"east",name:"East",general:"Dawn",ids:[third.id]}]];
+ const tri={...addFrontSide(front),sides:[["A"],["B"],["C"]],troops,generals,stance,deployment,armies};
+ const save=(...rows)=>planStartingFrontSave(context,[front],rows);
+ const saved=save(tri);
+ assert.equal(saved.error,undefined);
+ assert.deepEqual(startingFrontsDraft(JSON.parse(JSON.stringify(saved.worldPatch.scenarioFronts))),[tri]);
+ assert.match(peaceTransition(tri,true).error,/extra sides/);
+ assert.match(save(tri,{...blankScenarioFront(),sides:[["C"],["B"]]}).error,/duplicate pairing/);
+ for(const invalid of [{war:false},{sides:[["A"],["B"],[]]},{sides:[["A"],["B"],["A"]]},
+  {troops:[42,0]}, {troops:[42,0,1]}, {stance:front.stance},{forms:front.forms},{generals:front.generals},
+  {deployment:[null,null,{mode:"placed",ids:[third.id]}]}, {deployment:[null,null,{mode:"fill",ids:[unit.id]}]}]){
+  assert.ok(save({...tri,...invalid}).error);
+ }
+ assert.match(save({...tri,troops:[42,0,1],deployment:[null,null,{mode:"placed",ids:[third.id]}]}).error,/Fill to total/);
+ const four=addFrontSide(tri);
+ assert.deepEqual(removeFrontSide(four,3),tri);
+ const pair=removeFrontSide(tri,1);
+ for(const field of ["sides","troops","generals","stance","forms","deployment","armies"]){
+  assert.deepEqual(pair[field],[tri[field][0],tri[field][2]]);
+ }
+ assert.equal(save(pair).error,undefined);
+ assert.equal(removeFrontSide(pair,0),pair);
+ const six=addFrontSide(addFrontSide(four));
+ assert.equal(startingFrontUsage([six]),15);
+ assert.equal(addFrontSide(six),six);
+ const peace={...pair,war:false};
+ assert.equal(addFrontSide(peace),peace);
 });
 test("peace transition never silently truncates allies or changes offensive orders",()=>{
  assert.ok(peaceTransition(front).error);
@@ -38,6 +87,20 @@ test("peace transition never silently truncates allies or changes offensive orde
  assert.deepEqual(peaceTransition(single,true).front.stance,["hold","hold"]);
  assert.deepEqual(peaceTransition(single,true).front.sides,single.sides);
  assert.equal(peaceTransition(single,true).front.war,false);
+});
+test("returning a reduced conflict to peace suspends opening attacks but preserves the army",()=>{
+ const army={id:"west",name:"Guard",general:"Dawn",ids:[unit.id],line:[[12,50],[12,51]],attack:[[13,51]],execute:true};
+ const tri={...addFrontSide(front),sides:[["A"],["C"],["B"]],stance:["hold","hold","hold"],
+  deployment:[{mode:"fill",ids:army.ids},null,null],armies:[[army],[],[]]};
+ const pair=removeFrontSide(tri,1);
+ assert.deepEqual(peaceTransition(pair),{confirmation:true});
+ const border=peaceTransition(pair,true).front;
+ assert.equal(army.execute,true);
+ assert.deepEqual(border.armies,[[{...army,execute:false}],[]]);
+ const saved=planStartingFrontSave(world,[front],[border]).worldPatch.scenarioFronts[0];
+ assert.equal(saved.war,false);
+ assert.equal(saved.armies[0][0].execute,undefined);
+ assert.deepEqual(saved.armies[0][0].attack,army.attack);
 });
 test("canonical polity rename follows starting-front participants; removal is fail closed",()=>{
  const next=renamePolityInWorld(world,"A","New A").world;

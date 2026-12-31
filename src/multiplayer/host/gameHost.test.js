@@ -1129,6 +1129,79 @@ test("the war room's fortified lines and fleets are the seat's own, held to the 
   assert.match(s.ack(s.guest, id(14)).error, /Nothing was asked/);
 });
 
+test("shared ceasefires use the host's line and table, even on a first message to an AI ally", async (t) => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  const { eventsFromLegacyChat } = await import("../../runtime/chatThreads.js");
+  const { sharedChatView, sharedPeaceOffer } = await import("../../Game/AI/chatAudience.js");
+  const { sayRequestFor } = await import("../client/sharedThreads.js");
+  const { answerPeaceProposal } = await import("../../Game/AI/warAndPeace.js");
+  const { peaceReplyKey } = await import("../../runtime/peaceTerms.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => setHostingSharedGame(false));
+  for (const coalition of [false, true]) {
+    const s = setup({ settings: { replies: coalition ? "own" : "host", hostAnswers: 3 } });
+    s.store.docs.world.wars = [{ id: "war-1", title: "Baltic War", status: "active", startedDate: "2014-03-01",
+      sideA: coalition ? [RUSSIA, ESTONIA] : [RUSSIA], sideB: coalition ? [LATVIA] : [ESTONIA] }];
+    const table = [RUSSIA, ESTONIA];
+    const draft = pendingSharedThread([{ name: ESTONIA }]);
+    if (!coalition) {
+      const existing = { id: "existing", player: RUSSIA, countries: draft.countries, messages: [] };
+      s.store.docs.chat.push({ ...existing, events: eventsFromLegacyChat(existing) });
+    }
+    s.host.join(s.hostPlayer);
+    s.host.join(s.guest);
+    await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+    await s.host.control.start();
+    const peace = { ref: "war-1", to: ESTONIA, terms: { ceasefire: true, days: 7, ...(coalition && { coalition }) } };
+    const request = { t: "say", id: id(2), ...sayRequestFor(coalition ? draft : { id: "existing" }, "Seven days?", { peace }) };
+    assert.equal(validate(PLAYER_REQUESTS.say, request).ok, true);
+    assert.equal(validate(PLAYER_REQUESTS.say, { ...request, peace: { ...peace, messageId: "foreign" } }).ok, false);
+    await s.request(s.guest, request);
+    assert.equal(s.ack(s.guest, id(2)).ok, true);
+    await s.request(s.guest, request);
+    const thread = s.store.docs.chat.find(chat => chat.player === RUSSIA);
+    assert.equal(thread.messages.length, 1, "retry reuses the commit");
+    assert.deepEqual(s.replies, [{ chatId: thread.id, seat: RUSSIA }]);
+    const world = JSON.parse(JSON.stringify(s.store.docs.world));
+    const [offer] = world.peaceOffers;
+    assert.equal(world.wars[0].status, "active");
+    assert.equal(world.peaceOffers.length, 1);
+    assert.equal(offer.messageId, thread.messages[0].id);
+    const { messages } = sharedChatView({ entry: thread, events: thread.events ?? eventsFromLegacyChat(thread), table, implicitOwner: LATVIA });
+    assert.equal(sharedPeaceOffer(offer, thread.id, table, messages), true);
+    assert.equal(sharedPeaceOffer(offer, "other", table, messages), false);
+    const answer = answerPeaceProposal(world, { from: ESTONIA, to: RUSSIA, players: [RUSSIA, LATVIA], date: "2014-04-01", round: 1,
+      verdict: { verdict: "accept" }, replyKey: peaceReplyKey(world.peaceOffers, ESTONIA, RUSSIA) });
+    assert.equal(answer.outcome, coalition ? "signed" : "ceasefire");
+    assert.equal(answer.world.wars[0].status, coalition ? "active" : "ceasefire");
+  }
+});
+
+test("shared proposals reject mismatched, group and institutional tables without a partial write", async (t) => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => setHostingSharedGame(false));
+  const s = setup();
+  s.store.docs.world.wars = [{ id: "war-1", title: "Baltic War", status: "active", startedDate: "2014-03-01", sideA: [RUSSIA], sideB: [ESTONIA] }];
+  s.store.docs.chat.push({ id: "council", player: RUSSIA, countries: [{ name: ESTONIA }], messages: [], institutionId: "union" });
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  const before = structuredClone(s.store.docs.chat);
+  const peace = { ref: "war-1", to: ESTONIA, terms: { ceasefire: true } };
+  let n = 2;
+  for (const bad of [{ to: [LATVIA] }, { to: [LATVIA, ESTONIA] }, { thread: "council" }, { thread: "chat-lv-est" },
+    { to: [ESTONIA], peace: { ...peace, ref: "gone" } }, { to: [ESTONIA], peace: { ...peace, terms: { ceasefire: true, days: -2 } } }]) {
+    const key = id(n++);
+    await s.request(s.guest, { t: "say", id: key, thread: null, to: [], text: "Ceasefire?", peace, ...bad });
+    assert.equal(s.ack(s.guest, key).ok, false);
+  }
+  assert.deepEqual(s.store.docs.chat, before);
+  assert.equal(s.store.docs.world.peaceOffers?.length ?? 0, 0);
+  assert.deepEqual(s.replies, []);
+});
+
 test("a player puts terms of peace to another player by name, and that player's own answer makes the peace", async (t) => {
   // "Peace between people: offers between players, each country making its own peace" (the owner, 2026-11-15).
   // The host answered every such proposal "That side is led by another player", and nothing else could be done.

@@ -37,7 +37,7 @@ export const SAY_FROM_DRAFT_MAX = 160;
 // which the host keeps on the line.
 // `demand`: a demand the line makes or answers (game/messages.js "say"), entered
 // by the host with the line.
-export const sayRequestFor = (chat, text, { fromDraft = "", demand = null, poll = null } = {}) => {
+export const sayRequestFor = (chat, text, { fromDraft = "", demand = null, poll = null, peace = null } = {}) => {
   const draft = clean(fromDraft).slice(0, SAY_FROM_DRAFT_MAX);
   return {
     ...(isPendingSharedThread(chat)
@@ -48,6 +48,7 @@ export const sayRequestFor = (chat, text, { fromDraft = "", demand = null, poll 
     // line opens: the host enters both alike.
     ...(demand ? { demand } : {}),
     ...(poll ? { poll } : {}),
+    ...(peace ? { peace } : {}),
   };
 };
 

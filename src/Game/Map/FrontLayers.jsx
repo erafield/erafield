@@ -62,9 +62,6 @@ const selectCountry = (game) => String(game?.country ?? "");
 
 export const FRONT_ARROW_SOURCE = "fronts-arrows-source";
 export const FRONT_TROOP_SOURCE = "fronts-troops-source";
-// One picture a battlefield, in the order the world lists them
-// (runtime/fronts/constants.js MAX_BATTLEFIELDS).
-export const FRONT_PAINT_SLOTS = 12;
 export const frontPaintLayerId = (slot) => `fronts-paint-${slot}`;
 export const frontPaintUnderLayerId = (slot) => `fronts-paint-under-${slot}`;
 const frontPaintSourceId = (slot) => `fronts-paint-source-${slot}`;
@@ -933,7 +930,9 @@ const FrontLayers = ({ midnight = false }) => {
 
     let declared = "";
     const sync = () => {
-      const targets = getFrontTargets().slice(0, FRONT_PAINT_SLOTS);
+      // The controller already normalizes the world limits. Home forces
+      // and the last days of a closed battlefield also need their own slot.
+      const targets = getFrontTargets();
       const next = new Map();
       let longest = 0;
       targets.forEach((target, slot) => {

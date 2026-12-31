@@ -2,7 +2,7 @@ import { DEMAND_CHECK_OUTCOMES } from "../../runtime/demandCheck.js";
 import { validReadinessShift } from "../../runtime/militaryStats.js";
 import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
-import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, nativeReadingRange, nativeStatOwnerMetric, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
 import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
 import { decodeFlatCustomAssessment } from "./statAssessmentTransport.js";
 import { decodeGeminiCompositions } from "./geminiSchema.js";
@@ -36,6 +36,10 @@ import { MARKER_FAMILIES, SAID_MARKER_FAMILIES } from "../../runtime/markerFamil
 import { markerOpKind } from "../../runtime/markerOps.js";
 import { AGREEMENT_EFFECTS_SCHEMA } from "../../runtime/agreementEffects.js";
 import { GROUP_DEAL_TYPES } from "../../runtime/groupParties.js";
+const nativeStatBounds = key => {
+  const [minimum, maximum] = nativeReadingRange(key);
+  return { minimum, maximum };
+};
 const textSchema = (description) => ({
   type: "string",
   description,
@@ -220,13 +224,13 @@ const statsUpdateSchema = {
       description: "gdp, gdpPerCapita in 2026 US dollars; the rest in percent.",
       properties: {
         gdp: { type: "number" },
-        gdpGrowth: { type: "number" },
+        gdpGrowth: { type: "number", ...nativeStatBounds("gdpGrowth") },
         gdpPerCapita: { type: "number" },
         currency: { type: "string" },
-        inflation: { type: "number" },
-        unemployment: { type: "number" },
-        publicDebt: { type: "number" },
-        budgetBalance: { type: "number" },
+        inflation: { type: "number", ...nativeStatBounds("inflation") },
+        unemployment: { type: "number", ...nativeStatBounds("unemployment") },
+        publicDebt: { type: "number", ...nativeStatBounds("publicDebt") },
+        budgetBalance: { type: "number", ...nativeStatBounds("budgetBalance") },
       },
       additionalProperties: false,
     },
@@ -2547,12 +2551,12 @@ const gmCountryStatPatchSchema = {
           type: "object",
           properties: {
             gdp: { type: "number", minimum: 1 },
-            gdpGrowth: { type: "number", minimum: -1000, maximum: 1000 },
+            gdpGrowth: { type: "number", ...nativeStatBounds("gdpGrowth") },
             currency: textSchema("Current currency."),
-            inflation: { type: "number", minimum: -1000, maximum: 1000 },
-            unemployment: { type: "number", minimum: 0, maximum: 100 },
-            publicDebt: { type: "number", minimum: 0, maximum: 1000 },
-            budgetBalance: { type: "number", minimum: -1000, maximum: 1000 },
+            inflation: { type: "number", ...nativeStatBounds("inflation") },
+            unemployment: { type: "number", ...nativeStatBounds("unemployment") },
+            publicDebt: { type: "number", ...nativeStatBounds("publicDebt") },
+            budgetBalance: { type: "number", ...nativeStatBounds("budgetBalance") },
           },
           additionalProperties: false,
         },
@@ -3356,7 +3360,7 @@ export const COUNTRY_STAT_GENERATION_SCHEMA = {
     },
     population: {
       type: "object",
-      properties: { annualGrowthRate: statNumberSchema("Optional evidence-supported annual net population change in percent, including migration.", { minimum: -20, maximum: 20 }) },
+      properties: { annualGrowthRate: statNumberSchema("Optional evidence-supported annual net population change in percent, including migration.", nativeStatBounds("annualPopulationGrowth")) },
       additionalProperties: false,
     },
     populationCalibration: {
@@ -3464,12 +3468,12 @@ export const COUNTRY_STAT_GENERATION_SCHEMA = {
     economy: {
       type: "object",
       properties: {
-        gdpGrowth: statNumberSchema("Annual real GDP growth estimate in percent.", { minimum: -100, maximum: 100 }),
+        gdpGrowth: statNumberSchema("Annual real GDP growth estimate in percent.", nativeStatBounds("gdpGrowth")),
         currency: nonEmptyTextSchema("Current domestic currency or dominant medium of exchange."),
-        inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", { minimum: -100, maximum: 1000 }),
-        unemployment: statNumberSchema("Unemployment estimate in percent.", { minimum: 0, maximum: 100 }),
-        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, { minimum: 0, maximum: 1000 }),
-        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, { minimum: -1000, maximum: 1000 }),
+        inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", nativeStatBounds("inflation")),
+        unemployment: statNumberSchema("Unemployment estimate in percent.", nativeStatBounds("unemployment")),
+        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, nativeStatBounds("publicDebt")),
+        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, nativeStatBounds("budgetBalance")),
       },
       required: ["gdpGrowth", "currency", "inflation", "unemployment", "publicDebt", "budgetBalance"],
       additionalProperties: false,
@@ -3618,7 +3622,7 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
         otherTerritories: { type: "integer", minimum: 0 },
         annualGrowthRate: statNumberSchema(
           "Optional estimated annual total population change in percent, including net migration. Supply only when supported by scenario or historical evidence; omit rather than invent an era-independent demographic trend.",
-          { minimum: -20, maximum: 20 },
+          nativeStatBounds("annualPopulationGrowth"),
         ),
       },
       additionalProperties: false,
@@ -3651,15 +3655,15 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
       type: "object",
       properties: {
         gdp: statNumberSchema("Derived whole-polity NOMINAL GDP in constant 2026-USD accounting terms.", { minimum: 1 }),
-        gdpGrowth: statNumberSchema("Annual real GDP growth estimate in percent.", { minimum: -100, maximum: 100 }),
+        gdpGrowth: statNumberSchema("Annual real GDP growth estimate in percent.", nativeStatBounds("gdpGrowth")),
         gdpPerCapita: statNumberSchema("Derived whole-polity NOMINAL GDP per capita in constant 2026-USD accounting terms.", { minimum: 1 }),
         coreGdpPerCapita: statNumberSchema("Derived core/integrated NOMINAL GDP per capita in constant 2026-USD accounting terms.", { minimum: 1 }),
         otherGdpPerCapita: statNumberSchema("Derived overseas/dependent NOMINAL GDP per capita in constant 2026-USD accounting terms.", { minimum: 1 }),
         currency: nonEmptyTextSchema("Current domestic currency or dominant medium of exchange."),
-        inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", { minimum: -1000, maximum: 1000 }),
-        unemployment: statNumberSchema("Unemployment estimate in percent.", { minimum: 0, maximum: 100 }),
-        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, { minimum: 0, maximum: 1000 }),
-        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, { minimum: -1000, maximum: 1000 }),
+        inflation: statNumberSchema("Annual inflation estimate in percent; negative is deflation.", nativeStatBounds("inflation")),
+        unemployment: statNumberSchema("Unemployment estimate in percent.", nativeStatBounds("unemployment")),
+        publicDebt: statNumberSchema(PUBLIC_DEBT_DEFINITION, nativeStatBounds("publicDebt")),
+        budgetBalance: statNumberSchema(BUDGET_BALANCE_DEFINITION, nativeStatBounds("budgetBalance")),
       },
       required: ["gdpGrowth", "currency", "inflation", "unemployment", "publicDebt", "budgetBalance"],
       additionalProperties: false,
@@ -4794,8 +4798,8 @@ export const STATS_BACKEND_SCHEMA = Object.freeze({
   properties: {
     population: { type: "number", description: "Its people, as a plain count." },
     gdp: { type: "number", maximum: 1e18, description: "Annual NOMINAL GDP as a full absolute number in the native ledger's constant 2026-USD accounting unit, not PPP, international dollars, domestic currency, or shorthand in millions/billions. No invented conversion of preexisting saved GDP." },
-    budgetBalance: { type: "number", description: BUDGET_BALANCE_DEFINITION },
-    publicDebt: { type: "number", description: PUBLIC_DEBT_DEFINITION },
+    budgetBalance: { type: "number", ...nativeStatBounds("budgetBalance"), description: BUDGET_BALANCE_DEFINITION },
+    publicDebt: { type: "number", ...nativeStatBounds("publicDebt"), description: PUBLIC_DEBT_DEFINITION },
   },
   required: [...STATS_BACKEND_KEYS],
   additionalProperties: false,
@@ -4834,7 +4838,7 @@ const customTurnNativeProperties = rows => {
     if (!keys.has(key)) continue;
     const metric = NATIONAL_NATIVE_METRICS[key];
     const [root, field] = metric.path;
-    const value = {type:metric.kind === "index" ? "integer" : "number", minimum:metric.minimum, maximum:metric.maximum,
+    const value = {type:metric.kind === "index" ? "integer" : "number", ...nativeStatBounds(key),
       description:(metric.label || key) + ". Absolute changed reading; use the canonical unit, not a display alias."};
     if (!field) properties[root] = value;
     else {
@@ -4969,7 +4973,7 @@ export const getGameplayToolForCustomStatSheet = (taskKey, rows, { custom = fals
     field(STATS_BACKEND_FIELD, backendProperties, assessment.requiredBackendKeys, "Only authorized native backend fields. Required fields complete an absent baseline; optional fields are supported changes, never a second independent ledger.");
     const nativeProperties = Object.fromEntries(CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.filter(key => assessment.nativeReadingKeys?.includes(key)).map(key => {
       const metric = NATIONAL_NATIVE_METRICS[key];
-      return [key, { type: "number", minimum: metric.minimum, maximum: metric.maximum, description: metric.label ?? key }];
+      return [key, { type: "number", ...nativeStatBounds(key), description: metric.label ?? key }];
     }));
     field("nativeReadings", nativeProperties, assessment.requiredNativeReadingKeys ?? [], "Authorized native metrics. Required missing applicable scenario-bound readings are estimates; optional readings require support. Do not invent zero.");
     return {

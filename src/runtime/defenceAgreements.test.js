@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { defenceError, defenceRights, guaranteedDefenders, normalizeDefence, treatyReplyState, DEFENCE_TYPES } from "./defenceAgreements.js";
 import { normalizeWorldState } from "./gameState.js";
 import { readTreaty, describeTreatyTalk, treatyAgreement } from "../Game/AI/treatyTalk.js";
-import { answerTreaty, recordDraftedTreaty } from "./treatyOffers.js";
+import { answerTreaty, recordDraftedTreaty, withTurnTreatyOffers } from "./treatyOffers.js";
 import { canonicalizeAgreementEffects } from "./agreementEffects.js";
 import { parseDiplomaticEnvelope } from "./diplomaticEnvelope.js";
 import { breakAgreement, settleAgreementStarts } from "../Game/AI/agreementEngine.js";
@@ -167,4 +167,48 @@ test("Poland and Ukraine can consent to two volunteer brigades, never by plain a
   const revoked = await h.reply({ answer: "break", title: offer.title }, { ...req(), proposal: "", requested: null });
   assert.equal(revoked.outcome, "broken");
   assert.equal(against().volunteers, 0);
+});
+
+test("custom volunteer ceiling survives chat, signing, a turn, save/load and scenario authoring",async()=>{
+  const configured = { ...world, wars:[inbound],warSettings:{volunteerLimit:6} };
+  const defence = {volunteers:6,warId:inbound.id};
+  const offer = {type:"military_cooperation",parties:[player,speaker],title:"Volunteer assistance",effects:{defence}};
+  assert.equal(normalizeDefence(defence),null);
+  assert.deepEqual(normalizeDefence(defence,configured),defence);
+  assert.equal(normalizeDefence({...defence,volunteers:65},{warSettings:{volunteerLimit:64}}),null);
+  const h=harness(configured);
+  assert.match(describeTreatyTalk({world:h.state(),speaker,player}),/volunteers = 1-6/);
+  assert.equal((await h.reply({answer:"accept"},{requested:offer})).outcome,"countered");
+  assert.equal(rights(h.state()).volunteers,0);
+  const state=h.state();
+  const after=withTurnTreatyOffers(state.treatyOffers,{wars:state.wars,round:2,warSettings:state.warSettings});
+  assert.equal(after.at(-1).status,"open");
+  assert.equal(withTurnTreatyOffers(after,{wars:state.wars,round:2}).at(-1).status,"lapsed");
+  assert.equal(answerTreaty({...state,warSettings:{volunteerLimit:0}},
+    {op:"sign",country:player,date,round:2,ref:after.at(-1).id}).error,"volunteer-limit");
+  assert.equal((await h.act("sign")).ok,true);
+  const saved=normalizeWorldState(JSON.parse(JSON.stringify(h.state())));
+  assert.equal(rights(saved).volunteers,6);
+  assert.equal(rights({...saved,warSettings:{volunteerLimit:0}}).volunteers,0);
+
+  const fact={ref:"one",kind:"agreement",type:offer.type,title:offer.title,
+    parties:offer.parties,terms:"Six divisions",defence};
+  const request = {candidate:{contractVersion:1,facts:[fact]},authored:true,world:configured,startDate:date};
+  const made=compilePregameBootstrapCandidate(request);
+  assert.equal(made.ok,true,made.error);
+  assert.equal(rights(made.projectedWorld).volunteers,6);
+  assert.equal(compilePregameBootstrapCandidate({...request,world:{...configured,warSettings:null}}).ok,false);
+});
+
+test("zero volunteers blocks new agreements and AI counters but still permits ordinary posting",async()=>{
+  const configured = {...world,wars:[inbound],warSettings:{volunteerLimit:0}};
+  const h=harness(configured);
+  const defence={volunteers:1,warId:inbound.id};
+  const offer={type:"military_cooperation",parties:[player,speaker],title:"One division",effects:{defence}};
+  const prompt=describeTreatyTalk({world:h.state(),speaker,player});
+  assert.match(prompt,/disables volunteers/);
+  assert.doesNotMatch(prompt,/volunteers = 1-/);
+  assert.equal((await h.reply({answer:"counter",...offer})).reason,"volunteer-limit");
+  assert.equal(h.state().treatyOffers?.length??0,0);
+  assert.equal(defenceError(configured,{...offer,effects:{defence:{posting:4}}}),"");
 });

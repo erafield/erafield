@@ -128,8 +128,21 @@ div.ef-mil-columns { color: var(--mil-muted); font-size: .65rem; padding: .3rem 
 .ef-mil-conditions summary strong { font: 600 1.06rem/1.12 var(--mil-type); }
 .ef-mil-conditions summary small { color: var(--mil-muted); font-size: .66rem; }
 .ef-mil-mod-terms { display: flex; flex-wrap: wrap; gap: .15rem .65rem; margin: .2rem 0 .06rem; font-size: .7rem; }
-.ef-mil-mod-terms b { color: #8ed3b2; white-space: nowrap; }
-.ef-mil-mod-terms b[data-harm="true"] { color: #f0a184; }
+.ef-mil-impact { width: 100%; border-collapse: collapse; font-size: .73rem; }
+.ef-mil-impact :is(th,td) { text-align: right; padding: .23rem 0 .23rem .38rem; }
+.ef-mil-impact th:first-child { text-align: left; padding-left: 0; font-weight: 500; }
+.ef-mil-impact thead { color: var(--mil-muted); font-size: .65rem; }
+.ef-mil-impact thead th { font-weight: 600; }
+.ef-mil-impact td { color: var(--mil-muted); }
+.ef-mil-impact td:last-child { color: inherit; font-weight: 650; }
+.ef-mil-impact tfoot { border-block: 1px solid var(--mil-line); }
+.ef-mil-impact tfoot th { color: var(--mil-gold); }
+.ef-mil-direct { font-size: .73rem; margin-top: .65rem; }
+.ef-mil-direct > strong { color: var(--mil-muted); }
+.ef-mil-conditions p { margin-top: .3rem; }
+.ef-mil-mod-terms b { white-space: nowrap; }
+.ef-mil-mod-terms b, .ef-mil-impact td[data-harm="false"] { color: #8ed3b2; }
+.ef-mil-mod-terms b[data-harm="true"], .ef-mil-impact td[data-harm="true"] { color: #f0a184; }
 .ef-mil-mod-body { margin: 0 0 .6rem 1.83rem; }
 .ef-mil-mod-body p { margin: .25rem 0; }
 .ef-mil-mod-body strong { display: block; color: var(--mil-gold); font-size: .71rem; margin-top: .55rem; }

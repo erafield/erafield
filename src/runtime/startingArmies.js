@@ -14,7 +14,7 @@ const validPath = points => points == null || (Array.isArray(points) && points.l
 // never create new formations, admit a reserve, or run an attack at peace.
 export function validateStartingArmies(front, units) {
   if (front?.armies == null) return "";
-  if (!Array.isArray(front.armies) || front.armies.length !== 2) return "Review both sides of the army roster.";
+  if (!Array.isArray(front.armies) || front.armies.length !== front.sides?.length) return "Review each side of the army roster.";
   const known = new Map(list(units).map(unit => [unit?.id,unit]));
   const claimed = new Set(), keys = new Set();
   for (const [side,armies] of front.armies.entries()) {
@@ -49,7 +49,7 @@ export function validateStartingArmies(front, units) {
       if (army.kind != null && !["front","fallback"].includes(army.kind)) return "Choose a frontline or a fallback line.";
       if (army.kind === "fallback" && (army.line?.length === 1 || army.attack?.length)) return "A fallback line needs two points and cannot launch an attack.";
       if (army.execute != null && typeof army.execute !== "boolean") return "Review the opening order.";
-      if (army.execute && (front.war === false || !army.attack?.length)) return "Execution requires an active war and a valid offensive objective.";
+      if (army.execute && (front.war === false || front.armistice || !army.attack?.length)) return "Execution requires an active war and a valid offensive objective.";
     }
     const extra = [...available].some(id=>!claimed.has(id)) || (plan?.mode === "fill" && front.troops?.[side] > available.size);
     if (extra && armies.length === MAX_COMMANDS) return "Leave a free command for the remaining formations.";
@@ -59,7 +59,7 @@ export function validateStartingArmies(front, units) {
 
 export function readStartingArmies(raw, front) {
   const keys = new Set(), assigned = new Set();
-  const result = [0,1].map(side => {
+  const result = front.sides.map((_,side) => {
     const allowed = new Set(list(front.deployment?.[side]?.ids));
     const rows = [];
     for (const army of list(raw?.[side]).slice(0,MAX_COMMANDS)) {
@@ -74,7 +74,7 @@ export function readStartingArmies(raw, front) {
         if (army.line?.length) row.line = army.line.map(p=>p.slice());
         if (!row.kind && army.attack?.length) {
           row.attack = army.attack.map(p=>p.slice());
-          if (army.execute === true && front.war) row.execute = true;
+          if (army.execute === true && front.war && !front.armistice) row.execute = true;
         }
       }
       rows.push(row);

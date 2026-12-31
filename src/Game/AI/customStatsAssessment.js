@@ -1,5 +1,5 @@
 /*! Open Historia - scoped custom Stats assessment authority. AGPL-3.0-or-later. */
-import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, flattenStatSheetRows, normalizeCustomStatValues, readCustomStatNumber, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
+import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, NATIONAL_NATIVE_METRICS, validNativeReading, nativeStatOwnerMetric, flattenStatSheetRows, normalizeCustomStatValues, readCustomStatNumber, statSheetKeys } from "../../runtime/statIndexDefinitions.js";
 import { readCompositionValue, sameCustomStatValue, assertCompositionPatch, compositionContractDescription, compositionDenominatorDescription, compositionHasDenominator } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_KEYS, statsBackendFieldsOf, statsBackendPatch } from "../../runtime/statsBackend.js";
@@ -278,7 +278,7 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
   for (const [key, raw] of Object.entries(payload.nativeReadings ?? {})) {
     const metric = NATIONAL_NATIVE_METRICS[key];
     const n = readCustomStatNumber(raw);
-    if (!metric || !CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.includes(key) || n === null || n < metric.minimum || n > metric.maximum) return fail("nativeReadings." + key + " is outside its native numeric range.");
+    if (!metric || !CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS.includes(key) || !validNativeReading(key, n)) return fail("nativeReadings." + key + " is outside its native numeric range.");
     const value = metric.kind === "index" ? Math.round(n) : key === "annualPopulationGrowth" ? Math.round(n * 10000) / 10000 : n;
     if (plan.previousNativeReadings?.[key] === value) continue;
     const [root, field] = metric.path;

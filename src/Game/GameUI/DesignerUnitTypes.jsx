@@ -2,7 +2,8 @@ import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Custom unit library; author native unitTypes in the shared scenario draft. */
 import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
-import {UNIT_TYPES,UNIT_TYPES_MOST,FIGURE_LEAST,FIGURE_MOST,SPEED_MOST,NAME_MOST,NOTE_MOST,OWNERS_MOST,ICON_MOST,ORDINARY,unitTypeIcon} from "../../runtime/unitTypes.js";
+import {unitPerformance} from "./unitPerformance.js";
+import {isLandUnitType,LAND_UNIT_TYPES,UNIT_TYPES,UNIT_TYPES_MOST,FIGURE_LEAST,FIGURE_MOST,SPEED_MOST,NAME_MOST,NOTE_MOST,OWNERS_MOST,ICON_MOST,ORDINARY,unitTypeIcon} from "../../runtime/unitTypes.js";
 import {BASE_LABELS,BASE_GLYPHS} from "./ScenarioUnitTypes.jsx";
 import {newUnitType,withUnitType,withUnitTypeOwner,withoutUnitTypeOwner} from "./scenarioUnitTypes.js";
 import {unitTypeUsage,unitTypeExcludedPlacements,removeDesignerUnitType,duplicateDesignerUnitType,allowedDeployableClasses,toggleDeployableClass} from "./designerMilitaryConfiguration.js";
@@ -44,16 +45,54 @@ function effectText(key,value){
  const relation=key==="attack"?(difference>0?"Stronger attacks":"Weaker attacks"):key==="toughness"?(difference>0?"Greater losses":"Fewer losses"):(difference>0?"Faster movement":"Slower movement");
  return <><span data-no-translate>{pct(Math.abs(difference)*100)}</span> {uiString(relation)}</>;
 }
-function Performance({type,change,busy,standard}){
+const groundStats=[
+ ["attack","Attack"],["defence","Defence"],["days","Training (days)"],["reserve","War resources"],
+ ["advance","Advance (km/day)"],["travel","Redeploy (km/day)"],
+];
+const fleetStats=[["travel","Sailing (km/day)"],["reach","Battle reach (km)"],["patrol","Default patrol radius (km)"],["fitting","Fitting out (days)"]];
+const wingStats=[["travel","Rebase (km/day)"],["reach","Front reach (km)"],["patrol","Default patrol radius (km)"]];
+
+function ClassStats({type,gameDate,settings}){
+ const land=isLandUnitType(type),fleet=type.base==="naval";
+ const rows=land?groundStats:fleet?fleetStats:wingStats;
+ const title=land?"Ground divisions":fleet?"Fleets":"Air wings";
+ const description=land
+  ?"Line divisions with standard kit and no support. The Division Designer adjusts these ratings for your loadout."
+  :"Combat weight depends on strength and mission conditions. Attack scales that weight. Toughness reduces losses.";
+ const bases=type.id||!land?[type.base]:LAND_UNIT_TYPES;
+ const columns=bases.map(base=>({base}));
+ if(type.id)columns.push(type);
+ const stats=columns.map(column=>unitPerformance(column,gameDate,settings));
+ const current=type.id?1:bases.indexOf(type.base);
+ return <UnitCard title={title} description={description}>
+  <table className="oh-unit-stats">
+   <thead><tr><th scope="col">Unit class</th>{columns.map(({base,id},i)=>
+    <th scope="col" key={id??baseKey(base)} data-current={i===current||undefined} data-no-translate={id?true:undefined}>{id?type.name:BASE_LABELS[base]}</th>)}</tr></thead>
+   <tbody>{rows.map(([key,label])=><tr key={key}>
+    <th scope="row">{label}</th>
+    {stats.map((values,i)=><td key={i} data-no-translate data-current={i===current||undefined}>{values[key]}</td>)}
+   </tr>)}</tbody>
+  </table>
+  <p>Map speeds use the scenario’s starting era.</p>
+ </UnitCard>;
+}
+
+function Performance({type,change,busy}){
+ const land=isLandUnitType(type);
+ const controls=[
+  ["attack","Attack",land?"Damage multiplier":"Combat weight multiplier",FIGURE_MOST],
+  ["toughness","Toughness","Loss resistance multiplier",FIGURE_MOST],
+  ["speed","Movement speed","Map movement multiplier",SPEED_MOST],
+ ];
  return <UnitCard title="Performance characteristics" description="Multipliers relative to an ordinary unit of the same class. ×1.00 is standard.">
- <div className="oh-unit-performance">{[["attack","Attack","Damage multiplier",FIGURE_MOST],["toughness","Toughness","Loss resistance multiplier",FIGURE_MOST],["speed","Movement speed","Map movement multiplier",SPEED_MOST]].map(([key,label,description,max])=>{
-  const v=type[key]??1,scale=Math.max(2,v);
-  return <div key={key} className="oh-unit-performance-tile"><NumericControl {...{label,description,max}} multiplier value={v} min={FIGURE_LEAST} step={.01} disabled={busy||standard} onChange={n=>change({[key]:n})}/>
-  <div className="oh-unit-comparison"><strong>{effectText(key,v)}</strong><small>Standard</small><span className="oh-unit-comparison-track"><i style={{width:100/scale+"%"}}/></span><small>Custom</small><span className="oh-unit-comparison-track" data-custom><i style={{width:100*v/scale+"%"}}/></span></div>
-  {!standard&&<button type="button" disabled={busy||v===1} aria-label={uiString("Reset")+" "+uiString(label)} onClick={()=>change({[key]:1})}>Reset to 1</button>}
-  </div>;
- })}</div>
- <p>Toughness divides relative losses: ×2 toughness means half the losses, all else equal.</p>
+  <div className="oh-unit-performance">{controls.map(([key,label,description,max])=>{
+   const v=type[key]??1;
+   return <div key={key} className="oh-unit-performance-tile">
+    <NumericControl {...{label,description,max}} multiplier value={v} min={FIGURE_LEAST} step={.01} disabled={busy} onChange={n=>change({[key]:n})}/>
+    <strong className="oh-unit-comparison">{key==="speed"&&type.base==="garrison"?"Stationary on the map":effectText(key,v)}</strong>
+    <button type="button" disabled={busy||v===1} aria-label={uiString("Reset")+" "+uiString(label)} onClick={()=>change({[key]:1})}>Reset to 1</button>
+   </div>;
+  })}</div>
  </UnitCard>;
 }
 function Availability({type,types,onChange,countries,flags,busy,excluded}){
@@ -70,7 +109,7 @@ function Availability({type,types,onChange,countries,flags,busy,excluded}){
  {excluded.length>0&&<p className="oh-war-warning">Some existing starting units belong to countries outside this list. Changing availability does not remove those units.</p>}
  </UnitCard>;
 }
-export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAllowedUnitTypesChange,world,countries=[],details,busy,dirty,saveDisabled,onSave,onDeployment}){
+export default function DesignerUnitTypes({value,onChange,gameDate,warSettings,allowedUnitTypes,onAllowedUnitTypesChange,world,countries=[],details,busy,dirty,saveDisabled,onSave,onDeployment}){
  const flags=useDesignerScenarioFlags(details,true);
  const types=Array.isArray(value)?value:empty;
  const allowed=allowedDeployableClasses(allowedUnitTypes);
@@ -125,12 +164,13 @@ export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAll
    <section className="oh-military-profile-head"><UnitSymbol type={type} large/><div><small>{standard?"Standard unit class":"Custom unit type"}</small><h1 data-no-translate={!standard||undefined}>{type.name}</h1><p><span>{BASE_LABELS[type.base]}</span> <span aria-hidden="true">·</span> <span>{standard?"Read-only base class":type.owners?.length?"Restricted availability":"Any country"}</span></p></div>
    {standard?<button type="button" className="oh-ad-primary" disabled={busy||full} onClick={()=>create(type.base)}>Create custom type</button>:<button type="button" disabled={busy||full} onClick={duplicate}>Duplicate type</button>}</section>
 
-   {standard?<UnitCard title="Base unit class"><p>This is a native unit class. Create a custom type to change its name, symbol, multipliers or availability. Standard classes cannot be edited.</p></UnitCard>:<UnitCard title="Identity and base class">
+   {!standard&&<UnitCard title="Identity and base class">
     <div className="oh-unit-identity-fields"><UnitName key={type.id} value={type.name} onChange={name=>change({name})} disabled={busy}/><SymbolPicker key={type.id} type={type} onChange={icon=>change({icon})} busy={busy}/></div>
     <strong className="oh-war-label">Base unit class</strong><div className="oh-unit-classes" role="group" aria-label="Base unit class">{UNIT_TYPES.map(kind=><button type="button" key={kind} aria-pressed={type.base===kind} disabled={busy||usage.length>0} onClick={()=>change({base:kind})}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong></button>)}</div>
     {usage.length>0&&<p className="oh-war-warning">Starting units use this type. Move them to another type before changing its base class.</p>}
    </UnitCard>}
-   <Performance key={type.id??base} type={type} change={change} busy={busy} standard={standard}/>
+    <ClassStats type={type} gameDate={gameDate} settings={warSettings===undefined?world?.warSettings:warSettings}/>
+    {!standard&&<Performance key={type.id} type={type} change={change} busy={busy}/>}
    {!standard&&<><Availability key={type.id} {...{type,types,onChange,countries,flags,busy,excluded}}/><UnitCard title="Unit description"><label className="oh-unit-label"><textarea aria-label="Unit description" maxLength={NOTE_MOST} rows={3} value={type.note??""} disabled={busy} onChange={e=>change({note:e.target.value})}/><small className="oh-unit-note-count" data-no-translate>{(type.note??"").length} / {NOTE_MOST}</small></label></UnitCard></>}
    </>}
   </div>
@@ -138,9 +178,7 @@ export default function DesignerUnitTypes({value,onChange,allowedUnitTypes,onAll
    <div className="oh-politics-inspector-scroll">
     {permissions?<UnitCard title="Availability"><strong data-no-translate>{allowed.length} / {UNIT_TYPES.length}</strong><p>Allowed native categories. Custom unit types may also have country restrictions.</p><p>Air and naval deployment also depends on the enabled military systems.</p></UnitCard>:<>
     <section className="oh-unit-preview oh-military-card"><small>Map counter preview</small><div className="oh-unit-counter"><UnitSymbol type={type} large/></div><strong data-no-translate={!standard||undefined}>{type.name}</strong><small>Example appearance</small></section>
-    <UnitCard title="Effective modifiers"><dl className="oh-unit-facts">{[["Attack","×"+fixed(type.attack??1)],["Toughness","×"+fixed(type.toughness??1)],["Movement speed","×"+fixed(type.speed??1)],["Relative loss multiplier",pct(100/(type.toughness??1))]].map(([name,n])=><div key={name}><dt>{name}</dt><dd data-no-translate>{n}</dd></div>)}</dl></UnitCard>
     <UnitCard title="Availability"><p>{allowed.includes(type.base)?"Base class allowed":"Base class restricted"}</p><strong>{standard||!type.owners?.length?"Any country":uiString("{{count}} countries",{count:type.owners.length})}</strong><p>{standard?"Standard class":type.owners?.length?"Restricted to selected owners":"Available to all countries."}</p></UnitCard>
-    <UnitCard title="Inherited behaviour"><strong>{BASE_LABELS[type.base]}</strong><p>Uses the normal mechanics of its base class. Only the three performance multipliers modify combat and movement.</p></UnitCard>
     {!standard&&<UnitCard title="Starting deployment"><strong data-no-translate>{usage.length}</strong><p>Starting units referencing this type.</p><button type="button" disabled={busy} onClick={onDeployment}>Deployment →</button></UnitCard>}
     </>}
    </div>

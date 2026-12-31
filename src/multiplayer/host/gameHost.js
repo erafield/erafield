@@ -68,7 +68,7 @@ import { eraSettingOf } from "../../runtime/warSettings.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { playerDiplomacy } from "../../Game/AI/warAndPeace.js";
 import { readinessBindingEnabled, unratedOf } from "../../Game/AI/militaryRating.js";
-import { warBetween } from "../../runtime/peaceTerms.js";
+import { openOfferBetween, warBetween } from "../../runtime/peaceTerms.js";
 import { answerTreaty, proposeTreaty } from "../../runtime/treatyOffers.js";
 import { featureRefusal } from "./featureGates.js";
 import { regionOwnerNow } from "../../runtime/gmAnnex.js";
@@ -1291,7 +1291,12 @@ export const createGameHost = ({
     if (!governments.length) return null;
     const tied = new Set(livePuppetsFor(world ?? {}, seat).flatMap((row) => [row.overlord, row.puppet]).map((name) => clean(name).toLowerCase()));
     const decides = institutional || votesAwaited(written, governments)
-      || governments.some((name) => Boolean(warBetween(world?.wars, name, seat)) || tied.has(clean(name).toLowerCase()));
+      || governments.some((name) => {
+        if (warBetween(world?.wars, name, seat) || tied.has(clean(name).toLowerCase())) return true;
+        // An ally signing a collective truce needs the host's decision path too.
+        const offer = openOfferBetween(world?.peaceOffers, seat, name);
+        return offer?.terms.coalition && offer.chatId === chatId && same(offer.from, seat);
+      });
     if (replies === "own" && !decides) {
       awaitOwnReply(line, { thread: chatId, seat: writer.id });
       return { answer: "own", line, governments: governments.slice(0, 16) };
@@ -2251,7 +2256,8 @@ export const createGameHost = ({
       round.touch(seat.country);
       return "";
     },
-    say: async (connection, { thread, to, text, fromDraft, demand, poll }, seat, { store }) => {
+    say: async (connection, { thread, to, text, fromDraft, demand, poll, peace }, seat, { store }) => {
+      if (peace && (demand || poll || !isRecord(peace.terms) || !store.updateGameDocs)) return "That could not be done.";
       const body = clean(text);
       if (!body) return "A message needs words.";
       const recipients = list(to).map(clean).filter(Boolean);
@@ -2293,7 +2299,7 @@ export const createGameHost = ({
         // screen sends it (GameUI/advisorDrafts.js): that draft then says it went.
         ...(clean(fromDraft) ? { fromDraft: clean(fromDraft) } : {}),
       };
-      await store.updateChats((chats) => {
+      const appendLine = (chats) => {
         const all = list(chats);
         // The thread the line is written into: the one it names, or the one
         // it opens, owned by the writer, with the countries it is written to.
@@ -2343,9 +2349,39 @@ export const createGameHost = ({
           return next;
         }
         next[index] = { ...chat, messages: [...list(chat.messages), message] };
+        if (peace && list(chat.events).length) {
+          const log = withUnloggedMessages(chat.events, chat.messages, { threadId: chatId });
+          next[index].events = [...log, { ...message, kind: "message", by: seat.country }];
+        }
         written = next[index];
         return next;
-      });
+      };
+      let replyWorld = docs?.world;
+      if (peace) {
+        // Only the canonical thread can identify the other signatory. Keep
+        // the proposal and this host-created line in one request commit.
+        await store.updateGameDocs(({ chats, world, game }) => {
+          const next = appendLine(chats);
+          if (!next) return null;
+          const others = parties.filter(name => !same(name, seat.country));
+          const other = others[0];
+          if (institutional || parties.length !== 2 || others.length !== 1 || !same(other, peace.to)
+            || !resolveThreadAccess(written, other, hostCountry).allowed) {
+            refusal = "You are not in that conversation.";
+            return null;
+          }
+          const put = playerDiplomacy(world, {
+            op: "propose", ref: peace.ref, terms: peace.terms, country: seat.country, to: other,
+            players: humanCountriesOf(game), date: clean(game.gameDate), round: game.round, chatId, messageId: message.id,
+          });
+          if (put.error || !same(put.to, other)) {
+            refusal = PEACE_REFUSALS[put.error] ?? "This is no longer open.";
+            return null;
+          }
+          replyWorld = put.world;
+          return { world: put.world, chats: next };
+        });
+      } else await store.updateChats(appendLine);
       if (refusal) return refusal;
       if (counted) {
         bounds.take("lines", seat.id, turn);
@@ -2358,7 +2394,7 @@ export const createGameHost = ({
       // it can open it as soon as its view holds it (client/sharedThreads.js).
       const result = {
         ...(opens ? { chatId } : {}),
-        ...(answerLine({ connection, chatId, seat, parties, institutional, written, world: docs?.world, line: message.id }) ?? {}),
+        ...(answerLine({ connection, chatId, seat, parties, institutional, written, world: replyWorld, line: message.id }) ?? {}),
       };
       // A person at the table who is away answers on coming back, and the
       // writer is told so: a line to a player who had gone was met by silence

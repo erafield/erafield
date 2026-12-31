@@ -122,6 +122,13 @@ export const holdPlayersWars = ({ updates = [], events = [], wars = [], players 
     const war = warOf.get(fold(update?.id));
     if (!war || !fights(war)) return false;
     const op = fold(update?.op);
+    // A skip cannot make a player break a truce or charge them for it.
+    // The opposing side can still break it. Scheduled expiry needs no order.
+    if (op === "resume" && war.status === "ceasefire") {
+      const actors = list(update.actors).map(fold);
+      const side = [war.sideA, war.sideB].find(members => list(members).some(name => actors.includes(fold(name))));
+      return !side || list(side).some(name => played.has(fold(name))) || actors.some(name => played.has(name));
+    }
     const ending = ENDING.has(op) || (op === "leave" && list(update?.actors).some((name) => played.has(fold(name))));
     if (!ending) return false;
     // (The player's own order first: an end it brought about stays their proposal, open offer or not.)

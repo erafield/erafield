@@ -534,7 +534,7 @@ const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
 const cleanEditorNumber = (value) => {
     const number = Number(value);
     if (!Number.isFinite(number)) return "";
-    const rounded = Math.round(number * 1000) / 1000;
+    const rounded = Math.round(number * 1e6) / 1e6;
     return String(rounded);
 };
 
@@ -1595,15 +1595,15 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     </span>
                                 </div>
                                 <div style={{ display: "grid", gap: "0.48rem", gridTemplateColumns: "1fr 1fr" }}>
-                                    {pairedField("Population (millions) · whole polity", "populationM", { type: "number", min: "0.001", step: "0.1" })}
+                                    {pairedField("Population (millions) · whole polity", "populationM", { type: "number", min: "0.000001", step: "0.000001" })}
                                     {pairedField(`GDP (${economicCurrencySymbol(baseline?.economicDisplayCurrency)} billions) · whole polity`, "gdpB", { type: "number", min: "0", step: "any" })}
                                     <div style={{ gridColumn: "1 / -1", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.64rem" }}>Input shown in {economicDisplayUnitLabel(baseline?.economicDisplayCurrency)}. Saved using canonical USD; domestic currency is separate.</div>
                                     <div style={{ minWidth: 0 }}>
                                         <label style={{ ...labelStyle, marginTop: 0 }}>GDP / capita · derived</label>
                                         <div style={{ ...inputStyle, color: "var(--oh-ui-muted, rgba(255,255,255,0.62))", cursor: "default" }}>{perCapitaText}</div>
                                     </div>
-                                    {pairedField("GDP growth (%)", "gdpGrowth", { type: "number", step: "0.1" })}
-                                    {pairedField("Annual population change (%) · optional", "annualGrowthRate", { type: "number", min: "-20", max: "20", step: "0.01" })}
+                                    {pairedField("GDP growth (%)", "gdpGrowth", { type: "number", min: "-100", step: "any" })}
+                                    {pairedField("Annual population change (%) · optional", "annualGrowthRate", { type: "number", min: "-100", step: "0.0001" })}
                                 </div>
                                 <div style={{
                                     background: "rgba(59,130,246,0.07)",
@@ -1626,7 +1626,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     {pairedField("Currency", "currency")}
                                     {pairedField("Continent / region", "continent")}
                                     {pairedField("Stability / 100", "stability", { type: "number", min: "0", max: "100", step: "1" })}
-                                    {pairedField("Inflation (%)", "inflation", { type: "number", min: "-1000", step: "0.1" })}
+                                    {pairedField("Inflation (%)", "inflation", { type: "number", min: "-100", step: "any" })}
                                     {pairedField("Unemployment (%)", "unemployment", { type: "number", min: "0", max: "100", step: "0.1" })}
                                     {pairedField("Public debt (% GDP)", "publicDebt", { type: "number", min: "0", step: "0.1" })}
                                     {pairedField("Budget balance (% GDP)", "budgetBalance", { type: "number", step: "0.1" })}

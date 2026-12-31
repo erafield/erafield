@@ -36,14 +36,14 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
     path: Object.freeze(["population", "annualGrowthRate"]),
     historyKey: "annualPopulationGrowth",
     label: "Annual population growth (%/year)",
-    kind: "percentage", minimum: -20, maximum: 20,
+    kind: "percentage", minimum: -100,
   }),
-  gdpGrowth: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), label: "Annual GDP growth (%/year)", kind: "percentage", minimum: -100, maximum: 100 }),
-  gdpGrowthMonthly: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), ownerMetric: "gdpGrowth", label: "Effective monthly GDP growth (%/month)", kind: "percentage", minimum: -100, maximum: 5.94630943593 }),
-  inflation: Object.freeze({ path: Object.freeze(["economy", "inflation"]), kind: "percentage", minimum: -100, maximum: 1000 }),
+  gdpGrowth: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), label: "Annual GDP growth (%/year)", kind: "percentage", minimum: -100 }),
+  gdpGrowthMonthly: Object.freeze({ path: Object.freeze(["economy", "gdpGrowth"]), ownerMetric: "gdpGrowth", label: "Effective monthly GDP growth (%/month)", kind: "percentage", minimum: -100 }),
+  inflation: Object.freeze({ path: Object.freeze(["economy", "inflation"]), kind: "percentage", minimum: -100 }),
   unemployment: Object.freeze({ path: Object.freeze(["economy", "unemployment"]), kind: "percentage", minimum: 0, maximum: 100 }),
-  publicDebt: Object.freeze({ path: Object.freeze(["economy", "publicDebt"]), kind: "percentage", minimum: 0, maximum: 1000 }),
-  budgetBalance: Object.freeze({ path: Object.freeze(["economy", "budgetBalance"]), kind: "percentage", minimum: -1000, maximum: 1000 }),
+  publicDebt: Object.freeze({ path: Object.freeze(["economy", "publicDebt"]), kind: "percentage", minimum: 0 }),
+  budgetBalance: Object.freeze({ path: Object.freeze(["economy", "budgetBalance"]), kind: "percentage" }),
   militaryReadiness: Object.freeze({ label: "Military readiness", kind: "index", minimum: 0, maximum: 100, presentationOnly: true }),
   militaryPower: Object.freeze({ label: "Military power", kind: "number", minimum: 0, presentationOnly: true }),
   intelligenceService: Object.freeze({ label: "Intelligence service", kind: "index", minimum: 0, maximum: 100, presentationOnly: true }),
@@ -55,6 +55,18 @@ export const NATIONAL_NATIVE_METRICS = Object.freeze({
   internalSecurity: Object.freeze({ path: Object.freeze(["indices", "internalSecurity"]), kind: "index", minimum: 0, maximum: 100 }),
 });
 
+// Share the scenario ledger's finite numeric envelope with strict readers and
+// provider schemas. Only natural bounds belong on a card in the designer.
+export const nativeReadingRange = id => {
+  const metric = NATIONAL_NATIVE_METRICS[id];
+  return [metric.minimum ?? -1e18, metric.maximum ?? 1e18];
+};
+
+export const validNativeReading = (id, value) => {
+  const [min, max] = nativeReadingRange(id);
+  return Number.isFinite(value) && value >= min && value <= max;
+};
+
 // A display projection never becomes a new canonical assessment key.
 export const nativeStatOwnerMetric = id => Object.hasOwn(NATIONAL_NATIVE_METRICS, id)
   ? (NATIONAL_NATIVE_METRICS[id].presentationOnly ? null : NATIONAL_NATIVE_METRICS[id].ownerMetric ?? id) : null;
@@ -62,8 +74,7 @@ export const nativeStatOwnerMetric = id => Object.hasOwn(NATIONAL_NATIVE_METRICS
 export const projectNativeStatValue = (id, value) => {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   if (id !== "gdpGrowthMonthly") return value;
-  const owner = NATIONAL_NATIVE_METRICS.gdpGrowth;
-  if (value < owner.minimum || value > owner.maximum) return null;
+  if (!validNativeReading("gdpGrowth", value)) return null;
   return Math.expm1(Math.log1p(value / 100) / 12) * 100;
 };
 
@@ -195,6 +206,17 @@ const uniqueKey = (base, used) => {
   return candidate;
 };
 
+// Older sheets serialized the fixed limits on every native alias. Only
+// migrate those exact pairs. Matching custom metrics keep authored limits.
+const LEGACY_NATIVE_RANGES = {
+  annualPopulationGrowth: [-20, 20],
+  gdpGrowth: [-100, 100],
+  gdpGrowthMonthly: [-100, 5.94630943593],
+  inflation: [-100, 1000],
+  publicDebt: [0, 1000],
+  budgetBalance: [-1000, 1000],
+};
+
 const normalizeBound = (value) => {
   if (value === "" || value === null || value === undefined) return undefined;
   const number = Number(value);
@@ -249,12 +271,18 @@ export const normalizeStatDefinition = (item, { used = new Set(), fallbackKind =
   if (kind === "index") {
     minimum = 0;
     maximum = 100;
+  } else if (native) {
+    const legacy = LEGACY_NATIVE_RANGES[nativeMetric];
+    if (legacy && minimum === legacy[0] && maximum === legacy[1]) {
+      minimum = native.minimum;
+      maximum = native.maximum;
+    }
+    minimum ??= native.minimum;
+    maximum ??= native.maximum;
   } else if (kind === "percentage") {
-    if (minimum === undefined) minimum = native?.minimum ?? 0;
-    if (maximum === undefined) maximum = native?.maximum ?? 100;
+    minimum ??= 0;
+    maximum ??= 100;
   }
-  if (native && minimum === undefined) minimum = native.minimum;
-  if (native && maximum === undefined) maximum = native.maximum;
   if (minimum !== undefined && maximum !== undefined && minimum > maximum) {
     [minimum, maximum] = [maximum, minimum];
   }
@@ -406,6 +434,23 @@ export const normalizeStatSheetSections = (value, { fallback = false } = {}) => 
   return fallback ? cloneDefaultSections() : [];
 };
 
+// Old meters and gauges relied on limits which no longer exist. Keep their
+// placement and style, but show the value instead of a misleading full bar.
+// Every other layout rule (including references and options) still applies.
+function migrateNativeRateLayout(layout, sections) {
+  if (!Array.isArray(layout?.widgets)) return layout;
+  const rates = new Set(sections.flatMap(section => section.stats)
+    .filter(row => Object.hasOwn(LEGACY_NATIVE_RANGES, row.nativeMetric))
+    .map(row => row.key));
+  if (!rates.size) return layout;
+  return { ...layout, widgets: layout.widgets.map(widget => {
+    if (!rates.has(widget?.metricKey) || !["meter", "gauge"].includes(widget.appearance)) return widget;
+    const updated = { ...widget, appearance: "number" };
+    if (widget.options?.showValue === false) updated.options = { ...widget.options, showValue: true };
+    return updated;
+  }) };
+}
+
 export const normalizeStatSheetDefinition = (value, { fallbackStandard = true } = {}) => {
   value = migrateRetiredStats(value);
   // migrate it into a real section rather than losing the author's work.
@@ -420,7 +465,7 @@ export const normalizeStatSheetDefinition = (value, { fallbackStandard = true } 
   }
 
   const sections = normalizeStatSheetSections(value, { fallback: false });
-  if (sections.length) return { custom: true, version: STAT_SHEET_VERSION, sections, ...(value?.layout === undefined ? {} : { layout: validateStatsLayout(value.layout, sections) }) };
+  if (sections.length) return { custom: true, version: STAT_SHEET_VERSION, sections, ...(value?.layout === undefined ? {} : { layout: validateStatsLayout(migrateNativeRateLayout(value.layout, sections), sections) }) };
   if (value?.layout !== undefined) throw new Error("Stats layout requires a valid custom section definition.");
   return fallbackStandard
     ? { custom: false, version: STAT_SHEET_VERSION, sections: cloneDefaultSections() }

@@ -34,7 +34,7 @@ import { MAX_WAR_SIDE_MEMBERS, mintWarId } from "../warRecord.js";
 import { waterTypeIds } from "../regionTypes.js";
 import { ADVANCE_KM_PER_DAY, OVERLAND_KM_PER_DAY, eraOf, yearInEra } from "../unitMotion.js";
 import { arenaFor } from "./arena.js";
-import { dawn } from "./dawn.js";
+import { dawn, markAdvance } from "./dawn.js";
 import { anyMechanic, readMechanics } from "./mechanics.js";
 import { applyMilitaryRatingEffects, militaryCalendar } from "../militaryModifiers.js";
 import { levyOwed, readinessMusterDuration, musterDurationOf, musterElapsedDay, MUSTER_DURATION_NEUTRAL, musterShare } from "./muster.js";
@@ -76,7 +76,6 @@ import {
   WAR_EFFORTS,
   INVADE_REACH_KM,
   LANDING_CELLS,
-  MAX_BATTLEFIELDS,
   MAX_COMMANDS,
   MAX_HOME_FORCES,
   MUSTER_STANDING_SHARE,
@@ -108,7 +107,9 @@ import { draw, remainingMen, formationsLeft, keepRecruitment, manpowerReport, me
 import { applyOrder, assignOrder, fallBackOverland, giveWay, landCarried, putAshore, readSieges, setStandingOrder, standingOf } from "./orders.js";
 import { foldBattlefieldName, isWarIdName, normalizeBattlefields, uniqueBattlefieldName } from "./record.js";
 import { assembleOpeningArmies, orderOpeningArmies } from "./openingArmies.js";
-import { authoredDeployment, authoredName } from "./scenarioFronts.js";
+import { frontLimitOf } from "../warfareLimits.js";
+import { frontsAtContact, operationalFronts } from "./scenarioConflicts.js";
+import { authoredDeployment, authoredName, authoredTroops } from "./scenarioFronts.js";
 import { DELEGATED_MARK } from "./warHandover.js";
 import { breakthroughAnswer, callUpNeed, sideIsPlayed, staffDecision, staffMayOrder, staffStanding } from "./staff.js";
 import { findPockets } from "./supply.js";
@@ -192,6 +193,7 @@ const createRun = (input) => {
   const areas = input?.groupAreas && typeof input.groupAreas === "object" ? input.groupAreas : {};
   const run = {
     input,
+    frontLimit: frontLimitOf(input),
     days,
     day: 0,
     steps: 0,
@@ -312,7 +314,7 @@ const createRun = (input) => {
     const id = clean(war?.id);
     if (!id || run.wars.has(id)) continue;
     // (When it began, for whether its levies must muster: muster.js.)
-    run.wars.set(id, { id, title: clean(war.title), status: ["active", "ceasefire", "ended"].includes(war.status) ? war.status : "active", sides: [memberList(war.sideA), memberList(war.sideB)], began: clean(war.startedDate) });
+    run.wars.set(id, { id, ...(war.conflict && {conflict:war.conflict}), title: clean(war.title), status: ["active", "ceasefire", "ended"].includes(war.status) ? war.status : "active", sides: [memberList(war.sideA), memberList(war.sideB)], began: clean(war.startedDate) });
   }
   // A long time jump must admit newly trained troops on the same morning
   // as daily turns. Keep only the days on which a cohort becomes available.
@@ -433,11 +435,10 @@ const givenName = (run, value) => {
 // Commit selected formations before generation, using the same frame, owner,
 // military and capacity checks as ordinary reinforcements. Keep unassigned
 // formations in reserve on reload. Explicit reinforce orders can still use them.
-const prepareDeployment = (battle, run) => {
-  const fronts = run.input?.authored;
+const prepareDeployment = (battle, run, fronts = run.input?.authored) => {
   if (!Array.isArray(fronts) || !fronts.some(front => front?.deployment)) return;
   const plans = authoredDeployment(fronts, battle.sides);
-  const claimed = new Set(fronts.flatMap(front => (front.deployment ?? []).flatMap(plan => plan?.ids ?? [])));
+  const claimed = new Set(run.input.authored.flatMap(front => (front.deployment ?? []).flatMap(plan => plan?.ids ?? [])));
   battle.openingDeployment = plans;
   const armies = authoredDeployment(fronts, battle.sides, "armies");
   if (armies) battle.openingArmiesById = armies.map(rows => new Set(rows.flatMap(army=>army.ids)));
@@ -477,15 +478,16 @@ const absorbUnits = (battle, run, opening = false, units = run.input?.units, day
 // its first day goes to the recorder.
 //   landed   troops a transporter brought there: { side, x, y, load, owner }.
 //            They are its side's force, so only the side landed on raises any.
-const startBattle = (run, battle, day, landed = null) => {
+const startBattle = (run, battle, day, landed = null, contact = null) => {
   run.battles.push(battle);
   // (Forces at home near it join it first, and fewer are raised for it: home.js.)
-  prepareDeployment(battle, run);
+  const fronts = frontsAtContact(run.input?.authored, contact);
+  prepareDeployment(battle, run, fronts);
   // On a legacy opening the scenario's existing formations are part of its
   // force budget. Admit them before calculating the automatic top-up.
   if (!landed) absorbUnits(battle, run, true);
   const handed = bringHome(run, battle, day);
-  raiseTroops(battle, run, landed ? 1 - landed.side : -1);
+  raiseTroops(battle, run, landed ? 1 - landed.side : -1, fronts);
   if (landed) {
     battle.base[landed.side] = Math.round(memberWeights(battle, run, landed.side).reduce((sum, weight) => sum + weight, 0) * 1000) / 1000;
     putAshore(battle, landed.side, landed.x, landed.y, landed.load, landed.owner);
@@ -597,22 +599,26 @@ const landWhereTroopsStand = (run, war, day) => {
 };
 
 const examineWar = (run, war, day) => {
-  if (war.status !== "active" || war.sides[0].length === 0 || war.sides[1].length === 0) return;
+  // Only open a new frozen line for a scenario's initial deployment. An
+  // ordinary turn under a truce must never create forces or open landings.
+  const frozen = war.status === "ceasefire" && day === 0 && run.input?.authored &&
+    authoredTroops(run.input.authored.filter(front => front.war), war.sides);
+  if ((!frozen && war.status !== "active") || war.sides[0].length === 0 || war.sides[1].length === 0) return;
   adoptStanding(run, war);
-  landWhereTroopsStand(run, war, day);
+  if (!frozen) landWhereTroopsStand(run, war, day);
   const key = contactKey(run, war);
   if (key && run.cache?.get(key) === true) return;
   // A stretch the world had no room for is looked at again once it has: "I have the south eastern borders and the
   // west, however the game only allows me to attack from the west" (a player, 2026-11-05). That answer was kept as
   // the war's whole answer, and the stretch never opened after other battlefields closed.
-  if (key && run.cache?.get(`${key}|full`) === true && openBattles(run).length >= MAX_BATTLEFIELDS) return;
+  if (key && run.cache?.get(`${key}|full`) === true && openBattles(run).length >= run.frontLimit) return;
   const regions = landRegionsOf(run);
   if (!regions) throw REGIONS_NEEDED;
   const map = run.input.map;
   let full = false;
   for (const contact of findContacts(regions, (id) => warSideOf(run, war, id), map)) {
     if (run.battles.some((battle) => battle.warId === war.id && battle.status !== "closed" && pointInFrame(battle.frame, contact.lng, contact.lat))) continue;
-    if (openBattles(run).length >= MAX_BATTLEFIELDS) {
+    if (openBattles(run).length >= run.frontLimit) {
       run.notes.push({ kind: "too-many-battlefields", detail: war.title || war.id });
       full = true;
       break;
@@ -625,7 +631,8 @@ const examineWar = (run, war, day) => {
     if (!battle) continue;
     battle.name = nameFor(run, battle);
     battle.autoNamed = true;
-    startBattle(run, battle, day);
+    startBattle(run, battle, day, null, contact);
+    if (frozen) battle.status = "frozen";
   }
   const after = contactKey(run, war);
   if (after && run.cache) run.cache.set(full ? `${after}|full` : after, true);
@@ -1040,7 +1047,7 @@ const attackAtObjective = (run, moment, day) => {
   }
   if (!war || war.status !== "active") return false;
   let fronts = frontsBetween(run, attacker, defender);
-  if (fronts.length === 0 && moment.order === "land" && openBattles(run).length < MAX_BATTLEFIELDS) {
+  if (fronts.length === 0 && moment.order === "land" && openBattles(run).length < run.frontLimit) {
     const taken = run.battles.some((entry) => entry.status !== "closed" && foldBattlefieldName(entry.name) === foldBattlefieldName(moment.battlefield));
     const landing = openLandingAt(run, { war, sideName: attacker, lng: at.lng, lat: at.lat, name: taken ? "" : moment.battlefield, day });
     if (!landing) return false;
@@ -1070,7 +1077,7 @@ const openLanding = (run, moment, day) => {
   const war = [...run.wars.values()].find((entry) => entry.status === "active" && entry.sides.some((members) => members.some((member) => fold(member) === fold(moment.side))));
   const named = /^\s*(city|region)\s*:\s*(.*)$/i.exec(String(moment.objective ?? ""));
   const wanted = fold(named ? named[2] : moment.objective);
-  if (!war || !wanted || openBattles(run).length >= MAX_BATTLEFIELDS) return null;
+  if (!war || !wanted || openBattles(run).length >= run.frontLimit) return null;
   if (!regions) throw REGIONS_NEEDED;
   const map = run.input.map;
   const kind = named ? named[1].toLowerCase() : "";
@@ -1088,7 +1095,7 @@ const openLanding = (run, moment, day) => {
 //             are the attacker's force there. Without it both sides raise theirs.
 const openLandingAt = (run, { war, sideName, lng, lat, name = "", day, carried = null }) => {
   const regions = landRegionsOf(run);
-  if (!war || openBattles(run).length >= MAX_BATTLEFIELDS) return null;
+  if (!war || openBattles(run).length >= run.frontLimit) return null;
   if (!regions) throw REGIONS_NEEDED;
   const map = run.input.map;
   // The frame a contact there would have: the box round both sides' land within reach of the place.
@@ -1481,7 +1488,7 @@ const applyBorderMoment = (run, moment, day, first, second) => {
       run.notes.push({ ...note, kind: atWar ? "border-at-war" : "not-at-war" });
       return;
     }
-    if (openBattles(run).length >= MAX_BATTLEFIELDS) {
+    if (openBattles(run).length >= run.frontLimit) {
       run.notes.push({ ...note, kind: "too-many-battlefields" });
       return;
     }
@@ -2067,7 +2074,7 @@ const applyWarMoment = (run, moment, day) => {
   const mine = () => run.battles.filter((battle) => battle.warId === id && battle.status !== "closed");
   if (moment.op === "start") {
     if (!id || run.wars.has(id)) return;
-    run.wars.set(id, { id, title: clean(moment.title), status: "active", sides: [names, memberList(moment.opponents)], began: run.dateOf(day) });
+    run.wars.set(id, { id, ...(moment.conflict && {conflict:moment.conflict}), title: clean(moment.title), status: "active", sides: [names, memberList(moment.opponents)], began: run.dateOf(day) });
     examineWar(run, run.wars.get(id), day);
     return;
   }
@@ -2968,6 +2975,12 @@ const begin = (run) => {
 
   // A closed battlefield has been through its one more run: it is not carried on.
   const records = normalizeBattlefields(input.battlefields);
+  if (input.authored?.some(front => front.sides.length > 2)) {
+    const land = landRegionsOf(run);
+    if (!land) throw REGIONS_NEEDED;
+    const contacts = sides => findContacts(land, id => warSideOf(run,{sides},id), map);
+    run.input = {...input, authored:operationalFronts(input.authored,contacts,input.units)};
+  }
   run.priorRecruitment = readRecruitment(run, records);
   for (const record of records) {
     if (record.status === "closed" || !record.field) continue;
@@ -3525,10 +3538,12 @@ function* stepDay(run) {
       // Whoever was told to withdraw and has got clear is gone from the battlefield.
       withdrawWhoLeft(run, battle, day);
       battle.daysRun += 1;
-    } else if (battle.status === "frozen" && run.input?.landSeed) {
+    } else if (battle.status === "frozen") {
+      // Stationed formations still draw supplies, without advancing.
+      if (run.mech.supply) markAdvance(run, battle, day, true);
       // A truce is not time spent failing to reach a waypoint. Keep the
       // remaining movement delays and the age of the last progress sample.
-      for (const side of battle.troops) for (const troop of side) {
+      if (run.input?.landSeed) for (const side of battle.troops) for (const troop of side) {
         for (const key of ["gave", "pinned", "rested", "spent"]) if (Number.isFinite(troop[key])) troop[key] += 1;
         for (const order of [troop.order, troop.order?.resume]) {
           if (!order) continue;
@@ -3579,7 +3594,9 @@ const snapshot = (run) => {
   // (With what became of the air wings that flew over the battlefields: air.js.)
   const changes = [...run.unitChanges, ...wingChanges(run)].map(({ committedTo, ...change }) => ({ ...change, committedTo: typeof committedTo === "string" ? committedTo : committedTo.name }));
   const records = run.battles.map((battle) => saveBattle(battle, run, day, changes, buildBrief(battle, battle.openedDay > 0 ? battle.openedDate : run.dateOf(0), run.airChart)));
-  const open = records.filter((record) => record.status !== "closed").slice(0, MAX_BATTLEFIELDS);
+  // A changed scenario limit gates new openings, never existing orders
+  // or the home forces stored alongside operational battlefields.
+  const open = records.filter((record) => record.status !== "closed");
   const closed = records.filter((record) => record.status === "closed").slice(-MAX_CLOSED_BATTLEFIELDS);
   const manpower = run.dailyTotals ? [...run.dailyTotals.values()].map(({ name, wholeDrawn, wholeReturned }) =>
     ({ name, drawn: wholeDrawn, returned: wholeReturned })).filter((entry) => entry.drawn || entry.returned) : manpowerReport(run);

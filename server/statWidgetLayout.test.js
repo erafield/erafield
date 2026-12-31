@@ -14,6 +14,26 @@ test("geometry is optional and survives normalization, serialization and import 
  assert.deepEqual(statSheetKeys(raw),statSheetKeys(old));
  assert.doesNotThrow(()=>assertCustomStatsAsset(serialized));
 });
+test("old fixed-scale native widgets keep their placement when a rate becomes unbounded", () => {
+  const section = { key: "people", label: "People", stats: [
+    { key: "change", label: "Change", kind: "percentage", nativeMetric: "annualPopulationGrowth", minimum: -20, maximum: 20 },
+    { key: "share", label: "Share", kind: "percentage", minimum: 0, maximum: 100 },
+  ] };
+  for (const appearance of ["meter", "gauge"]) {
+    const layout = defaultStatsLayout([section]);
+    for (const widget of layout.widgets) Object.assign(widget, { appearance, options: { showValue: false, align: "right" } });
+    const raw = { sections: [section], layout };
+    assert.doesNotThrow(() => assertCustomStatsAsset(raw));
+    const saved = serializeStatSheet(raw);
+    assert.deepEqual(saved.layout.widgets[0], { ...layout.widgets[0], appearance: "number", options: { showValue: true, align: "right" } });
+    assert.deepEqual(saved.layout.widgets[1], layout.widgets[1]);
+    assert.deepEqual(serializeStatSheet(saved), saved);
+    assert.equal(layout.widgets[0].appearance, appearance);
+    layout.widgets[0].x = -1;
+    assert.throws(() => assertCustomStatsAsset(raw), /outside the grid/);
+  }
+});
+
 test("widgets can repeat a reading, move, resize and disappear independently of metric keys",()=>{
  const initial=defaultStatsLayout(sections);
  const extra=addStatsWidget(initial,sections,"gdp","population");

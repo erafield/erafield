@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { actorStamp } from "../../../server/runtimeActorTransition.js";
 import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { addGameDays, formatGameDateReadable } from "../../runtime/gameDates.js";
-import { DIVISION_NAME_MAX, RECRUIT_BATCH_MAX, divisionName, formationPlan, recruitDraft, trainingOf } from "../../runtime/fronts/recruitment.js";
+import { DIVISION_NAME_MAX, RECRUIT_BATCH_MAX, divisionName, divisionRatings, formationPlan, recruitDraft, trainingOf } from "../../runtime/fronts/recruitment.js";
 import { decodeTroops } from "../../runtime/fronts/codec.js";
 import { commandTitle, generalsOf } from "../../runtime/fronts/command.js";
 import { MAX_TROOPS_PER_SIDE } from "../../runtime/fronts/constants.js";
@@ -16,7 +16,6 @@ import { militaryEffects, divisionUpkeep } from "../../runtime/militaryModifiers
 import { nationalEquipment } from "../../runtime/nationalEquipment.js";
 import DivisionDesigner, { defaultDivision, designSummary, divisionEquipment } from "./DivisionDesigner.jsx";
 import { availableDesign, pattern } from "../../runtime/fronts/divisionDesigns.js";
-import { unitFigures } from "../../runtime/unitTypes.js";
 import { saveFormationDesign, sendRecruitment, sendDivisionName, saveRecruitDraft } from "../../runtime/warRoomWrites.js";
 import { fallbackListAnswersGameCalls } from "../AI/providerConfig.js";
 import { suggestDivisions } from "../AI/recruitNaming.js";
@@ -88,7 +87,6 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
   const [designing,openDesigner] = useState(false);
   const {base,specialty,support} = design;
   const usable = availableDesign(world,design,game.country);
-  const figures = unitFigures(world.unitTypes,design);
   const [name, setName] = useState(pending?.name ?? "");
   const [names, setNames] = useState(pending?.names ?? []);
   const [number, setNumber] = useState(String(pending?.count ?? 1));
@@ -106,7 +104,7 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
     .filter(row => row.command !== home.brief?.carry?.reserveCommands?.[0]);
   const selected = armies.find(row => String(row.command) === army) ?? armies[0];
   const choice = { ...design, name, ...(point ? { point } : {}), ...(selected ? { command: selected.command } : {}) };
-  const plan = formationPlan(choice);
+  const { plan, attack, defence } = divisionRatings(choice, world.unitTypes);
   const settings = warSettingsOf(world);
   const era = eraOf(game.gameDate, settings.era);
   const mobileArm = era >= 2 ? "Armour" : "Cavalry";
@@ -242,7 +240,7 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
               {kit.some(({kind, quantity}) => inventory?.rows.find(r=>r.kind===kind)?.stock < quantity) &&
                 <p>Spare equipment falls short. You can start training, but shortages reduce combat effectiveness.</p>}
             </>}
-            <div><span>Trained strength</span><span>Attack {Math.round(plan.attackRating*figures.attack)} · Defence {Math.round(plan.defenceRating*figures.toughness)}</span></div>
+            <div><span>Trained strength</span><span>Attack {attack} · Defence {defence}</span></div>
             {!!remaining && <p>Can fund {funded} now. {remaining} will remain in draft until you fund them.</p>}
           </div> : <p>Choose between 1 and 60 divisions.</p>}
           <button type="button" className="ewa-raise" disabled={!funded || pickingMuster} onClick={()=>commit("raise")}>

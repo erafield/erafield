@@ -148,11 +148,16 @@ test("G5H: only the accepted solo jump/auto caller opts in; the canonical commit
   const allocationIndex = gameplay.lastIndexOf("allocateCanonicalTurnEventIds({", applyIndex);
   const commitIndex = gameplay.indexOf("await writeCanonicalTurnState({", applyIndex);
   assert.ok(allocationIndex >= 0 && allocationIndex < applyIndex && applyIndex < commitIndex);
-  const accepted = gameplay.slice(applyIndex, applyIndex + 700);
+  // Match the whole options block even when new fields precede the flag.
+  const endOfCall = gameplay.indexOf("\n  });", applyIndex);
+  assert.ok(endOfCall > applyIndex && endOfCall < commitIndex);
+  const accepted = gameplay.slice(applyIndex, endOfCall);
   assert.match(accepted, /events: freshEvents,/);
   assert.ok(accepted.includes('recordDatedStatEffects: ["jump", "auto"].includes(result.mode) && !inSharedGame() && !hostingSharedGame()'));
   assert.equal((gameplay.match(/recordDatedStatEffects:/g) ?? []).length, 1);
-  const commit = gameplay.slice(commitIndex, commitIndex + 360);
+  const endOfCommit = gameplay.indexOf("\n  });", commitIndex);
+  assert.ok(endOfCommit > commitIndex);
+  const commit = gameplay.slice(commitIndex, endOfCommit);
   assert.match(commit, /events: nextEvents,/);
   assert.match(commit, /world: nextWorld,/);
 });

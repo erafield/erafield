@@ -94,7 +94,7 @@ const fold = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLowerC
 // How far a wing of one of the scenario's own air types reaches in an era: as any wing where the era has aircraft,
 // and as the first aircraft did where it has none.
 const OWN_TYPE_REACH_KM = AIR_REACH_KM.find((km) => km > 0) ?? 0;
-const ownTypeReach = (era) => ((AIR_REACH_KM[era] ?? 0) > 0 ? AIR_REACH_KM[era] : OWN_TYPE_REACH_KM);
+export const ownTypeReach = (era) => ((AIR_REACH_KM[era] ?? 0) > 0 ? AIR_REACH_KM[era] : OWN_TYPE_REACH_KM);
 
 export const campaignAirOn = (run) => Boolean(run.mech.air && run.input.airCampaign && typeof run.input.airCampaign === "object");
 export const beginAirDay = (run, day) => {

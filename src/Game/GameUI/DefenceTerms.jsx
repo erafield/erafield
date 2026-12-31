@@ -1,6 +1,8 @@
 /*! erafield | The same military terms in a deal and on day one. AGPL-3.0-or-later. */
 import React from "react";
-import { MAX_POSTING, MAX_VOLUNTEERS } from "../../runtime/defenceAgreements.js";
+import { uiString } from "../../runtime/translator.js";
+import { volunteerLimitOf } from "../../runtime/warfareLimits.js";
+import { MAX_POSTING } from "../../runtime/defenceAgreements.js";
 
 const field = {
   color: "var(--oh-ui-text, #e7e9ea)", background: "var(--oh-ui-bg, rgba(0,0,0,.35))",
@@ -8,9 +10,10 @@ const field = {
   borderRadius: 6, padding: ".35rem",
 };
 
-export default function DefenceTerms({ value, onChange, disabled, wars = [], sender, host, guarantee = false,
+export default function DefenceTerms({ value, onChange, disabled, world, wars = [], sender, host, guarantee = false,
   reverse, onReverse, air = true, navy = true, hostile = false }) {
   const grant = value || {};
+  const limit = volunteerLimitOf(world);
   const write = (k, v) => {
     const next = { ...grant };
     if (v) next[k] = v;
@@ -30,9 +33,12 @@ export default function DefenceTerms({ value, onChange, disabled, wars = [], sen
     {label}
   </label>;
   const volunteers = <>
-    {wars.length > 0 || grant.volunteers > 0 ? quantity("Volunteer divisions (max 3)", "volunteers", MAX_VOLUNTEERS)
+    {!limit ? <small>Volunteers are disabled in this scenario.</small>
+      : wars.length > 0 || grant.volunteers > 0 ? quantity(uiString("Volunteer divisions (max {{limit}})",{limit}), "volunteers", limit)
       : <small>Volunteers require a war involving the host and a neutral sender.</small>}
-    {grant.volunteers > 0 && <label>Volunteer assignment
+    {limit > 0 && (wars.length > 0 || grant.volunteers > 0) && <small>The sender shares this limit across all hosts, including divisions on their way home.</small>}
+    {grant.volunteers > limit && <button type="button" disabled={disabled} onClick={()=>write("volunteers",0)}>Remove excess volunteer terms</button>}
+    {grant.volunteers > 0 && limit > 0 && <label>Volunteer assignment
       <select style={{ ...field, width: "100%" }} value={grant.warId || ""} disabled={disabled} onChange={e => write("warId", e.target.value)}>
         <option value="">Select an active war</option>
         {wars.map(w => <option data-no-translate key={w.id} value={w.id}>{w.title || [w.sideA?.[0],w.sideB?.[0]].filter(Boolean).join(" / ") || "Active war"}</option>)}

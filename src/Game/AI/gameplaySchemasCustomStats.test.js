@@ -109,7 +109,7 @@ test("native-bound custom jumps advertise exactly the canonical scalar owners, i
    assert.deepEqual(Object.keys(p.economy.properties).sort(),["gdpGrowth","inflation"]);
    assert.deepEqual(Object.keys(p.population.properties),["annualGrowthRate"]);
    assert.deepEqual(Object.keys(p.indices.properties),["internalSecurity"]);
-   assert.equal(p.economy.properties.gdpGrowth.maximum,100);
+   assert.equal(p.economy.properties.gdpGrowth.maximum,1e18);
    assert.match(p.economy.properties.gdpGrowth.description,/Annual GDP growth/);
    assert.equal(p.stability.maximum,100);
    assert.deepEqual(Object.keys(p.customStats.properties),["grain"]);
@@ -125,7 +125,7 @@ test("native-bound custom jumps advertise exactly the canonical scalar owners, i
 });
 
 test("custom jump wire envelope and native validation agree; unbound, duplicate and derived readings fail closed",()=>{
- const valid={economy:{gdpGrowth:69.59,inflation:7},population:{annualGrowthRate:0.2},stability:55,indices:{internalSecurity:70},backend:{budgetBalance:0},customStats:{grain:22}};
+ const valid={economy:{gdpGrowth:275,inflation:7},population:{annualGrowthRate:100},stability:55,indices:{internalSecurity:70},backend:{budgetBalance:-1700},customStats:{grain:22}};
  for(const key of ["jumpForward","autoJumpForward"]){
   const p=normalizeGameplayPayload(key,jump(valid));
   assert.equal(validateGameplayPayload(key,p,{customTurnRows:nativeRows}).valid,true);
@@ -133,9 +133,9 @@ test("custom jump wire envelope and native validation agree; unbound, duplicate 
  assert.equal(validateCustomTurnStatsPatch(valid,nativeRows,"stats"),"");
  for(const bad of [
   {economy:{unemployment:5}}, {economy:{gdpPerCapita:20}}, {economy:{gdp:1e12}},
-  {economy:{gdpGrowth:101}}, {population:{total:1000}}, {indices:{foodAutonomy:60}},
+  {economy:{gdpGrowth:-101}}, {population:{total:1000}}, {indices:{foodAutonomy:60}},
   {customStats:{monthly:4.5}}, {customStats:{militaryPower:25}},
-  {backend:{gdp:0}}, {backend:{budgetBalance:101}}, {stability:101}, {stability:2.4},
+  {backend:{gdp:0}}, {backend:{budgetBalance:1e19}}, {stability:101}, {stability:2.4},
  ]){
   assert.ok(validateCustomTurnStatsPatch(bad,nativeRows,"stats"),JSON.stringify(bad));
   assert.equal(validateGameplayPayload("jumpForward",normalizeGameplayPayload("jumpForward",jump(bad)),{customTurnRows:nativeRows}).valid,false,JSON.stringify(bad));
@@ -169,7 +169,7 @@ test("reported monthly growth reaches canonical state, projects back to monthly 
 test("stringified jump events preserve custom-native Stats authority and bounds",()=>{
  const valid={economy:{gdpGrowth:69.59,inflation:7},population:{annualGrowthRate:0.2},stability:55,indices:{internalSecurity:70},backend:{budgetBalance:0},customStats:{grain:22}};
  for(const key of ["jumpForward","autoJumpForward"]){
-  for(const stats of [valid,{economy:{gdpGrowth:101}},{economy:{gdpPerCapita:20}},{customStats:{unknown:1}}]){
+  for(const stats of [valid,{economy:{gdpGrowth:-101}},{economy:{gdpPerCapita:20}},{customStats:{unknown:1}}]){
    const raw=jump(stats),encoded={...raw,events:JSON.stringify(raw.events)};
    const direct=normalizeGameplayPayload(key,raw),decoded=normalizeGameplayPayload(key,encoded);
    assert.deepEqual(decoded,direct);
@@ -207,7 +207,7 @@ test("captured misplaced backend patch preserves fiscal value and the custom con
   assert.equal(validateGameplayPayload(key,fixed,{customTurnRows:nativeRows}).valid,true);
   assert.equal(validateGameplayPayload(key,fixed).valid,false);
   assert.deepEqual(change.backend,{budgetBalance:-3.1});
-  for(const [stats,backend] of [[{backend:{budgetBalance:0}},{budgetBalance:-3.1}],[{economy:{budgetBalance:0}},{budgetBalance:-3.1}],[{population:{total:1}},{population:2}],[{},{budgetBalance:101}],[{},{unknown:1}],[{},null],[{},{}]]){
+  for(const [stats,backend] of [[{backend:{budgetBalance:0}},{budgetBalance:-3.1}],[{economy:{budgetBalance:0}},{budgetBalance:-3.1}],[{population:{total:1}},{population:2}],[{},{budgetBalance:1e19}],[{},{unknown:1}],[{},null],[{},{}]]){
    const bad=jump(stats);bad.events[0].impacts.polityChanges[0].backend=backend;
    const unchanged=normalizeGameplayPayload(key,bad);
    assert.deepEqual(unchanged.events[0].impacts.polityChanges[0],bad.events[0].impacts.polityChanges[0]);

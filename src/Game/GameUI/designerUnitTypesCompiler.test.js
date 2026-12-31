@@ -63,6 +63,24 @@ test("production-compiled unit designer opens with a custom type", () => {
   assert.match(html, /Delete unit type/);
 });
 
+test("compiled unit library compares real land ratings and reserves controls for variants", () => {
+  const ordinary = render([]);
+  assert.match(ordinary, /Line divisions with standard kit/);
+  assert.match(ordinary, /class="oh-unit-stats"/);
+  assert.doesNotMatch(ordinary, /oh-unit-performance-tile|Effective modifiers/);
+  const values = html => Array.from(html.matchAll(/<td[^>]*>([\d.]+)<\/td>/g), match => Number(match[1]));
+  assert.deepEqual(values(ordinary).slice(0, 8), [100, 160, 120, 100, 120, 100, 80, 120]);
+  const custom = render(normalizeUnitTypes([{ id: "tank", name: "Tank", base: "armor", attack: 1.5, toughness: 2 }]));
+  assert.deepEqual(values(custom).slice(0, 4), [160, 240, 100, 200]);
+  assert.match(custom, /oh-unit-performance-tile/);
+  for (const base of ["air", "naval"]) {
+    const html = render(normalizeUnitTypes([{ id: "elite", name: "Elite", base, speed: 1.5 }]));
+    assert.match(html, /Combat weight/);
+    assert.doesNotMatch(html, /scope="row">Defence/);
+    assert.deepEqual(values(html).slice(0, 2), base === "air" ? [5000, 7500] : [750, 1125]);
+  }
+});
+
 const StartingFronts = loadComponent("./DesignerStartingFronts.jsx").default;
 const Deployment = loadComponent("./DesignerDeployment.jsx").default;
 const renderMilitary = (Component, world) => renderToStaticMarkup(h(Component, {
@@ -86,6 +104,18 @@ test("compiled starting military workspaces render authored records", () => {
   };
   assert.match(renderMilitary(StartingFronts,world),/Test front/);
   assert.match(renderMilitary(Deployment,world),/Test formation/);
+});
+test("compiled starting fronts distinguish opposing sides from allies and show the effective limit",()=>{
+  const front={name:"Civil war",war:true,sides:[["A"],["B"],["C"]],troops:[4,3,2],stance:["hold","hold","advance"],generals:[[],[],[]]};
+  const world={ownerCodes:["A","B","C"],scenarioFronts:[front],warSettings:{frontLimit:4}};
+  const html=renderMilitary(StartingFronts,world);
+  for(const label of ["Select a side to edit","Side C","Remove side","Add allied polity","3 / 4","Another side needs"])assert.ok(html.includes(label),label);
+  assert.match(html,/disabled=""[^>]*>\+ Add opposing side/);
+  const larger=renderMilitary(StartingFronts,{...world,warSettings:{frontLimit:6}});
+  assert.doesNotMatch(larger,/Another side needs/);
+  assert.match(larger,/3 \/ 6/);
+  const shortage=renderMilitary(StartingFronts,{...world,scenarioFronts:[{...front,troops:[1,3,2]}]});
+  assert.match(shortage,/Needs at least/);
 });
 test("compiled starting fronts show assigned and reserve formations with their custom marks",()=>{
   const world={

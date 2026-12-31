@@ -98,7 +98,8 @@ test("every way the diplomacy panel begins a thread in a shared game leaves it p
   assert.match(consume.slice(shared, local), /pendingSharedThread\(\[\{ name: country\.name, code \}\]\)[\s\S]*?return prev;/);
   // A line is sent as the thread asks (with the drafted letter it came from,
   // if any), and a thread the host opened is followed.
-  assert.match(chat, /requestFromHost\("say", sayRequestFor\(target, text, \{ fromDraft, demand, poll \}\)\)/);
+  assert.match(chat, /requestFromHost\("say", sayRequestFor\(target, text, \{ fromDraft, demand, poll, peace \}\)\)/);
+  assert.match(chat, /submitPlayerText\(text, \{ peace: \{ ref: peaceWar\.id, to: peaceCounterpart\.name, terms \} \}\)/);
   assert.match(chat, /onSharedThreadOpened=\{followThreadFromAck\}/);
 });
 
@@ -149,7 +150,7 @@ test("both shared-game sends shut the composer until the ack and follow a thread
   const group = chat.slice(chat.indexOf("const runGroupTurn = async "), chat.indexOf("setIsLoading(true);\n            // The player's line"));
   assert.match(group, /await sayToHost\(chatOverride \|\| chat, text, nextMessages\);/);
   const submit = chat.slice(chat.indexOf("const submitPlayerText = async "), chat.indexOf("const moment = await readSeenChatMoment(gameDate);"));
-  assert.match(submit, /if \(inSharedGame\(\)\) \{\s*return sayToHost\(chat, text, messagesRef\.current, \{ fromDraft, demand, poll \}\);\s*\}/);
+  assert.match(submit, /if \(inSharedGame\(\)\) \{\s*return sayToHost\(chat, text, messagesRef\.current, \{ fromDraft, demand, poll, peace \}\);\s*\}/);
   // The composer keeps a shared game's line until the host has taken it: a refused letter was gone with the box.
   const composer = chat.slice(chat.indexOf("const handlePlayerSubmit = async "), chat.indexOf("const submitPlayerText = async "));
   assert.match(composer, /const waitsForCommit = shared \|\| isInstitutionCouncil;/);

@@ -141,7 +141,7 @@ const warMoments = (warsBefore, warsAfter, { fromDate, days }) => {
     const changed = dayOn(war?.lastUpdatedDate || war?.startedDate);
     if (!was || clean(was.status) === "ended") {
       if (status !== "ended") {
-        moments.push({ day: dayOn(war?.startedDate || war?.lastUpdatedDate), type: "war", warId, op: "start", names: sideA, opponents: sideB, title: clean(war?.title) });
+        moments.push({ day: dayOn(war?.startedDate || war?.lastUpdatedDate), type: "war", warId, op: "start", names: sideA, opponents: sideB, title: clean(war?.title), ...(war.conflict && {conflict:war.conflict}) });
         if (status === "ceasefire") moments.push({ day: changed, type: "war", warId, op: "ceasefire", names: [] });
       }
       continue;

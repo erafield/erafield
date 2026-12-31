@@ -18,7 +18,7 @@ import { dealsBetween, hasChatDiplomaticAuthority, isGroupParty } from "../../ru
 import { findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
-import { describeTerms, warBetween } from "../../runtime/peaceTerms.js";
+import { coalitionTable, describeTerms, warBetween } from "../../runtime/peaceTerms.js";
 import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
 import { placeChatPolls } from "./chatPollPlacement.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
@@ -1516,7 +1516,12 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const peaceOffersAll = useRuntimeState("world", selectPeaceOffers);
     const warsAll = useRuntimeState("world", selectWars);
     const peaceCounterpart = oneOnOne && !isAdvisorDesk ? counterparts[0] ?? null : null;
-    const peaceWar = peaceCounterpart ? warBetween(warsAll, playerCountry, peaceCounterpart.name) : null;
+    const [peaceSelection, setPeaceSelection] = useState("");
+    const peaceChoices = peaceCounterpart ? (warsAll ?? []).filter(war => warBetween([war], playerCountry, peaceCounterpart.name)
+        || coalitionTable(war, playerCountry, peaceCounterpart.name)) : [];
+    const opponentWar = peaceCounterpart ? warBetween(warsAll, playerCountry, peaceCounterpart.name) : null;
+    const peaceWar = peaceChoices.find(war => war.id === peaceSelection) ?? opponentWar ?? peaceChoices[0];
+    const allyTalks = Boolean(peaceWar && !warBetween([peaceWar], playerCountry, peaceCounterpart?.name));
     // (In a shared game the enemy may be another player's country: they take or decline the terms themselves.)
     const sharedPeople = useSyncExternalStore(subscribeSharedGameRole, sharedGamePeople, sharedGamePeople);
     const peaceWithPerson = Boolean(peaceCounterpart) && sharedPeople.some((name) => name.toLowerCase() === String(peaceCounterpart.name ?? "").trim().toLowerCase());
@@ -1549,7 +1554,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const threadTreaties = useMemo(() => (peaceWithPerson
         ? treatyOffersForThread({ offers: treatyOffersAll, player: playerCountry, counterpart: peaceCounterpart?.name ?? "" })
         : []), [peaceWithPerson, treatyOffersAll, playerCountry, peaceCounterpart]);
-    const canProposeTreaty = peaceWithPerson && !peaceWar && !threadTreaties.some((offer) => offer.status === "open");
+    const canProposeTreaty = peaceWithPerson && !opponentWar && !threadTreaties.some((offer) => offer.status === "open");
     const [treatyFormOpen, setTreatyFormOpen] = useState(false);
     // TREATIES (treatyCards.jsx), in the one-on-one chat with a country or a group the AI plays, in single
     // player: the treaties drafted in this thread at its foot, the agreements in force between the two with
@@ -2030,13 +2035,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // host. A pending thread the host opened is followed until the view
         // brings it, and stays shut till then; one it did not name leaves for the
         // list, where it arrives.
-        const sayToHost = async (target, text, baseMessages, { fromDraft = "", demand = null, poll = null } = {}) => {
+        const sayToHost = async (target, text, baseMessages, { fromDraft = "", demand = null, poll = null, peace = null } = {}) => {
             setIsLoading(true);
             let waiting = false;
             try {
                 let answer;
                 try {
-                    answer = await requestFromHost("say", sayRequestFor(target, text, { fromDraft, demand, poll }));
+                    answer = await requestFromHost("say", sayRequestFor(target, text, { fromDraft, demand, poll, peace }));
                 } catch (error) {
                     answer = { ok: false, error: error?.message || "" };
                 }
@@ -2437,12 +2442,20 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // for the leader's reply as any message does. Resolves "" once they are
         // put, else why not.
         const proposePeaceHere = async (terms) => {
-            if (!peaceWar || isLoading) return "no-war";
+            if (!peaceWar || !peaceCounterpart || isLoading || writingOwnReply) return "no-war";
+            const text = terms.ceasefire ? uiString("We propose a ceasefire in {{war}}. We would {{terms}}.", { war: peaceWar.title || peaceWar.sideA[0] + " / " + peaceWar.sideB[0], terms: describeTerms(terms) }) : uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) });
+            if (inSharedGame()) {
+                // The host owns both IDs, especially for a first message.
+                assertNoTurnRunning();
+                const sent = await submitPlayerText(text, { peace: { ref: peaceWar.id, to: peaceCounterpart.name, terms } });
+                if (sent) setPeaceFormOpen(false);
+                return sent ? "" : "That could not be done.";
+            }
             const messageId = newThreadId("msg");
-            const put = await sendPeaceAnswer("propose", peaceWar.id, terms, { chatId: chat.id, messageId, to: peaceCounterpart?.name });
+            const put = await sendPeaceAnswer("propose", peaceWar.id, terms, { chatId: chat.id, messageId, to: peaceCounterpart.name });
             if (!put.ok) return put.error || "That could not be done.";
             setPeaceFormOpen(false);
-            await submitPlayerText(terms.ceasefire ? uiString("We propose an immediate ceasefire. Neither side gives up land.") : uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
+            await submitPlayerText(text, { id: messageId });
             return "";
         };
 
@@ -2523,7 +2536,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // player's terms of peace, kept with the war, name it).
         // `fromDraft`: the id of the advisor's drafted letter the line was sent from.
         // `demand`: in a shared game, the demand the line makes or answers, which the host enters with it.
-        const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null, proposal = false } = {}) => {
+        const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null, proposal = false, peace = null } = {}) => {
             if (!text || isLoading || writingOwnReply) return;
             // Speaking while the table is still talking cuts it off.
             cutIn();
@@ -2534,7 +2547,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             // view holds it; a host that does not say which it opened leaves the
             // player at the list, where it arrives.
             if (inSharedGame()) {
-                return sayToHost(chat, text, messagesRef.current, { fromDraft, demand, poll });
+                return sayToHost(chat, text, messagesRef.current, { fromDraft, demand, poll, peace });
             }
             // What the world did since this thread last spoke, told to the
             // leaders with the player's line and kept on it (AI/conversationCatchUp.js
@@ -3049,11 +3062,18 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {canProposePeace && peaceFormOpen && <PeaceTermsForm allowCeasefire={peaceWar.status === "active" && peaceWar.sideA?.length === 1 && peaceWar.sideB?.length === 1} viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
+                {canProposePeace && peaceFormOpen && <>
+                    {peaceChoices.length > 1 && <select aria-label="Choose war" value={peaceWar.id} onChange={event => setPeaceSelection(event.target.value)}>
+                        {peaceChoices.map(w => <option key={w.id} value={w.id}>{w.title} · {w.sideA[0]} / {w.sideB[0]}</option>)}
+                    </select>}
+                    <PeaceTermsForm key={peaceWar.id + peaceWar.status} war={peaceWar} offers={peaceOffersAll} ally={allyTalks}
+                        allowCeasefire={peaceWar.status === "active"} viewer={playerCountry} enemy={peaceCounterpart?.name}
+                        person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />
+                </>}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     {canProposePeace && (
-                        <button type="button" className="oh-tap" onClick={() => setPeaceFormOpen((open) => !open)} aria-pressed={peaceFormOpen} title={`Propose peace to ${peaceCounterpart?.name}`} style={{ background: peaceFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${peaceFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: peaceFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Peace</button>
+                        <button type="button" className="oh-tap" onClick={() => setPeaceFormOpen((open) => !open)} aria-pressed={peaceFormOpen} title={allyTalks ? uiString("Propose a ceasefire") : `Propose peace to ${peaceCounterpart?.name}`} style={{ background: peaceFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${peaceFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: peaceFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>{allyTalks ? "Ceasefire" : "Peace"}</button>
                     )}
                     {canProposeTreaty && (
                         <button type="button" className="oh-tap" onClick={() => setTreatyFormOpen((open) => !open)} aria-pressed={treatyFormOpen} title="Propose a treaty" style={{ background: treatyFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${treatyFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: treatyFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Treaty</button>

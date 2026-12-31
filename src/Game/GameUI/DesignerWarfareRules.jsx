@@ -8,6 +8,8 @@ import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {eraOf} from "../../runtime/unitMotion.js";
 import {MEN_PER_FORMATION_BY_ERA} from "../../runtime/fronts/constants.js";
+import {DEFAULT_FRONT_LIMIT,MAX_FRONT_LIMIT,DEFAULT_VOLUNTEER_LIMIT,MAX_VOLUNTEER_LIMIT} from "../../runtime/warfareLimits.js";
+import {scenarioFrontCost} from "../../runtime/fronts/scenarioFronts.js";
 import {DEFAULT_MUSTER} from "../../runtime/mustering.js";
 import {ERA_LABELS,FRONTS_FROM_YEAR,WAR_MECHANICS,TECHNOLOGY_WEIGHT_MODERN,TECHNOLOGY_WEIGHT_MOST,MEN_PER_COUNTER_MOST,warSettingsOf,warfareOf} from "../../runtime/warSettings.js";
 import {WAR_OUTCOMES_MOST} from "../../runtime/warOutcomes.js";
@@ -119,6 +121,11 @@ export default function DesignerWarfareRules({value,gameDate,unitTypes,allowedUn
  const settings=warSettingsOf({warSettings:value}),dateEra=eraOf(gameDate,null),era=settings.era??dateEra;
  const autoWarfare=warfareOf({warSettings:{...settings,warfare:null}},gameDate),warfare=warfareOf({warSettings:value},gameDate);
  const enabled=Object.values(settings.mechanics).filter(Boolean).length;
+ const fronts=details?.data?.world?.scenarioFronts;
+ const slots=Array.isArray(fronts)?fronts.reduce((n,f)=>n+scenarioFrontCost(f),0):0;
+ const frontLimit=settings.frontLimit??DEFAULT_FRONT_LIMIT;
+ const volunteerLimit=settings.volunteerLimit??DEFAULT_VOLUNTEER_LIMIT;
+ const exceedsLimit=slots>frontLimit;
  const activeMuster=settings.mechanics.muster&&settings.mechanics.military;
  const muster=settings.muster??DEFAULT_MUSTER;
  const draft=militaryProfileDraft({muster:settings.muster});
@@ -145,6 +152,19 @@ export default function DesignerWarfareRules({value,gameDate,unitTypes,allowedUn
      <div className="oh-war-era-label"><strong className="oh-war-label">Era</strong><small className="oh-war-muted">{uiString("Read off the game date:")} {uiString(ERA_LABELS[dateEra])}</small></div><div className="oh-war-era" role="group" aria-label="Era">{[["","Automatic"],...ERA_LABELS.map((label,i)=>[String(i),label])].map(([key,label])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.era===null?"":String(settings.era))===key} onClick={()=>patch({era:key===""?null:Number(key)})}>{label}</button>)}</div>
      <div className="oh-war-forms" role="group" aria-label="Warfare">{warfareModes.map(([key,label,description])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.warfare??"")===key} onClick={()=>patch({warfare:key||null})}><WarfareGlyph kind={key}/><div><strong>{label}</strong><small>{description}{key===""?" · "+uiString(autoWarfare==="front"?"Fronts":"Swarms"):""}</small></div></button>)}</div>
      <small className="oh-war-muted">{uiString("Automatic warfare uses swarms before {{year}} and fronts thereafter. Players can still deploy either way in the war room.",{year:FRONTS_FROM_YEAR})}</small>
+    </RuleCard>
+    <RuleCard title="Deployment limits">
+     <NumericControl label="Active fronts" description="Includes fortified borders. More fronts can slow down turns."
+       value={frontLimit} min={1} max={MAX_FRONT_LIMIT} step={1} disabled={busy} onChange={n=>patch({frontLimit:n})}/>
+     <small className={exceedsLimit?"oh-war-warning":"oh-war-muted"} role={exceedsLimit?"alert":undefined}>
+      {exceedsLimit?uiString("Starting fronts need {{count}} slots. Raise the limit or remove starting fronts.",{count:slots})
+        :uiString("Starting fronts use {{count}} of {{limit}} slots.",{count:slots,limit:frontLimit})}
+     </small>
+     <NumericControl label="Volunteer divisions per country" description="Shared across all hosts. The same limit applies to total personnel in standard divisions. Set to 0 to disable volunteers."
+       value={volunteerLimit} min={0} max={MAX_VOLUNTEER_LIMIT} step={1} disabled={busy} onChange={n=>patch({volunteerLimit:n})}/>
+     <div className="oh-war-metric-footer"><small>{uiString("Defaults are {{fronts}} fronts and {{volunteers}} volunteer divisions.",{fronts:DEFAULT_FRONT_LIMIT,volunteers:DEFAULT_VOLUNTEER_LIMIT})}</small>
+      <button type="button" disabled={busy||(settings.frontLimit===undefined&&settings.volunteerLimit===undefined)}
+        onClick={()=>patch({frontLimit:null,volunteerLimit:null})}>Reset limits</button></div>
     </RuleCard>
     <RuleCard title="Division designs" description="Offer templates for War Room recruitment. Country restrictions on custom unit types still apply.">
     <button type="button" className="oh-ad-primary" disabled={busy} onClick={()=>openDesigner(true)}>Division designer ({settings.divisionPatterns?.length??0})</button>
@@ -175,6 +195,6 @@ export default function DesignerWarfareRules({value,gameDate,unitTypes,allowedUn
    </div>
   </div>
  </div></div>
- <ConfigurationSave {...{dirty,saveDisabled,onSave,busy}}/>
+ <ConfigurationSave {...{dirty,saveDisabled:saveDisabled||exceedsLimit,onSave,busy}}/>
  </div>;
 }

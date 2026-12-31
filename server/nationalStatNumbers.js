@@ -1,5 +1,5 @@
 /*! Shared scalar and composition normalization; usable by the packaged server. */
-import { DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN, readCompositionValue, assertCompositionPatch } from "./statIndexDefinitions.js";
+import { nativeReadingRange, DEFAULT_STAT_INDEX_KEYS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN, readCompositionValue, assertCompositionPatch } from "./statIndexDefinitions.js";
 const clean = value => String(value ?? "").trim();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const INDEX_KEYS = DEFAULT_STAT_INDEX_KEYS;
@@ -52,9 +52,10 @@ export const normalizePercent = (value) => {
   return parsed == null ? null : clamp(parsed, 0, 100);
 };
 
-export const normalizeSignedPercent = (value) => {
+export const normalizeSignedPercent = (value, key = "budgetBalance") => {
   const parsed = parseStatNumber(percentText(value));
-  return parsed == null ? null : clamp(parsed, -1000, 1000);
+  const [minimum, maximum] = nativeReadingRange(key);
+  return parsed == null || Math.abs(parsed) > maximum ? null : Math.max(parsed, minimum);
 };
 
 export const normalizeCountryStatIndices = (value, { allowedKeys = INDEX_KEYS } = {}) => {

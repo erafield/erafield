@@ -1,5 +1,5 @@
 /*! Open Historia — Country Editor: what a Save writes © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { flattenStatSheetRows, readCustomStatNumber, readCompositionValue, NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
+import { flattenStatSheetRows, readCustomStatNumber, readCompositionValue, NATIONAL_NATIVE_METRICS, validNativeReading } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 
 // The Country Editor (Cheats) loads a country's sheet into a form once, and a
@@ -11,8 +11,16 @@ export const editorNumber = (value, { min = -Infinity, max = Infinity, label = "
     if (value === "" || value === null || value === undefined) return null;
     const number = Number(value);
     if (!Number.isFinite(number)) throw new Error(`${label} must be a number.`);
+    if (number < min && max === Infinity) throw new Error(`${label} must be at least ${min}.`);
     if (number < min || number > max) throw new Error(`${label} must be between ${min} and ${max}.`);
     return number;
+};
+
+const nativeEditorNumber = (raw, metric, label) => {
+    const { minimum: min, maximum: max } = NATIONAL_NATIVE_METRICS[metric];
+    const value = editorNumber(raw, { min, max, label });
+    if (value !== null && !validNativeReading(metric, value)) throw new Error(`${label} is too large to record.`);
+    return value;
 };
 
 // The form keys whose value differs from the one the form loaded with.
@@ -53,19 +61,20 @@ export const countryStatPatchFromForm = ({ form = {}, changed = new Set(), polit
     const number = (key, bounds) => (changed.has(key) ? editorNumber(form[key], bounds) : null);
     const text = (key) => (changed.has(key) ? String(form[key] ?? "").trim() : "");
 
-    const populationM = number("populationM", { min: 0.001, max: 20000, label: "Population (millions)" });
-    const gdpB = number("gdpB", { min: 0.001, max: 1000000, label: "GDP (billions)" });
+    const rate = (key, label, metric = key) => changed.has(key) ? nativeEditorNumber(form[key], metric, label) : null;
+    const populationM = number("populationM", { min: 1e-6, max: 20000, label: "Population (millions)" });
+    const gdpB = number("gdpB", { min: 1e-9, max: 1e9, label: "GDP (billions)" });
     const stability = number("stability", { min: 0, max: 100, label: "Stability" });
     const economy = {};
-    const gdpGrowth = number("gdpGrowth", { min: -1000, max: 1000, label: "GDP growth" });
-    const annualGrowthRate = number("annualGrowthRate", { min: -20, max: 20, label: "Annual population growth" });
+    const gdpGrowth = rate("gdpGrowth", "GDP growth");
+    const annualGrowthRate = rate("annualGrowthRate", "Annual population growth", "annualPopulationGrowth");
     if (changed.has("annualGrowthRate") && annualGrowthRate === null) {
         throw new Error("An established annual population growth rate cannot be cleared here.");
     }
-    const inflation = number("inflation", { min: -1000, max: 1000, label: "Inflation" });
-    const unemployment = number("unemployment", { min: 0, max: 100, label: "Unemployment" });
-    const publicDebt = number("publicDebt", { min: 0, max: 1000, label: "Public debt" });
-    const budgetBalance = number("budgetBalance", { min: -1000, max: 1000, label: "Budget balance" });
+    const inflation = rate("inflation", "Inflation");
+    const unemployment = rate("unemployment", "Unemployment");
+    const publicDebt = rate("publicDebt", "Public debt");
+    const budgetBalance = rate("budgetBalance", "Budget balance");
     if (gdpB != null) economy.gdp = Math.round(gdpB * 1e9);
     if (gdpGrowth != null) economy.gdpGrowth = gdpGrowth;
     if (inflation != null) economy.inflation = inflation;
@@ -175,10 +184,7 @@ export const countryCustomStatEditFromForm = ({
             if (current !== String(loaded[stat.key] ?? ""))
                 throw new Error(stat.label + " changed while this editor was open. Reload and try again.");
             const native = NATIONAL_NATIVE_METRICS[stat.nativeMetric];
-            const value = editorNumber(form[stat.key], {
-                min: Math.max(native.minimum ?? -Infinity, stat.minimum ?? -Infinity),
-                max: Math.min(native.maximum ?? Infinity, stat.maximum ?? Infinity), label: stat.label,
-            });
+            const value = nativeEditorNumber(form[stat.key], stat.nativeMetric, stat.label);
             if (value === null) throw new Error(stat.label + " cannot be cleared here; enter an explicit number.");
             if (["gdp", "totalPopulation"].includes(stat.nativeMetric) &&
                 (!Number.isSafeInteger(value) || (sheet?.territorialComponents?.length && value <= 0)))

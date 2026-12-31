@@ -113,12 +113,12 @@ export const dawn = (run, battle, day) => {
 
 // The evening's count of who advanced: each troop's `still`, and each country's
 // formation-days at war, of them advancing, and its days at war (run.effort).
-const markAdvance = (run, battle, day) => {
+export const markAdvance = (run, battle, day, frozen = false) => {
   for (const side of [0, 1]) {
     for (const troop of battle.troops[side]) {
       if (!isLive(troop)) continue;
-      const advanced = troop.walkedToday === true || troop.fought === true;
-      troop.still = !advanced;
+      const advanced = !frozen && (troop.walkedToday === true || troop.fought === true);
+      if (!frozen) troop.still = !advanced;
       if (!run.mech.supply) continue;
       const name = battle.sides[side][troop.owner];
       if (!name) continue;

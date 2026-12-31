@@ -113,13 +113,76 @@ function Reform({ row, project }) {
     </>;
 }
 
-function ActiveModifiers({ overview, world }) {
-    const { modifiers, baseline, effects, readiness, profile } = overview;
+function PotentialGuide({ ranked, profile, air }) {
+    const weighted = profile.weight !== 0;
+    return <>
+        <p>{!ranked
+            ? "A country needs a known population and spending rating to enter the ranking."
+            : !weighted
+                ? "Only manpower and war weariness count towards military potential in this scenario."
+                : profile.counted
+                    ? "Military potential uses current ratings after modifiers. Readiness is separate from the score."
+                    : "This scenario uses common military ratings. Readiness is separate from the score."}</p>
+        <details className="ef-mil-breakdown">
+            <summary>What determines military potential?</summary>
+            <p>Population and manpower share set the size of the recruiting pool. War weariness can reduce the score.</p>
+            {weighted && <p>Spending, troop quality, technology and service ratings determine how much each recruit counts towards the score.</p>}
+            {weighted && !air && <p>This scenario excludes air power from the score.</p>}
+            {profile.counted && <p>Troop quality, technology and land ratings also affect ground combat. The score itself gives no combat bonus.</p>}
+            <p>Check formations and supplies in the War Room to judge a particular front. The ranking excludes current stockpiles.</p>
+        </details>
+    </>;
+}
+
+function Comparison({ label, base, current, format = number }) {
+    return <tr>
+        <th scope="row">{label}</th>
+        {Number.isFinite(base) && Number.isFinite(current) ? <>
+            <td data-no-translate>{format(base)}</td>
+            <td data-no-translate data-harm={current === base ? undefined : current < base}>{format(current)}</td>
+        </> : <td colSpan={2}>Unassessed</td>}
+    </tr>;
+}
+
+function CombinedEffects({ overview, score }) {
+    const { modifiers, baseline, baselinePower, effects, readiness, profile } = overview;
+    const keys = Object.keys(EFFECT_LABELS).filter(k => modifiers.some(row => row.effects[k]));
+    const points = keys.filter(key => Object.hasOwn(baseline, key));
+    const direct = keys.filter(key => !Object.hasOwn(baseline, key));
+    const ratings = { ...profile.figures, readiness };
+    return <>
+        {points.length > 0 && <>
+            <table className="ef-mil-impact">
+                <thead><tr><th scope="col">Rating</th><th scope="col">Base</th><th scope="col">Current</th></tr></thead>
+                <tbody>
+                    {points.map(key => <Comparison key={key} label={EFFECT_LABELS[key]} base={baseline[key]} current={ratings[key]} />)}
+                </tbody>
+                {Number.isFinite(score) && Number.isFinite(baselinePower) && <tfoot>
+                    <Comparison label="Potential" base={Math.round(baselinePower * 10) / 10} current={score} format={formatMilitaryPotential} />
+                </tfoot>}
+            </table>
+            <p>Base excludes modifiers. Current combines active effects up to each limit. Even modifiers with no expiry leave base ratings intact.</p>
+        </>}
+        {direct.length > 0 && <div className="ef-mil-direct">
+            <strong>Combat and logistics</strong>
+            <dl className="ef-mil-records">
+                {direct.map(key => <div key={key}>
+                    <dt>{EFFECT_LABELS[key]}</dt>
+                    <dd data-no-translate>{effectText(key, effects[key] ?? 0)}</dd>
+                </div>)}
+            </dl>
+            <p>These percentages apply directly and leave military potential unchanged.</p>
+        </div>}
+    </>;
+}
+
+function ActiveModifiers({ overview, world, score }) {
+    const { modifiers } = overview;
     if (!modifiers?.length) return null;
     const reforms = openMilitaryReforms(world, overview.country);
-    const keys = Object.keys(EFFECT_LABELS).filter(k => modifiers.some(row => row.effects[k]));
-    const ratings = { ...profile.figures, readiness };
     return <div className="ef-mil-conditions">
+        <h3>Combined effects</h3>
+        <CombinedEffects overview={overview} score={score} />
         <h3>Active modifiers</h3>
         {modifiers.map(row => (
             <details key={row.instance}>
@@ -145,20 +208,6 @@ function ActiveModifiers({ overview, world }) {
                 </div>
             </details>
         ))}
-        <details className="ef-mil-breakdown">
-            <summary>Combined effects</summary>
-            <dl className="ef-mil-records">
-                {keys.map(key => <div key={key}>
-                    <dt>{EFFECT_LABELS[key]}</dt>
-                    <dd>{Object.hasOwn(baseline, key)
-                        ? Number.isFinite(baseline[key])
-                            ? <span data-no-translate>{number(baseline[key])} → {number(ratings[key])}</span>
-                            : "Unassessed"
-                        : <span data-no-translate>{effectText(key, effects[key] ?? 0)}</span>}</dd>
-                </div>)}
-            </dl>
-            <p>Ratings show the base value and the current value after limits. Percentages apply directly to the listed effect.</p>
-        </details>
     </div>;
 }
 
@@ -231,7 +280,6 @@ function Capabilities({ profile }) {
                 <div><dt>Manpower share{!own.manpowerShare && <sup>*</sup>}</dt><dd data-no-translate>{number(figures.manpowerShare)}%</dd></div>
             </dl>
             {defaults && <p>* Scenario default</p>}
-            {!profile.counted && <p>This scenario uses common military ratings in battle.</p>}
         </>
     );
 }
@@ -260,13 +308,11 @@ export default function CountryMilitary({ world, countries, country, viewer, dat
                     </> : <strong>Unranked</strong>}
                 </div>
             </div>
-            <ActiveModifiers overview={overview} world={world} />
+            <PotentialGuide ranked={Boolean(entry)} profile={profile} air={world?.warSettings?.mechanics?.air !== false} />
+            <ActiveModifiers overview={overview} world={world} score={entry?.value} />
             {forces ? <Forces forces={forces} profile={profile} attrition={attrition} />
                 : <p>Troop numbers and stockpiles are confidential.</p>}
             <Capabilities profile={profile} />
-            <p>{entry
-                ? "Potential reflects population, manpower share, spending, capabilities and war weariness. Current stockpiles are excluded."
-                : "A country needs a known population and spending rating to enter the ranking."}</p>
         </section>
     );
 }

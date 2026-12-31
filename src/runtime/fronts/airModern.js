@@ -1,7 +1,8 @@
 /*! erafield - front reconnaissance and finite interdiction strikes. AGPL-3.0-or-later (see LICENSE). */
 import { airTally } from "./materiel.js";
 import { addGameDays, diffGameDays, isGameDate } from "../gameDates.js";
-import { BATTLEFIELD_NAME_MAX, MAX_BATTLEFIELDS, MAX_SIDE_MEMBERS } from "./constants.js";
+import { MAX_FRONT_LIMIT } from "../warfareLimits.js";
+import { BATTLEFIELD_NAME_MAX, MAX_SIDE_MEMBERS } from "./constants.js";
 import { count } from "./airInventory.js";
 
 const key = (owner, field, war) => JSON.stringify([owner.toLowerCase(), field.toLowerCase(), war ?? ""]);
@@ -27,7 +28,7 @@ export function readOperations(rows) {
       missiles, intercepted, strikeDate, repairs,
       disruption: missiles > intercepted ? cap(row.disruption, .18) : 0,
     });
-    if (ops.size >= MAX_BATTLEFIELDS * MAX_SIDE_MEMBERS * 2) break;
+    if (ops.size >= MAX_FRONT_LIMIT * MAX_SIDE_MEMBERS * 2) break;
   }
   return ops;
 }

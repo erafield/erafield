@@ -13,8 +13,11 @@ import { validateStartingArmies } from "./startingArmies.js";
 const list = value => Array.isArray(value) ? value : [];
 const text = value => String(value ?? "").trim();
 const fold = value => text(value).toLowerCase();
-const matches = (front,record) => [0,1].some(first => [0,1].every(side =>
-  front.sides[side].some(name => record.sides[first ^ side].some(other => fold(name) === fold(other)))));
+const matches = (front,record) => {
+  const members = record.sides.map(group => new Set(group.map(fold)));
+  const sides = members.map(names => front.sides.findIndex(side => side.some(name => names.has(fold(name)))));
+  return sides[0] >= 0 && sides[1] >= 0 && sides[0] !== sides[1];
+};
 
 // Read the exact quantized coordinates, kind, strength and command slots
 // that the War Room receives. Never reconstruct placements from the draft.
@@ -76,7 +79,7 @@ export async function previewStartingArmies({world={},date,regions,cities,front,
   const source = front ? [front] : list(world.scenarioFronts);
   const selected = normalizeScenarioFronts(source);
   const issues = new Set(source.map(row=>validateStartingArmies(row,world.units)).filter(Boolean));
-  if (!selected.length || selected.length !== source.length) issues.add("Choose both sides of a starting front.");
+  if (!selected.length || selected.length !== source.length) issues.add("Choose countries for every side of a starting front.");
   const cleanWorld = { ...world, scenarioFronts:selected, battlefields:[] };
   const names = new Map(), baseOwners = new Map();
   for (const feature of list(regions?.features)) {

@@ -57,7 +57,7 @@ export function ArmyOrders({front,side,army,onUpdate,onMode,mode,onSpread,onDiss
   </div>
   {army.kind==="fallback"&&<p>This inland line holds friendly ground. Draw a frontline along the border to plan an attack.</p>}
   {army.attack?.length>0&&<>
-   {front.war?<label className="ef-eb-check"><input type="checkbox" checked={!!army.execute} onChange={e=>update({execute:e.target.checked})}/>Execute on day one</label>:<p>The objective stays on hold until war begins.</p>}
+   {front.war&&!front.armistice?<label className="ef-eb-check"><input type="checkbox" checked={!!army.execute} onChange={e=>update({execute:e.target.checked})}/>Execute on day one</label>:<p>The objective stays on hold until war begins.</p>}
    <button type="button" onClick={()=>update({attack:[],execute:false})}>Remove objective</button>
   </>}
   <button type="button" onClick={onDissolve}>Ungroup army</button>
@@ -69,12 +69,13 @@ export function OpeningRules({front,side,onUpdate}){
  return <section className="ef-eb-section">
   <h3>Starting force</h3>
   <label>Initial stance<select value={front.stance[side]} onChange={e=>onUpdate({...front,stance:front.stance.map((s,i)=>i===side?e.target.value:s)})}>
-   <option value="hold">Hold</option><option value="dig in">Dig in</option>{front.war&&<option value="advance">Attack</option>}
+   <option value="hold">Hold</option><option value="dig in">Dig in</option>{front.war&&!front.armistice&&<option value="advance">Attack</option>}
   </select></label>
   {plan&&!assigned&&<button type="button" onClick={()=>onUpdate(withRoster(front,side,[],null))}>Use nearby formations</button>}
   {assigned>0&&<div className="ef-eb-pair">{[["placed","Placed only"],["fill","Fill to total"]].map(([mode,text])=>
    <button key={mode} type="button" aria-pressed={plan.mode===mode} onClick={()=>onUpdate(withRoster(front,side,plan.ids,mode))}>{uiString(text)}</button>)}</div>}
-  {!placed&&<BattleNumber label="Initial formations" min={plan?Math.max(1,assigned):0} value={front.troops[side]} onChange={n=>onUpdate({...front,troops:front.troops.map((t,i)=>i===side?n:t)})}/>}
+  {!placed&&<BattleNumber label="Initial formations" min={plan?Math.max(front.sides.length-1,assigned):0} value={front.troops[side]} onChange={n=>onUpdate({...front,troops:front.troops.map((t,i)=>i===side?(n?Math.max(front.sides.length-1,n):0):t)})}/>}
+  {front.sides.length>2&&<p>Allow at least one formation per opposing side or choose Automatic allocation.</p>}
   <p>{!plan?"Nearby formations join automatically. Zero lets the engine choose a force size.":placed?"Only assigned formations enter this front.":uiString("{{n}} more formations will be raised on day one.",{n:Math.max(0,front.troops[side]-assigned)})}</p>
  </section>;
 }

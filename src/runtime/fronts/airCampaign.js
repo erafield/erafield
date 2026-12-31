@@ -11,7 +11,8 @@ import { planModern, readOperations } from "./airModern.js";
 import { wingTrainingUntil } from "./airReadiness.js";
 import { diffGameDays } from "../gameDates.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
-import { AIR_ROLE_FIGHTER_SHARE, BATTLEFIELD_NAME_MAX, MAX_BATTLEFIELDS, MAX_SIDE_MEMBERS, OPERATION_APPROACHES } from "./constants.js";
+import { MAX_FRONT_LIMIT } from "../warfareLimits.js";
+import { AIR_ROLE_FIGHTER_SHARE, BATTLEFIELD_NAME_MAX, MAX_SIDE_MEMBERS, OPERATION_APPROACHES } from "./constants.js";
 import { unwrapLng } from "./frame.js";
 import { airWorth } from "./military.js";
 import { isLive } from "./troops.js";
@@ -23,7 +24,7 @@ const MISSIONS = ["support", "interdiction", "recon", "intercept", "strike", "na
 const REASONS = ["unbased", "maintenance", "crews", "empty", "weather", "range", "depleted", "reserve", "no-target", "grounded", "conserve"];
 const WINGS_MAX = 4096;
 const NATIONAL_MAX = 8;
-const PLAN_MAX = MAX_BATTLEFIELDS * MAX_SIDE_MEMBERS * 2;
+const PLAN_MAX = MAX_FRONT_LIMIT * MAX_SIDE_MEMBERS * 2;
 const list = (v) => Array.isArray(v) ? v : [];
 const clean = (v, max = 120) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
 const fold = (v) => clean(v).toLowerCase();

@@ -228,7 +228,7 @@ export const ProposalBox = ({ counterpart, busy, onSend, onCancel, player, world
               placeholder="What should each side agree to?"
               onChange={event => setText(event.target.value)} />
           </label>
-          {military && <DefenceTerms value={rights} onChange={setRights} disabled={sending || busy}
+          {military && <DefenceTerms world={world} value={rights} onChange={setRights} disabled={sending || busy}
             sender={parties[0]} host={parties[1]} reverse={reverse} onReverse={v => { setReverse(v); setRights(); }}
             air={airOn()} navy={naviesOn()} wars={wars} hostile={atOdds(world, player, counterpart)} />}
           {rights && <label className="ef-proposal-term">Duration in months
@@ -359,6 +359,8 @@ export const TREATY_REASON_TEXT = Object.freeze({
   "parties": "Only the two countries in this chat can agree to these terms.",
   "stale-actor": "The campaign changed. Send a new proposal.",
   "defence-invalid": "No military rights granted. Ask for exact permissions, force limits and both countries.",
+  "volunteer-side": "You already support a different side in this conflict.",
+  "volunteer-limit": "The volunteer request exceeds the scenario limit. Check the number of divisions.",
   "defence-war": "Volunteers require a current war that involves the host and excludes the sender.",
   "unread": "No treaty was recorded. Ask for a formal offer with specific terms.",
   "not-yours": "That is not yours to answer.",

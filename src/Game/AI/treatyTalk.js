@@ -22,7 +22,8 @@
 // The verdict is one of a closed set, the shape is JSON: nothing is read from
 // the words of the reply or the terms.
 
-import { normalizeDefence } from "../../runtime/defenceAgreements.js";
+import { volunteerLimitOf } from "../../runtime/warfareLimits.js";
+import { readDefenceTerms } from "../../runtime/defenceAgreements.js";
 import { frontsOn } from "./frontsGate.js";
 import { AGREEMENT_TYPE_VALUES } from "./nativeDiplomaticDirector.js";
 import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects, normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
@@ -70,7 +71,7 @@ export const readTreaty = (value, { verdict: given = "", requested = null } = {}
     }
     if (!["refuse", "counter"].includes(verdict) || (verdict === "counter" && !raw.effects?.defence)) return null;
   }
-  if (raw.effects?.defence !== undefined && (!normalizeDefence(raw.effects.defence)
+  if (raw.effects?.defence !== undefined && (!readDefenceTerms(raw.effects.defence)
     || Object.keys(raw.effects).some(k => !["defence", "months", "onSign", "perYear", "onBreak", "onEnd"].includes(k))
     || ["onSign", "perYear", "onBreak", "onEnd"].some(k => raw.effects[k] !== undefined && (!Array.isArray(raw.effects[k]) || raw.effects[k].length))
     || list(raw.parties).length !== 2 || !list(raw.parties).every(p => typeof p === "string")
@@ -143,12 +144,15 @@ const inForceLines = (world, a, b) => dealsBetween(world, a, b).map((agreement) 
 
 // Only the two parties see their offers. No roster or unrelated war appears.
 export function describeDefenceTerms(world, speaker, player) {
+  const limit = volunteerLimitOf(world);
   const relevant = list(world?.wars).filter(w => w.status === "active" &&
     [...list(w.sideA), ...list(w.sideB)].some(p => [fold(speaker), fold(player)].includes(fold(p))));
   return [
     "When you offer, counter or agree to military rights, even in ordinary conversation, put a reviewable draft on the final hidden line. Do not claim a treaty is active until signed. Discussion alone grants nothing.",
     'TREATY:{"answer":"counter","type":"military_cooperation","parties":["sender","host"],"title":"...","terms":"...","effects":{"months":0,"defence":{"posting":2,"guarantee":true}}}',
-    "Use the two exact names in order, sending or protecting country first, host or beneficiary second. Replace the example with ONLY agreed rights. posting = maximum stationed formations (1-64). guarantee = automatically defend the host on a future attack. volunteers = 1-3 from the sender under its own command for one ongoing war, requires warId. No personnel or resource changes. No troops are automatically raised.",
+    "Use the two exact names in order, sending or protecting country first, host or beneficiary second. Replace the example with ONLY agreed rights. posting = maximum stationed formations (1-64). guarantee = automatically defend the host on a future attack.",
+    limit ? `volunteers = 1-${limit} from a neutral sender under its own command for one ongoing war, requires warId. Each sender may deploy at most ${limit} volunteer divisions and their personnel equivalent across all hosts. A treaty grants permission, not guaranteed availability.`
+      : "This scenario disables volunteers. Do not promise volunteer divisions or include volunteers or warId.",
     "Other optional true permissions in defence: transit, air (defensive basing), strikes (only with air and explicit permission), naval (naval basing), passage (sender protects host shipping), liftBlockade (sender suspends blockade of host). Months 0 means no end date. No invisible restrictions, extra powers or invented wars.",
     ...(relevant.length ? ["Eligible war references: " + relevant.slice(0, 12).map(w => clean(w.id) + " (" + clean(w.title) + ")").join(", ")] : []),
   ].join("\n");

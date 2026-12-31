@@ -521,7 +521,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
             const key = row.family + ":" + (fact?.ref || fact?.id || row.index);
             const problemText = dayOneProblemsByKey.get(row.family + ":" + row.index) || [];
             return editable ? (
-              <DayOneFactEditor expanded={designer} wars={Array.isArray(world?.wars) ? world.wars : []} disabled={blocked} fact={fact} key={key}
+              <DayOneFactEditor expanded={designer} world={world} wars={Array.isArray(world?.wars) ? world.wars : []} disabled={blocked} fact={fact} key={key}
                 onChange={(patch) => editDayOne(row.family, row.index, patch)}
                 onChangeType={(type) => changeAgreementType(row.index, type)}
                 onReciprocalChange={(reciprocal) => changeAccessReciprocal(row.index, reciprocal)}
@@ -539,7 +539,7 @@ const PrehistoryPanel = ({ details, onDetailsChange, onDomainState, parentBusy =
                 const rowProblems = canonicalProblems.filter((problem) => problem.id === id).map((problem) => problem.problem);
                 return (
                   <div key={index}>
-                    <DayOneFactEditor expanded={designer} wars={Array.isArray(world?.wars) ? world.wars : []} row={{ family: "worldAgreements" }} fact={agreement}
+                    <DayOneFactEditor expanded={designer} world={world} wars={Array.isArray(world?.wars) ? world.wars : []} row={{ family: "worldAgreements" }} fact={agreement}
                       disabled={blocked || !validId}
                       problems={rowProblems}
                       onChange={(patch) => editSelectedAgreement((current) => editScenarioCanonicalAgreement(current, id, patch))}

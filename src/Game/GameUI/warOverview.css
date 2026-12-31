@@ -32,6 +32,10 @@ dialog.ewh {
 .ewh-page>header {padding:.95em 1.4em;background:#1a3035;gap:1em;border-bottom:1px solid var(--line)}
 .ewh-page>header h2 {white-space:nowrap; margin-right:auto}
 .ewh-page>header strong {font:600 1.25em "Crimson Text",Georgia,serif; color:#e7d4a0; text-align:right}
+.ewh-conflict {display:flex;flex-wrap:wrap;align-items:center;gap:.55em 1.4em;padding:.8em 1.5em;color:var(--muted);background:#15292e;border-bottom:1px solid var(--line);font-size:.92em}
+.ewh-conflict label {display:flex;align-items:center;flex-wrap:wrap;gap:.6em;min-width:0;color:var(--gold)}
+.ewh-conflict select {max-width:100%;color:var(--paper)}
+.ewh-conflict span {flex:1 1 16em}
 .ewh-caption {gap:.92em; padding:1.05em 1.6em; color:#bdd1cd; font-size:.91em}
 .ewh-caption span {gap:.8em}
 .ewh-caption strong {padding:.13em .64em;background:#273e39; color:#9cddc7;border-radius:3px; font-size:.91em}

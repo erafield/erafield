@@ -57,6 +57,29 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-armistices", kind: "minor", channel: "beta", date: "2026-12-31",
+    banners: [{
+      title: "Armistices and scenario tools",
+      items: [
+        "Start a front under an armistice or negotiate a ceasefire in diplomacy. Troops hold the line. In a coalition, everyone on both sides must sign.",
+        "Script a ceasefire, renewed fighting or peace. You can also specify what would prevent a historical event or one of its outcomes.",
+        "The unit library now shows how standard and custom units perform. Native statistics allow wider ranges, including population growth above 20%.",
+        "Fixed a War Room crash when raising a fleet without an army selected.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-fronts-and-volunteers", kind: "minor", channel: "beta", date: "2026-12-31",
+    banners: [{
+      title: "Multi-sided wars",
+      items: [
+        "Create a war with up to six opposing sides in Starting fronts. Add allies to a side or give a rival its own forces and orders. Each pair can make peace separately.",
+        "Warfare rules now let you set the front limit from 1 to 32 and the volunteer limit from 0 to 64 formations per country. Zero turns volunteers off.",
+        "Open Military to compare base and current ratings and see how active modifiers affect military potential and combat.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-authenticator-sign-in", kind: "minor", channel: "beta", date: "2026-12-31",
     banners: [{
       title: "Authenticator sign-in on desktop",

@@ -39,6 +39,7 @@
 //
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
+import { frontLimitOf, volunteerLimitOf, DEFAULT_FRONT_LIMIT, DEFAULT_VOLUNTEER_LIMIT } from "./warfareLimits.js";
 import { designList } from "./fronts/divisionDesigns.js";
 import { standingSettings } from "./nationalRoster.js";
 import { maritimeRules } from "./naval/maritimeRules.js";
@@ -104,6 +105,8 @@ export const normalizeWarSettings = (value) => {
   const maritime = maritimeRules(value.maritime);
   const groundEquipment = normalizeGroundRules(value.groundEquipment);
   const militaryModifiers = normalizeMilitaryModifiers(value.militaryModifiers);
+  const frontLimit = frontLimitOf({warSettings:value});
+  const volunteerLimit = volunteerLimitOf({warSettings:value});
   return {
     mechanics,
     ...(airBases ? { airBases } : {}),
@@ -115,6 +118,8 @@ export const normalizeWarSettings = (value) => {
     ...(value.sustainedCombat === true ? { sustainedCombat: true } : {}),
     ...(groundEquipment.length ? { groundEquipment } : {}),
     ...(militaryModifiers.length ? { militaryModifiers } : {}),
+    ...(frontLimit !== DEFAULT_FRONT_LIMIT ? { frontLimit } : {}),
+    ...(volunteerLimit !== DEFAULT_VOLUNTEER_LIMIT ? { volunteerLimit } : {}),
     era: normalizeEra(value.era),
     menPerCounter: men === null ? null : Math.round(men),
     manpowerShare: share === null ? null : Math.round(share * 10) / 10,

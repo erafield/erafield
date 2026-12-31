@@ -502,7 +502,7 @@ const capQuota = (quota, caps) => {
 // Raises both sides' troops on a battle that has just opened, and stands them
 // along the line: nobody has ordered anything yet, so the weight is even, and
 // what makes the line uneven is the troops themselves.
-export const raiseTroops = (battle, run, only = -1) => {
+export const raiseTroops = (battle, run, only = -1, fronts = run.input?.authored) => {
   const line = measureLine(battle.field, traceContour(battle.field));
   battle.lineKm = line.total;
   const members = [memberWeights(battle, run, 0), memberWeights(battle, run, 1)];
@@ -510,9 +510,9 @@ export const raiseTroops = (battle, run, only = -1) => {
   const { counts, quality } = sizeSides(line.total, strengths, battle.effort, run.troops);
   // A scenario may say how many each side of a front begins with
   // (scenarioFronts.js): only while a new game's fronts are being built.
-  const said = authoredTroops(run.input?.authored, battle.sides);
+  const said = authoredTroops(fronts, battle.sides);
   // And how they stand there: along the line, or in swarms (swarms.js). Where it does not say, as the run's wars are fought.
-  const forms = authoredForms(run.input?.authored, battle.sides);
+  const forms = authoredForms(fronts, battle.sides);
   if (said) for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) if (said[side] > 0) counts[side] = said[side];
   // Explicit placements were admitted before filling. A rejected or distant
   // placement may leave a gap, never a generated substitute in placed mode.

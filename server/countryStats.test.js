@@ -238,7 +238,7 @@ test("deflation survives normalization and validation while public debt stays no
   assert.equal(deflating.economy.publicDebt, 0);
   assert.equal(isCompleteCountryStatSheet(deflating), true);
   assert.deepEqual(validateGameplayPayload("countryStatSheet", deflating), { valid: true, error: "" });
-  assert.equal(finalizeCountryStatSheet({ economy: { inflation: "-4000%" } }).economy.inflation, -1000);
+  assert.equal(finalizeCountryStatSheet({ economy: { inflation: "-4000%" } }).economy.inflation, -100);
   assert.match(buildEconomicConditionSummary(deflating), /, deflation\./);
 });
 

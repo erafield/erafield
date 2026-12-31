@@ -4,9 +4,9 @@ import {uiString} from "../../runtime/translator.js";
 import {mayFieldUnitType,normalizeUnitTypes,UNIT_TYPES} from "../../runtime/unitTypes.js";
 import {personnelOfFormation} from "../../runtime/fronts/formationPersonnel.js";
 import {startingUnitTypePatch} from "../../runtime/startingUnitAuthoring.js";
-import {blankScenarioFront,MAX_SCENARIO_FRONTS} from "../../runtime/fronts/scenarioFronts.js";
+import {blankScenarioFront,scenarioFrontLimit,MAX_SCENARIO_SIDES} from "../../runtime/fronts/scenarioFronts.js";
 import {GENERAL_NAME_MAX} from "../../runtime/fronts/constants.js";
-import {startingMilitaryCountries} from "./designerStartingMilitary.js";
+import {startingMilitaryCountries,startingFrontUsage,frontSideLabel,addFrontSide,removeFrontSide,peaceTransition} from "./designerStartingMilitary.js";
 import {BASE_LABELS} from "./ScenarioUnitTypes.jsx";
 import {PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
 import {AcceptedNumber,CountryPicker} from "./DesignerMilitaryControls.jsx";
@@ -35,7 +35,7 @@ const uid=()=> "army_"+crypto.randomUUID();
 const names={front:"Drag along the border, or draw inside friendly territory for a fallback line.",border:"Click a highlighted border to distribute the army along it.",attack:"Draw an objective on opposing land.",place:"Click to place the formation.",move:"Click the new position."};
 const countryWord=(countries,c)=>countries.find(p=>p.code===c)?.name??c;
 const counterName=(base,n)=>uiString("{{class}} {{n}}",{class:uiString(BASE_LABELS[base]??"Formation"),n});
-const sideTitle=(front,i)=>front?.sides[i][0]||uiString(i?"Side B":"Side A");
+const sideTitle=(front,i)=>front?.sides[i]?.[0]||uiString(frontSideLabel(i));
 function flagLabel(flags,countries,c){return <><PoliticsFlag url={flags(c)}/><span data-no-translate>{countryWord(countries,c)}</span></>;}
 
 export default function EditorWarRoom(props){
@@ -47,7 +47,7 @@ export default function EditorWarRoom(props){
  const countries=useMemo(()=>startingMilitaryCountries(details.data.world),[details]);
  const land=useMemo(()=>startingMilitaryCountries(details.data.world,true),[details]);
  const types=useMemo(()=>normalizeUnitTypes(draft.unitTypes),[draft.unitTypes]);
- const [index,setIndex]=useState(0),[side,setSide]=useState(0),[who,setWho]=useState("");
+ const [index,setIndex]=useState(0),[pickedSide,setSide]=useState(0),[who,setWho]=useState("");
  const [branch,setBranch]=useState("land"),[tool,setTool]=useState("inspect"),[service,setService]=useState(null);
  const [selected,select]=useState([]),[active,pick]=useState(""),[loaded,loadedMap]=useState(null);
  const [total,quantity]=useState(6),[type,chooseType]=useState("infantry"),[strength,setStrength]=useState(100);
@@ -56,14 +56,27 @@ export default function EditorWarRoom(props){
  const [focus,setFocus]=useState(false),[preview,setPreview]=useState(false),[settings,configure]=useState(!fronts.length);
  const [query,search]=useState(""),[roster,expand]=useState(false);
  const front=fronts[index],sides=front?.sides??empty;
+ const side=sides[pickedSide]?pickedSide:0;
+ const limit=scenarioFrontLimit(world),usage=startingFrontUsage(fronts);
+ const [border,chooseBorder]=useState("");
  const owner=(branch!=="land"||sides[side]?.includes(who)||!front?who:"")||sides[side]?.[0]||form.country||countries[0]?.code;
- const linked=!!front&&sides[side].includes(owner)&&sides[1-side].length>0;
+ const linked=!!front&&sides[side].includes(owner)&&sides.every(group=>group.length);
  const armies=armyList(front,side);
  const byId=useMemo(()=>new Map(units.map(u=>[u.id,u])),[units]);
  const army=armies.find(a=>a.id===active&&unitOwner(byId.get(a.ids[0]))===owner);
  const date=form.gameDate;
  const opening=useOpening({id:details.scenario.id,date,front,world,loaded,preview});
- const {record,row}=opening;
+ // The editor can draw along one contact at a time. In preview every
+ // battlefield stays reachable, including those between other rivals.
+ const contacts=opening.records.filter(b=>preview||b.sides.some(group=>group.includes(owner)));
+ const record=contacts.find(b=>b.name===border)??contacts[0];
+ const row=opening.rows.find(r=>r.name===record?.name);
+ const showContact=contacts.length>1&&(preview||branch==="land");
+ const drawingSide=record?.sides.findIndex(names=>names.includes(owner))??-1;
+ const visibleArmies=record?record.sides.map(names=>{
+  const faction=sides.findIndex(group=>group.some(name=>names.includes(name)));
+  return front?.armies?.[faction]??[];
+ }):front?.armies??empty;
  const chart=useServiceChart(details,date,loaded);
  const choices=(world.allowedUnitTypes??UNIT_TYPES).filter(key=>UNIT_TYPES.includes(key));
  const landKinds=choices.filter(t=>!["naval","air"].includes(t));
@@ -80,7 +93,7 @@ export default function EditorWarRoom(props){
  const mode=blocked||preview?"inspect":service||tool==="move"?"place":tool;
  const cancel=()=>{setTool("inspect");setService(null);};
  const clear=()=>{cancel();select([]);pick("");notify("");search("");};
- const reset=()=>{clear();setPersonnel(undefined);setPreview(false);setWho("");setName("");setLeader("");expand(false);};
+ const reset=()=>{clear();chooseBorder("");setPersonnel(undefined);setPreview(false);setWho("");setName("");setLeader("");expand(false);};
  const switchSide=i=>{reset();setSide(i);};
  const goTo=i=>{reset();setIndex(i);setSide(0);setBranch("land");configure(!fronts[i]);};
  const update=f=>change(editFront(draft,index,f));
@@ -106,7 +119,7 @@ export default function EditorWarRoom(props){
   select(next);pick(!add&&a?a.id:"");configure(false);
  };
  const createFront=()=>{
-  if(fronts.length>=MAX_SCENARIO_FRONTS)return;
+  if(usage>=limit)return;
   goTo(fronts.length);change({scenarioFronts:[...fronts,blankScenarioFront()]});configure(true);
  };
  const armyFields=()=>({id:uid(),ids:[],name:name.trim()||uiString("Army {{n}}",{n:armies.length+1}),general:leader.trim()||front?.generals[side]?.[armies.length]||""});
@@ -115,7 +128,7 @@ export default function EditorWarRoom(props){
   const one=action==="place";
   const moving=action==="move";
   if(moving&&single){commit({units:relocate(units,[single.id],points)});return;}
-  if(!one&&!linked)throw Error("Choose both sides to draw a line.");
+  if(!one&&!linked)throw Error("Choose a country for each side before drawing a line.");
   const objective=action==="attack";
   if(objective){
    if(!army?.line?.length||army.kind==="fallback")throw Error("Draw a frontline first.");
@@ -172,9 +185,9 @@ export default function EditorWarRoom(props){
  const issue=state.message||opening.error;
  const filtered=available.filter(u=>!query||u.name?.toLowerCase().includes(query.toLowerCase()));
  const help=service?.hint||names[tool];
- const reviewing=preview&&opening.row;
+ const reviewing=preview&&row;
  const display=front?countryWord(countries,sideTitle(front,side)):"";
- const hint=front&&!linked?"Set the countries for both sides.":army?"Select a formation to edit it, or adjust the army line.":"Draw a front or select a border to place the whole army.";
+ const hint=front&&!linked?"Choose countries for each side.":army?"Select a formation to edit it, or adjust the army line.":"Draw a front or select a border to place the whole army.";
  return <div className="ef-eb" data-focus={focus||undefined} onKeyDown={e=>{
   if(e.key==="Escape"&&(mode!=="inspect"||focus||preview)){
    e.preventDefault();e.stopPropagation();
@@ -185,9 +198,9 @@ export default function EditorWarRoom(props){
    <h2>War Room</h2>
    <select aria-label="Starting front" value={front?String(index):"-1"} onChange={e=>goTo(Number(e.target.value))} disabled={state.busy}>
     <option value="-1">National forces</option>
-    {fronts.map((f,i)=><option key={i} value={i} data-no-translate>{f.name||sideTitle(f,0)+" / "+sideTitle(f,1)}</option>)}
+    {fronts.map((f,i)=><option key={i} value={i} data-no-translate>{f.name||f.sides.map((_,n)=>sideTitle(f,n)).join(" / ")}</option>)}
    </select>
-   <button type="button" onClick={createFront} disabled={blocked||fronts.length>=MAX_SCENARIO_FRONTS}>+ Front</button>
+   <button type="button" onClick={createFront} disabled={blocked||usage>=limit} title={usage>=limit?uiString("Increase the front limit in Warfare rules."):undefined}>+ Front</button>
    {front&&<button type="button" onClick={()=>{cancel();configure(!settings);setPreview(false);setBranch("land");}} aria-pressed={settings&&!preview}>Front settings</button>}
    <span className="ef-eb-space"/>
    <button type="button" disabled={!preview&&(!front?.sides.every(s=>s.length)||blocked)} aria-pressed={preview} onClick={()=>{cancel();setPreview(!preview);}}>{preview?"Back to editing":"Preview day one"}</button>
@@ -197,8 +210,9 @@ export default function EditorWarRoom(props){
   </header>
   <div className="ef-eb-body">
    <div className="ef-eb-stage">
-    <EditorBattleMap {...{details,countries,types,record,preview,mode}} cities={opening.cities} activeOwner={owner} activeSide={side}
-     sides={sides} armies={branch==="land"||preview?front?.armies??empty:empty} activeArmyId={army?.id}
+    <EditorBattleMap {...{details,countries,types,record,preview,mode}} cities={opening.cities} activeOwner={preview?record?.sides[0][0]:owner}
+     activeSide={preview?0:record&&drawingSide>=0?drawingSide:side}
+     sides={record?.sides??sides} armies={branch==="land"||preview?visibleArmies:empty} activeArmyId={army?.id}
      units={markers} selectedIds={preview?none:selected} onLoaded={loadedMap}
      onError={notify} onSelect={selectUnit} onLine={(points,action)=>run(()=>deploy(points,action))}
      onPoint={p=>run(()=>{if(service){cancel();service.fn(p);}else deploy([p],tool);})}/>
@@ -210,9 +224,14 @@ export default function EditorWarRoom(props){
     {!help&&opening.loading&&<div role="status" className="ef-eb-tip">Preparing battlefield...</div>}
    </div>
    <aside className="ef-eb-rail">
-    {preview?<DayOne {...opening}/>:<>
+     {showContact&&<label className="ef-eb-contact">Border
+      <select value={record?.name??""} onChange={e=>{cancel();chooseBorder(e.target.value);}}>
+       {contacts.map(b=><option key={b.name} value={b.name} data-no-translate>{b.sides.map(names=>names[0]).join(" / ")} · {b.name}</option>)}
+      </select>
+     </label>}
+     {preview?<DayOne {...opening} row={row}/>:<>
      {front&&<div className="ef-eb-sides">
-      {[0,1].map(i=><button type="button" key={i} onClick={()=>switchSide(i)} aria-pressed={i===side}>
+      {sides.map((_,i)=><button type="button" key={i} onClick={()=>switchSide(i)} aria-pressed={i===side}>
        {flagLabel(flags,countries,sideTitle(front,i))}<small>{front.troops[i]||uiString("Auto")}</small>
       </button>)}
      </div>}
@@ -220,14 +239,27 @@ export default function EditorWarRoom(props){
      <fieldset disabled={blocked} className="ef-eb-fields">
      {branch==="land"&&settings&&front&&<section className="ef-eb-section">
       <label>Front name<input aria-label="Front name" maxLength={80} value={front.name} onChange={e=>update({...front,name:e.target.value})}/></label>
-      <div className="ef-eb-pair">{[true,false].map(war=><button key={String(war)} type="button" aria-pressed={front.war===war} disabled={!war&&sides.some(s=>s.length>1)} onClick={()=>{
-       if(war)update({...front,war});else update({...front,war,stance:front.stance.map(s=>s==="advance"?"hold":s),...(front.armies?{armies:front.armies.map(rows=>rows.map(a=>({...a,execute:false})))}:{})});
-      }}>{war?"At war":"Fortified border"}</button>)}</div>
-      {[0,1].map(i=><div key={i}><strong>{i?"Side B":"Side A"}</strong>
+      <div className="ef-eb-sides">{[["war","At war"],["frozen","Armistice"],["peace","Fortified border"]].map(([key,label])=><button key={key} type="button" aria-pressed={key===(front.armistice?"frozen":front.war?"war":"peace")} disabled={key==="peace"&&(sides.length>2||sides.some(s=>s.length>1))} onClick={()=>{
+       if(key==="war"){update({...front,war:true,armistice:false});return;}
+       const frozen=key==="frozen",plan=peaceTransition(front,false,frozen);
+       if(plan.error){notify(plan.error);return;}
+       if(plan.confirmation&&!window.confirm(uiString("Switch Attack orders to Hold and pause opening offensives?")))return;
+       update(plan.front??peaceTransition(front,true,frozen).front);
+      }}>{label}</button>)}</div>
+      {sides.map((_,i)=><div key={i}><div className="ef-eb-head"><strong>{uiString(frontSideLabel(i))}</strong>
+       {sides.length>2&&<button type="button" disabled={!!front.deployment?.[i]?.ids.length} onClick={()=>{
+        if(sides[i].length&&!window.confirm(uiString("Remove this side and its opening orders?")))return;
+        switchSide(0);update(removeFrontSide(front,i));
+       }}>Remove side</button>}</div>
        {sides[i].map(c=><div className="ef-eb-head" key={c}>{flagLabel(flags,countries,c)}
         <button type="button" aria-label={uiString("Remove")+" "+c} disabled={front.deployment?.[i]?.ids.some(id=>unitOwner(byId.get(id))===c)} onClick={()=>update({...front,sides:sides.map((s,k)=>k===i?s.filter(v=>v!==c):s)})}>×</button></div>)}
-       {(front.war||!sides[i].length)&&<CountryPicker label={i?"Add to side B":"Add to side A"} value="" countries={land} flags={flags} allowCustom={false} exclude={sides.flat()} onChange={c=>update({...front,sides:sides.map((s,k)=>k===i?[...s,c]:s)})}/>}
+       {(front.war||!sides[i].length)&&<CountryPicker label={sides[i].length?"Add allied polity":"Choose a polity"} value="" countries={land} flags={flags} allowCustom={false} exclude={sides.flat()} onChange={c=>update({...front,sides:sides.map((s,k)=>k===i?[...s,c]:s)})}/>}
       </div>)}
+      {front.war&&sides.length<MAX_SCENARIO_SIDES&&<button type="button" disabled={usage+sides.length>limit}
+       onClick={()=>{update(addFrontSide(front));switchSide(sides.length);}}>+ Add opposing side</button>}
+      {front.war&&<p>{usage+sides.length>limit&&sides.length<MAX_SCENARIO_SIDES
+        ?"Increase the front limit in Warfare rules."
+        :"Each side fights every other side. Countries on the same side are allies."}</p>}
       <button type="button" disabled={!linked} className="ef-eb-primary" onClick={()=>configure(false)}>Set up forces</button>
       <button type="button" onClick={()=>{if(window.confirm(uiString("Remove this starting front? Its map units will remain."))){change({scenarioFronts:fronts.filter((_,i)=>i!==index)});goTo(-1);}}}>Remove front</button>
      </section>}

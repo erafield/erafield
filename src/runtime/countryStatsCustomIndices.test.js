@@ -65,8 +65,9 @@ test("optional annual demographic growth is archived in compact history without 
   const older = normalizeCountryStatHistorySample({ date: "2025-01-01", round: 1, population: 950_000 });
   assert.equal(Object.hasOwn(older, "annualPopulationGrowth"), false,
     "loading an old time series cannot synthesize a population growth observation");
+  assert.equal(normalizeCountryStatHistorySample({ ...serialized, annualPopulationGrowth: 100 }).annualPopulationGrowth, 100);
   const impossible = normalizeCountryStatHistorySample({
-    date: "2025-01-01", round: 1, population: 950_000, annualPopulationGrowth: 60,
+    date: "2025-01-01", round: 1, population: 950_000, annualPopulationGrowth: -101,
   });
   assert.equal(Object.hasOwn(impossible, "annualPopulationGrowth"), false,
     "history must refuse annual growth outside the native demographic range");

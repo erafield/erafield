@@ -5,6 +5,7 @@ import { normalizeScriptedEvents } from "../../../server/gameFeatures.js";
 import { impactRowProblems, nativeScriptedImpactRows } from "../../../server/scriptedImpacts.js";
 import { applyEventImpactsToWorld, normalizeWorldState, normalizeEvents } from "../../runtime/gameState.js";
 import { planScriptedEvents, commitScriptedEventPlan } from "./scriptedEventResolution.js";
+import { planHistoryEvents } from "./scriptedHistoryPlan.js";
 import { ensureScriptedEventsWithImpacts, buildScriptedImpactsInstruction } from "./scriptedEventImpacts.js";
 import { partitionPreparedNativeScriptedOutcomes, prepareNativeScriptedOutcomes, bindNativeScriptedOutcomes, verifyNativeScriptedRecords, verifyNativeScriptedOutcomes, remapNativeScriptedOutcomes, verifyNativeScriptedCoverage } from "./scriptedNativeOutcomes.js";
 import { settleWarLedger, applyWarUpdates } from "./nativeWarLedger.js";
@@ -77,13 +78,13 @@ test("only the chosen branch and the declaring event can supply the new identity
  collision.impacts.polityChanges.push({operation:"dissolve",code:founder.name});
  deny([collision]);
 });
-const pipeline=(beats,{base=world,events=[],warUpdates=[],puppetUpdates=[]}={})=>{
- const req=prepare(beats,base);
+const pipeline=(beats,{base=world,events=[],warUpdates=[],puppetUpdates=[],playerPolities}={})=>{
+ const req=prepareNativeScriptedOutcomes(beats,base,{regionCatalog,playerPolities});
  const candidate={events,warUpdates,puppetUpdates};
  pinLedgersToEvents(candidate);
  candidate.events=ensureScriptedEventsWithImpacts(candidate.events,beats).events;
  giveSegmentEventIds(candidate.events);
- const bound=bindNativeScriptedOutcomes(candidate,beats,req,base);
+ const bound=bindNativeScriptedOutcomes(candidate,beats,req,base,{playerPolities});
  settleWarLedger(candidate,{world:base});
  verifyNativeScriptedRecords(bound,candidate,base);
  const war=applyWarUpdates({world:base,updates:candidate.warUpdates,events:candidate.events,stopDate:date,round:2});
@@ -541,4 +542,109 @@ test("a country can still join a different war against another opponent", () => 
   assert.equal(result.world.wars.length,2);
   assert.ok(result.world.wars.every(w=>w.sideA.includes("France")));
   assert.deepEqual(result.candidate.warUpdates.find(row=>row.id===war.id).eventIds,["separate"]);
+});
+
+const cease = { type: "ceasefire_war", actor: "Denmark", opponent: "Germany" };
+const thaw = { ...cease, type: "resume_war" };
+const peace = { ...cease, type: "end_war" };
+const coalitionWorld = () => pipeline([beat("three", [{
+  type: "start_war", sides: [["Germany", "France"], ["Denmark"], ["Belgium"]], rivalries: [[0, 1], [1, 2]],
+}])]).world;
+
+test("scripted war changes affect just the chosen rivalry on the correct dates, even in one jump", () => {
+  const base = coalitionWorld();
+  const affected = base.wars.find(w => w.sideA.includes("France"));
+  const other = base.wars.find(w => w !== affected);
+  const beats = [beat("pause", [{ ...cease, days: "12" }], { date: tomorrow }),
+    beat("break", [thaw], { date: "1914-03-24" }), beat("peace", [peace], { date: "1914-03-25" })];
+  const options = { base, playerPolities: ["Belgium"] };
+  const paused = pipeline([beats[0]], options);
+  assert.equal(paused.world.wars.find(w => w.id === affected.id).truceUntil, "1914-04-03");
+  assert.equal(paused.candidate.warUpdates[0].truceDays, 12);
+  assert.equal(paused.candidate.warUpdates[0].op, "ceasefire");
+  const { candidate, bound, world: settled } = pipeline(beats, options);
+  assert.deepEqual(candidate.warUpdates.map(row => row.op), ["ceasefire", "resume", "end"]);
+  assert.ok(candidate.warUpdates.every(row => row.id === affected.id && row.eventIds.length === 1));
+  assert.equal(settled.wars.find(w => w.id === affected.id).endedDate, "1914-03-25");
+  assert.equal(settled.wars.find(w => w.id === other.id).status, "active");
+  verifyNativeScriptedCoverage(beats, bound);
+  assert.throws(() => verifyNativeScriptedCoverage(beats, [{ ...bound[0], truceDays: 11 }, ...bound.slice(1)]));
+  candidate.warUpdates[0].truceDays = 1;
+  assert.throws(() => verifyNativeScriptedRecords(bound, candidate, base), /removed or altered/);
+});
+
+test("players choose settlements even as allies, while an opponent can break a ceasefire against them", () => {
+  const base = coalitionWorld();
+  const attempt = (row, playerPolities, state = base) =>
+    partitionPreparedNativeScriptedOutcomes([beat("pause", [row], { date: tomorrow })], state, { regionCatalog, playerPolities });
+  for (const seats of [["Denmark"], ["France"], ["Germany"], ["Belgium", "France"], ["Unknown"], undefined]) {
+    for (const row of [cease, peace]) assert.equal(attempt(row, seats).skippedBeats.length, 1);
+  }
+  const paused = pipeline([beat("pause", [cease], { date: tomorrow })], { base, playerPolities: ["Belgium"] }).world;
+  const frozen = paused.wars.find(w => w.status === "ceasefire");
+  assert.ok(frozen && !frozen.truceUntil);
+  assert.equal(attempt(thaw, ["Denmark"], paused).skippedBeats.length, 1);
+  assert.equal(attempt(thaw, ["France"], paused).requirements[0].op, "resume");
+  const instigator = { ...thaw, actor: "France", opponent: "Denmark" };
+  const broken = pipeline([beat("break", [instigator], { date: "1914-03-23" })],
+    { base: paused, playerPolities: ["Denmark"] });
+  assert.deepEqual(broken.candidate.warUpdates[0].actors, ["France"]);
+  assert.equal(broken.world.wars.find(w => w.id === frozen.id).status, "active");
+  const forced = [beat("break", [instigator], { date: "1914-03-23" })];
+  const ready = prepareNativeScriptedOutcomes(forced, paused, { regionCatalog, playerPolities: ["Denmark"] });
+  assert.throws(() => bindNativeScriptedOutcomes(broken.candidate, forced, ready, paused,
+    { playerPolities: ["Germany"] }), /belongs to a player/);
+  assert.equal(attempt(cease, ["Belgium"], paused).skippedBeats.length, 1);
+  assert.equal(attempt(thaw, ["Belgium"]).skippedBeats.length, 1);
+  assert.equal(attempt({ ...cease, actor: "France" }, ["Belgium"]).skippedBeats.length, 1);
+  assert.equal(attempt(cease, ["Belgium"], { ...base, wars: [...base.wars, { ...frozen, id: "ambiguous" }] }).skippedBeats.length, 1);
+});
+
+test("player settlements cannot win weighted rolls or become indefinite via an invalid duration", () => {
+  const base = coalitionWorld();
+  const event = beat("decision", [], { date: tomorrow, outcomes: [
+    { id: "sign", text: "They sign.", weight: 99, impactRows: [peace] },
+    { id: "talk", text: "They talk.", weight: 1 },
+  ] });
+  const result = planScriptedEvents([event], { world: base, playerPolities: ["France"], random: () => 0 });
+  assert.equal(result.eligible[0].selectedOutcomeId, "talk");
+  assert.deepEqual(result.pendingState.decision.effectiveWeights, { talk: 1 });
+  for (const days of [true, null, [], "  ", 0, -1, 36501, "1e2", "0.5", 2.2, "01"]) {
+    const row = beat("invalid", [{ ...cease, days }]).impactRows[0];
+    assert.deepEqual(impactRowProblems(row), ["days"]);
+  }
+  assert.equal(beat("indefinite", [{ ...cease, days: "" }]).impactRows[0].days, undefined);
+});
+
+test("protected war changes are removed before a history assessment or any chance roll", async () => {
+  const base = coalitionWorld();
+  const options = { world: base, playerPolities: ["France"], random: assert.fail, judge: assert.fail };
+  const trigger = { mode: "history", percent: 40 };
+  const stop = beat("stop", [cease], { date: tomorrow, trigger });
+  const result = await planHistoryEvents([stop], options);
+  assert.equal(result.pendingState.stop.history.disposition, "player-consent");
+  const event = beat("talks", [], { date: tomorrow, trigger, outcomes: [
+    { id: "stop", text: "Fighting ends.", weight: 99, impactRows: [peace] },
+    { id: "talk", text: "Talks continue.", weight: 1 },
+  ] });
+  const positive = { verdict: "justified", refs: ["event:diplomacy"] };
+  const decision = await planHistoryEvents([event], { ...options, random: () => 0, judge: ([candidate]) => {
+    assert.deepEqual(candidate.outcomes.map(row => row.id), ["talk"]);
+    return { talks: { ...positive, outcomes: { talk: positive } } };
+  } });
+  assert.equal(decision.eligible[0].selectedOutcomeId, "talk");
+});
+
+test("generated duplicates cannot replace an authored truce with a wider settlement", () => {
+  const base = coalitionWorld();
+  const ours = base.wars.find(w => w.sideA.includes("France"));
+  const other = base.wars.find(w => w !== ours);
+  const { world: result, candidate } = pipeline([beat("stop", [cease], { date: tomorrow })], {
+    base, playerPolities: ["Belgium"],
+    events: [{ id: "signed", date: tomorrow, title: "Agreement", description: "An agreement.", scriptedBeat: "stop" }],
+    warUpdates: [ours, other].map(war => ({ id: war.id, op: "end", eventIds: ["signed"] })),
+  });
+  assert.equal(candidate.warUpdates.length, 1);
+  assert.equal(result.wars.find(war => war.id === ours.id).status, "ceasefire");
+  assert.equal(result.wars.find(war => war.id === other.id).status, "active");
 });

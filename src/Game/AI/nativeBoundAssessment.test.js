@@ -22,8 +22,8 @@ const apply=(payload,previous,p,d=definition)=>mergeCountryStatPatch(previous,ac
 test("G5D: full standard tool supports an optional annual demographic rate, not a second population total",()=>{
   const schema=COUNTRY_STAT_GENERATION_SCHEMA;
   assert.deepEqual(Object.keys(schema.properties.population.properties),["annualGrowthRate"]);
-  assert.equal(schema.properties.population.properties.annualGrowthRate.minimum,-20);
-  assert.equal(schema.properties.population.properties.annualGrowthRate.maximum,20);
+  assert.equal(schema.properties.population.properties.annualGrowthRate.minimum,-100);
+  assert.equal(schema.properties.population.properties.annualGrowthRate.maximum,1e18);
   assert.equal(schema.required.includes("population"),false);
 });
 test("G5D: known core baseline authorizes only missing explicitly bound native readings; no duplicate field owners",()=>{
@@ -41,7 +41,12 @@ test("G5D: known core baseline authorizes only missing explicitly bound native r
   assert.match(read({nativeReadings:{gdpPerCapita:5000}},p).error,/unauthorized/);
   assert.match(read({nativeReadings:{annualPopulationGrowthCard:1}},p).error,/unauthorized/);
   assert.match(read({backend:{budgetBalance:7}},p).error,/unauthorized/);
-  for(const bad of [true,null,"",[],21,-21])assert.ok(read({nativeReadings:{annualPopulationGrowth:bad}},p).error);
+  for(const bad of [true,null,"",[],-101,1e19])assert.ok(read({nativeReadings:{annualPopulationGrowth:bad}},p).error);
+  const expanded=apply({nativeReadings:{annualPopulationGrowth:100,gdpGrowth:500,inflation:4000},backend:{publicDebt:1900}},prior(),p);
+  assert.equal(expanded.population.annualGrowthRate,100);
+  assert.equal(expanded.economy.gdpGrowth,500);
+  assert.equal(expanded.economy.inflation,4000);
+  assert.equal(expanded.economy.publicDebt,1900);
 });
 test("G5D: zero survives and accepted growth drives native progression, omitted readings remain unknown without retry loop",()=>{
   const before=prior(),p=plan(before);

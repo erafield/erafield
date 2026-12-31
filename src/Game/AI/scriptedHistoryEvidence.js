@@ -68,15 +68,16 @@ export function remapHistoryRefs(refs, { before, after, date, campaignId, idMap 
   return mapped;
 }
 
-const ending = row => ({
-  id: row.id, title: clean(row.title), text: clean(row.text), criteria: clean(row.criteria),
+const ending = (row, requirements) => ({
+  id: row.id, title: clean(row.title), text: clean(row.text), criteria: clean(requirements.criteria),
+  ...(clean(requirements.blocker) ? { blocker: clean(requirements.blocker) } : {}),
   ...scriptedImpactFields(row),
 });
 function episodeOf(event) {
   return {
-    ...ending(event), criteria: clean(event.trigger?.criteria),
+    ...ending(event, event.trigger || {}),
     conditions: list(event.trigger?.conditions), operator: event.trigger?.operator,
-    outcomes: list(event.outcomes).filter(row => (row.weight ?? 1) > 0).map(ending),
+    outcomes: list(event.outcomes).filter(row => (row.weight ?? 1) > 0).map(row => ending(row, row)),
   };
 }
 
@@ -119,7 +120,9 @@ const MAX_EVENTS = 20;
 function project(episode, context, timeline) {
   const facts = openingFacts(episode, context);
   const warnings = [];
-  const terms = words([episode, ...episode.outcomes].map(row => [row.title, row.text, row.criteria,
+  const cases = [episode, ...episode.outcomes];
+  const blockers = cases.filter(row => row.blocker).map(row => words(row.blocker));
+  const terms = words(cases.map(row => [row.title, row.text, row.criteria, row.blocker,
     ...list(row.impactRows).map(impact => impact.polity)].join(" ")).join(" "));
   const ranked = [];
   for (const row of timeline.values()) {
@@ -127,14 +130,33 @@ function project(episode, context, timeline) {
     const excerpt = { ...row, title: row.title.slice(0, 180), summary: row.summary.slice(0, 800) };
     if (row.title.length > 180 || row.summary.length > 800) excerpt.truncated = true;
     let score = 0;
-    for (const word of words(excerpt.title + " " + excerpt.summary)) if (terms.has(word)) score++;
-    ranked.push({ excerpt, score });
+    const scores = blockers.map(() => 0);
+    for (const word of words(excerpt.title + " " + excerpt.summary)) {
+      if (!terms.has(word)) continue;
+      score++;
+      blockers.forEach((set, index) => { if (set.has(word)) scores[index]++; });
+    }
+    ranked.push({ excerpt, score, scores });
   }
   ranked.sort((a, b) => b.score - a.score || compareGameDates(b.excerpt.date, a.excerpt.date));
   if (!ranked.length) warnings.push("No earlier public events are available.");
   if (timeline.size > ranked.length) warnings.push("Ambiguous event IDs were excluded.");
   if (ranked.length > MAX_EVENTS) warnings.push("Only the most relevant earlier public events are shown.");
-  const selected = ranked.slice(0, MAX_EVENTS).map(row => row.excerpt);
+  // A long run of reports on the main story can otherwise crowd out a
+  // differently worded policy change. Reserve at most half the usual budget.
+  const selectedIds = new Set();
+  if (ranked.length > MAX_EVENTS) {
+    for (const index of blockers.keys()) {
+      const best = ranked.reduce((a, b) => b.scores[index] > a.scores[index] ? b : a);
+      if (best.scores[index]) selectedIds.add(best.excerpt.id);
+      if (selectedIds.size >= MAX_EVENTS / 2) break;
+    }
+  }
+  for (const row of ranked) {
+    if (selectedIds.size >= MAX_EVENTS) break;
+    selectedIds.add(row.excerpt.id);
+  }
+  const selected = ranked.filter(row => selectedIds.has(row.excerpt.id)).map(row => row.excerpt);
   if (selected.some(row => row.truncated)) warnings.push("Some event excerpts are shortened. Do not infer omitted details.");
   if (selected.some(row => !row.summary)) warnings.push("Some events have only a title.");
   const records = [...facts, ...selected];
@@ -160,14 +182,18 @@ const decisionFields = {
   refs: { type: "array", items: string, maxItems: 8 },
   reason: { type: "string", maxLength: 300 },
 };
-const tool = {
+const hasBlockers = episodes => episodes.some(row => row.blocker || row.outcomes.some(branch => branch.blocker));
+const blockerFields = {
+  blockerEvidence: { type: "array", maxItems: 3, items: object({ ref: string, quote: { type: "string", maxLength: 320 } }) },
+};
+const historyTool = fields => ({
   name: "submit_history_verdicts",
   description: "Return only historical assessments for every supplied episode and ending.",
   schema: object({ decisions: { type: "array", items: object({
-    eventId: string, ...decisionFields,
-    outcomes: { type: "array", items: object({ outcomeId: string, ...decisionFields }) },
+    eventId: string, ...fields,
+    outcomes: { type: "array", items: object({ outcomeId: string, ...fields }) },
   }) } }),
-};
+});
 
 function makePrompt(date, episodes, projections) {
   const records = new Map();
@@ -185,6 +211,11 @@ function makePrompt(date, episodes, projections) {
     "Do not demand that a proposed consequence has already happened. Ignore luck, never choose an ending, write operations or change the scenario.",
     "Return justified only when all required premises are supported, contradicted for explicit conflict, otherwise insufficient. Explain missing premises briefly.",
     "For both justified and contradicted cite specific relevant record IDs. Use [] if insufficient and none apply. Include every eventId and outcomeId exactly once, even when the episode fails.",
+    ...(hasBlockers(episodes) ? [
+      "Keep the verdict and refs about required premises only. Independently check each event or ending's own blocker, a fact that would prevent it.",
+      "Only if the supplied records explicitly establish that blocker, return blockerEvidence with up to 3 distinct allowed ref IDs and exact supporting quotes from their title or summary (12 to 320 characters, or a whole shorter field).",
+      "Always return blockerEvidence: [] for a missing, uncertain or unsupported blocker. Missing evidence never proves a blocker. Do not demand proof that a blocker did not happen.",
+    ] : []),
     JSON.stringify({ date, cases, records: [...records.values()] }),
   ].join("\n");
 }
@@ -196,11 +227,27 @@ function exactKeys(row, keys) {
     && Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key)), "unexpected verdict fields");
 }
 
-function checkedDecision({ verdict, refs, reason }, allowed) {
+function checkedBlocker(evidence, allowed, blocker) {
+  requireHistory(Array.isArray(evidence) && evidence.length <= 3 && (blocker || !evidence.length), "invalid blocker evidence");
+  const refs = evidence.map(item => {
+    exactKeys(item, ["ref", "quote"]);
+    const record = allowed.get(item.ref);
+    const quote = clean(item.quote);
+    requireHistory(record && quote && quote === item.quote && quote.length <= 320
+      && [record.title, record.summary].some(field => field === quote || (quote.length >= 12 && field.includes(quote))),
+    "invalid blocker citation or quote");
+    return item.ref;
+  });
+  requireHistory(new Set(refs).size === refs.length, "repeated blocker citation");
+  return blocker ? { blockerRefs: refs } : {};
+}
+
+function checkedDecision({ verdict, refs, reason, blockerEvidence }, allowed, { blocker }, requireEvidence) {
   requireHistory(verdicts.includes(verdict) && clean(reason) && reason.length <= 300, "invalid verdict or explanation");
   requireHistory(Array.isArray(refs) && refs.length <= 8 && (refs.length || verdict === "insufficient")
     && refs.every(ref => allowed.has(ref)) && new Set(refs).size === refs.length, "invalid or missing citation");
-  return { verdict, refs: [...refs], reason: reason.trim() };
+  return { verdict, refs: [...refs], reason: reason.trim(),
+    ...checkedBlocker(requireEvidence ? blockerEvidence : [], allowed, blocker) };
 }
 
 function byId(expected, rows, key, read) {
@@ -233,15 +280,18 @@ export async function judgeHistoryEvents(events, context) {
     throw Object.assign(new Error(tooLarge), { code: "SCRIPTED_HISTORY_BATCH_LIMIT" });
   }
   requireHistory(prompt.length <= MAX_PROMPT, tooLarge);
-  const reply = await ask({ prompt, tool });
+  const requireEvidence = hasBlockers(episodes);
+  const fields = requireEvidence ? { ...decisionFields, ...blockerFields } : decisionFields;
+  const keys = Object.keys(fields);
+  const reply = await ask({ prompt, tool: historyTool(fields) });
   exactKeys(reply, ["decisions"]);
   return byId(episodes, reply.decisions, "eventId", (row, index) => {
-    exactKeys(row, ["eventId", "verdict", "refs", "reason", "outcomes"]);
-    const allowed = new Set(projections[index].records.map(record => record.id));
-    const outcomes = byId(episodes[index].outcomes, row.outcomes, "outcomeId", outcome => {
-      exactKeys(outcome, ["outcomeId", "verdict", "refs", "reason"]);
-      return checkedDecision(outcome, allowed);
+    exactKeys(row, ["eventId", ...keys, "outcomes"]);
+    const allowed = new Map(projections[index].records.map(record => [record.id, record]));
+    const outcomes = byId(episodes[index].outcomes, row.outcomes, "outcomeId", (outcome, branch) => {
+      exactKeys(outcome, ["outcomeId", ...keys]);
+      return checkedDecision(outcome, allowed, episodes[index].outcomes[branch], requireEvidence);
     });
-    return { ...checkedDecision(row, allowed), outcomes };
+    return { ...checkedDecision(row, allowed, episodes[index], requireEvidence), outcomes };
   });
 }

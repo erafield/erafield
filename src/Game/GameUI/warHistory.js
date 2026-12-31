@@ -7,6 +7,18 @@ export const playerWars = (wars, country) => (Array.isArray(wars) ? wars : [])
   .sort((a,b) => Number(a.status === "ended") - Number(b.status === "ended")
     || compareGameDates(b.endedDate || b.startedDate, a.endedDate || a.startedDate));
 
+// Group only the records available to this player. Keep earlier campaigns
+// selectable when two sides fight again after a separate peace.
+export function warGroups(wars) {
+  const groups = new Map();
+  for (const war of wars) {
+    const key = war.conflict ? "group:" + war.conflict.id : "war:" + war.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(war);
+  }
+  return [...groups.values()];
+}
+
 export const warNumbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 export function measure(value) {
   return Number.isFinite(value) ? (value > 0 && value < 1 ? "<1" : warNumbers.format(value)) : "—";

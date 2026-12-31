@@ -20,9 +20,9 @@ import { createApplicationReceipt } from "../../runtime/applicationReceipt.js";
 import { enlarge, syntheticMap } from "../../runtime/fronts/syntheticMap.js";
 import { setActiveFeatures } from "../../runtime/gameFeatures.js";
 import { normalizeEvents } from "../../runtime/gameState.js";
-import { prepareHomeFormations, applyTurnFronts, forecastTurnFronts, frontPowers, frontRegionTest, frontsLiveBlock, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
+import { warStagesOf, prepareHomeFormations, applyTurnFronts, forecastTurnFronts, frontPowers, frontRegionTest, frontsLiveBlock, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { airOn, frontsOn, frontsPace, naviesOn, unitsOffBattlefields } from "./frontsGate.js";
-import { FRONT_MARK } from "./frontTurn.js";
+import { planFrontMoments, FRONT_MARK } from "./frontTurn.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (relative) => fs.readFileSync(path.join(here, relative), "utf8").replace(/\r\n/g, "\n");
@@ -33,6 +33,19 @@ const functionBody = (name) => {
   return gameplay.slice(start, gameplay.indexOf("\n};", start) + 3);
 };
 
+test("a quiet skip and a skip spanning a timed truce preserve the exact start and resumption days", () => {
+  const wars=[{id:"w",status:"active",sideA:["Aland"],sideB:["Borduria"],startedDate:"1915-01-01"}];
+  const events=[{id:"truce",date:"1915-01-03",title:"Truce",description:"Fighting stops."},
+    {id:"peace",date:"1915-01-13",title:"Peace",description:"The war ends."}];
+  const updates=[{id:"w",op:"ceasefire",eventIds:["truce"],truceDays:7,scriptedTransition:true}];
+  const stages = warStagesOf({wars,events,updates,stopDate:"1915-01-15",round:3});
+  const moments = warStages => planFrontMoments({warStages,fromDate:"1915-01-01",days:14}).map(m=>[m.day,m.op]);
+  assert.deepEqual(moments(stages),[[2,"ceasefire"],[9,"resume"]]);
+  assert.deepEqual(moments(warStagesOf({wars:stages[1],stopDate:"1915-01-15",round:3})),[[9,"resume"]]);
+  const peace={id:"w",op:"end",eventIds:["peace"],scriptedTransition:true};
+  assert.deepEqual(moments(warStagesOf({wars,events,updates:[peace,...updates],stopDate:"1915-01-15",round:3})),
+    [[2,"ceasefire"],[9,"resume"],[12,"end"]]);
+});
 const legend = { A: "Aland", B: "Borduria", "~": null };
 const sheet = syntheticMap({ layout: enlarge(["AAABBB", "AAABBB", "AAABBB", "AAABBB", "~~~~~~"], 2), legend, west: 20, north: 52, step: 0.25, cities: [] });
 const geojson = { features: sheet.regions.map((region) => ({ properties: { id: region.id, name: region.name }, geometry: region.geometry })) };

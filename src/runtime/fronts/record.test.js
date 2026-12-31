@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PAINT_OWN_B, encodeMask, encodeTroops } from "./codec.js";
-import { HOLDER_SIDE_A, HOLDER_SIDE_B, HOLDER_WALL, MAX_BATTLEFIELDS, MAX_CLOSED_BATTLEFIELDS, MAX_ORDERS_PER_SIDE, MAX_TROOPS_PER_SIDE } from "./constants.js";
+import { MAX_FRONT_LIMIT } from "../warfareLimits.js";
+import { HOLDER_SIDE_A, HOLDER_SIDE_B, HOLDER_WALL, MAX_CLOSED_BATTLEFIELDS, MAX_ORDERS_PER_SIDE, MAX_TROOPS_PER_SIDE } from "./constants.js";
 import { createFrame, projectorOf } from "./frame.js";
 import {
   battlefieldSideOf,
@@ -133,14 +134,14 @@ test("a closed battlefield keeps its last run and loses its field", () => {
   assert.equal(holderAt(record, 31, 49), HOLDER_WALL);
 });
 
-test("one record a name; the open ones are kept first, then the newest closed", () => {
+test("saves retain unique open fronts up to the designer maximum, then the newest closed", () => {
   const many = [
     ...Array.from({ length: MAX_CLOSED_BATTLEFIELDS + 2 }, (_, index) => battlefield({ name: `Old ${index}`, status: "closed" })),
-    ...Array.from({ length: MAX_BATTLEFIELDS + 2 }, (_, index) => battlefield({ name: `Front ${index}` })),
+    ...Array.from({ length: MAX_FRONT_LIMIT + 2 }, (_, index) => battlefield({ name: `Front ${index}` })),
     battlefield({ name: "front 0", warId: "another" }),
   ];
   const list = normalizeBattlefields(many);
-  assert.equal(list.filter(isOpenBattlefield).length, MAX_BATTLEFIELDS);
+  assert.equal(list.filter(isOpenBattlefield).length, MAX_FRONT_LIMIT);
   assert.equal(list.filter((record) => record.status === "closed").length, MAX_CLOSED_BATTLEFIELDS);
   assert.equal(list[0].name, "Front 0");
   assert.equal(list[0].warId, "war-1", "the first of a name stands");

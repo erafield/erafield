@@ -314,7 +314,7 @@ import { offPageAvailable } from "./frontWorkerClient.js";
 import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, prepareHomeFormations, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, recruitAtHome, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
-import { answerPeaceProposal, offerPeace, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
+import { answerPeaceProposal, offerPeace, penalizeBreach, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
 import { breakAgreement, settleAgreementEnds, settleAgreementStarts, turnAgreements } from "./agreementEngine.js";
 import { GROUP_DIPLOMACY_RULE, describeGroupLeaderBrief, describeGroupStanding } from "./groupDealTalk.js";
 import { TREATIES_FIELD, describeTableTreaties, readTreaty, treatyAgreement } from "./treatyTalk.js";
@@ -10052,7 +10052,7 @@ const applySimulationResult = async ({
     round: nextGame.round,
     limit: Infinity,
   });
-  worldWithImpacts = warMerge.world;
+  worldWithImpacts = (warMerge.breaches ?? []).reduce(penalizeBreach, warMerge.world);
   if (frontsOn() && formationChart) {
     worldWithImpacts = advanceForeignForces(worldWithImpacts, nextGame.gameDate, formationChart?.landingMap ? { ...formationChart, landingMap:{ ...formationChart.landingMap, holderOf: id => Object.hasOwn(worldWithImpacts.regionOwnershipOverrides ?? {}, id) ? worldWithImpacts.regionOwnershipOverrides[id] : formationChart.landingMap.holderOf(id) } } : formationChart, { players: humanCountriesOf(baseGame), readers: frontWorldReaders(worldWithImpacts) });
   }
@@ -18744,6 +18744,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         resolvedState: state.scriptedEventState, playerPolities: humanCountriesOf(bundle.game),
         validate: async beats => hasNativeScriptedOutcomes(beats)
           ? partitionPreparedNativeScriptedOutcomes(beats, ledgerWorld, {
+              playerPolities: humanCountriesOf(bundle.game),
               startDate: bundle.game.startDate, regionCatalog: await prepareCatalog(),
               cityContext: await ensureScriptedCityContext(beats), priorRequirements: priorSegmentNativeOutcomes,
             })
@@ -18831,6 +18832,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         for (let pass = 0; pass < maxPasses; pass += 1) {
           await ensureScriptedCityContext(workingPlan.eligible);
           const partitioned = partitionPreparedNativeScriptedOutcomes(workingPlan.eligible, ledgerWorld, {
+            playerPolities: humanCountriesOf(bundle.game),
             startDate: bundle.game.startDate,
             regionCatalog: scriptedRegionCatalog,
             cityContext: scriptedCityContext,
@@ -19277,6 +19279,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                 // candidate.events without their native effects, and defer state
                 // mutation until after this segment is accepted.
                 const partitioned = partitionPreparedNativeScriptedOutcomes(candidateDue, ledgerWorld, {
+                  playerPolities: humanCountriesOf(bundle.game),
                   startDate: bundle.game.startDate,
                   regionCatalog: scriptedRegionCatalog,
                   cityContext: scriptedCityContext,
@@ -19345,6 +19348,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             if (authoredNativeOutcomes) {
               try {
                 boundNativeOutcomes = bindNativeScriptedOutcomes(candidate, due, requirements, ledgerWorld,{
+                  playerPolities: humanCountriesOf(bundle.game),
                   onPoliticalRefused:(event,refusal)=>{
                     preflightPoliticalRefusals.add(event.id);
                     noteReceipt(draft,"dropped",event.title+": "+refusal.reason,receiptPlayerNote("politicalRefused",{},event.title));

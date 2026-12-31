@@ -42,7 +42,7 @@ test("the backend is four figures: a country's people, its economy, the balance 
   assert.equal(STATS_BACKEND_FIELD, "backend");
   assert.deepEqual(readStatsBackend({ population: "5200000", gdp: 3e9, budgetBalance: -2.5, publicDebt: 35 }), { population: 5200000, gdp: 3e9, budgetBalance: -2.5, publicDebt: 35 });
   // Held to what each can be; what is not a number is left out, and with no people there is no backend.
-  assert.deepEqual(readStatsBackend({ population: 9e12, gdp: -4, budgetBalance: 900, publicDebt: -3 }), { population: 2e10, budgetBalance: 100, publicDebt: 0 });
+  assert.deepEqual(readStatsBackend({ population: 9e12, gdp: -4, budgetBalance: 900, publicDebt: -3 }), { population: 2e10, budgetBalance: 900, publicDebt: 0 });
   assert.deepEqual(readStatsBackend({ population: 1000, gdp: "much" }), { population: 1000 });
   for (const nothing of [null, undefined, [], "x", {}, { population: 0 }, { gdp: 5 }]) assert.equal(readStatsBackend(nothing), null, JSON.stringify(nothing));
   // As a patch for a sheet, and read back from one.

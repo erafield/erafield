@@ -31,6 +31,24 @@ export function armyPlanChoice(plans,g,selected,manual,slot) {
   return {...state,options:{slot:nextSlot,create:true,troops}};
 }
 
+// The War Room is also open for fleets, aircraft and unassigned troops.
+// Resolve the entire panel in one pass so no callback needs to dereference
+// a missing command (including React Compiler's generated cache keys).
+export function armySelection({plans,g,target,selected,manual,chosen,record,side,date}) {
+  if (!g) return {rows:[],owners:new Map(),excluded:[],trainingCount:0};
+  const choice=armyPlanChoice(plans,g,target ? target.troops??g.troops : selected,manual,chosen);
+  const rows=choice.rows.map(row=>({...row,status:armyLineStatus(record,side,{...g,troops:row.troops},manual,date)}));
+  const owners=new Map(rows.flatMap(row=>row.troops.map(i=>[i,row])));
+  const canAdd=rows.some(row=>row.status.assigned.length>1) || g.troops.some(i=>!manual.has(i) && !owners.has(i));
+  const plan=choice.current?.plan;
+  const active=choice.current?.slot;
+  const adding=rows.length>0 && !plan;
+  const assigned=choice.current?.troops ?? target?.troops ?? choice.options?.troops ?? g.troops;
+  const status=rows.find(row=>row.slot===active)?.status ?? armyLineStatus(record,side,{...g,troops:assigned},manual,date);
+  const excluded=assigned.filter(i=>manual.has(i));
+  return {choice,rows,owners,canAdd,plan,active,adding,status,excluded,trainingCount:status.training.length};
+}
+
 // Start with the player's exact selection. For a whole army, prefer idle
 // divisions. Otherwise divide the active plan, falling back to the largest
 // group when the active plan cannot spare a division. Approval is separate.

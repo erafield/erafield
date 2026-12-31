@@ -86,12 +86,25 @@ test("missing or incomplete mapped ledgers are not filled in merely because the 
   assert.deepEqual(next, { incomplete, unknown });
 });
 
-test("out-of-range rates do not create invalid canonical GDP or population", () => {
-  const invalid = country();
-  invalid.economy.gdpGrowth = 200;
-  invalid.population.annualGrowthRate = 80;
-  const result = settle({ invalid }, "2026-01-01", "2027-01-01");
-  assert.deepEqual(result.countryStats.invalid, invalid);
+test("ten people at 100% growth double in a year and high GDP growth compounds too", () => {
+  const tiny = normalizeCountryStatSheet({
+    territorialScope: "nonterritorial", population: { total: 10, annualGrowthRate: 100 },
+    economy: { gdp: 100, gdpGrowth: 200 },
+  });
+  const next = settle({ tiny }, "2026-01-01", "2027-01-01").countryStats.tiny;
+  assert.equal(next.population.total, 20);
+  assert.equal(next.economy.gdp, 300);
+  const decline = { ...tiny, population: { total: 10, annualGrowthRate: -50 } };
+  assert.equal(settle({ decline }, "2026-01-01", "2027-01-01").countryStats.decline.population.total, 5);
+});
+
+test("invalid rates or overflowing projections leave the ledger intact", () => {
+  for (const [growth, demographics] of [[-101, 80], [200, -101], [1e18, 100], [100, 1e18]]) {
+    const invalid = country();
+    invalid.economy.gdpGrowth = growth;
+    invalid.population.annualGrowthRate = demographics;
+    assert.deepEqual(settle({ invalid }, "2026-01-01", "2027-01-01").countryStats.invalid, invalid);
+  }
 });
 
 test("BCE dates use the game clock with no year zero", () => {

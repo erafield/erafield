@@ -3,7 +3,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { JSON_URLS, readJson } from "../../runtime/assets.js";
 import { diffGameDays, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { warTimeline } from "../../runtime/warArchive.js";
-import { geography, mapPath, measure, pointOK, theatre } from "./warHistory.js";
+import { uiString } from "../../runtime/translator.js";
+import { warGroups, geography, mapPath, measure, pointOK, theatre } from "./warHistory.js";
 import { WarFlag, WarIcon } from "./WarAtlasKit.jsx";
 import { SeaEngagement } from "./SeaEngagement.jsx";
 import { materielGroups } from "./warReport.js";
@@ -95,7 +96,7 @@ function ReportList({reports,country,air}){
   )}</div>;
 }
 
-function RecordTable({sides,ground,reports}){
+function RecordTable({sides,ground,reports,labels}){
   const seaBattles=reports.flatMap(f=>f.seaBattles||[]);
   const strikes=reports.flatMap(f=>f.strikes||[]);
   const lanes=reports.find(f=>f.lanes?.length);
@@ -104,7 +105,7 @@ function RecordTable({sides,ground,reports}){
     <h3>Belligerents</h3>
     <div className="ewh-parties">
       {sides.map((s,i)=><div key={i} style={{"--side":colors[i]}}>
-        <small>{i===0?<>Side A</>:<>Side B</>}</small>
+        <small>{labels[i]}</small>
         {s.members.map(m=><div key={m} data-no-translate><WarFlag name={m} width="1.8em"/>{m}</div>)}
       </div>)}
     </div>
@@ -116,7 +117,7 @@ function RecordTable({sides,ground,reports}){
       <p>No land front recorded by this date.</p>
     </div>:<>
     <table aria-label="War totals" data-ef-war-totals="">
-      <thead><tr><th>Personnel</th><th>Side A</th><th>Side B</th></tr></thead>
+      <thead><tr><th>Personnel</th><th>{labels[0]}</th><th>{labels[1]}</th></tr></thead>
       <tbody>
         <tr title="Current field strength plus recorded casualties"><th>Committed</th>{sides.map((s,i)=><td key={i}>{measure(s.committed)}</td>)}</tr>
         <tr><th>In the field</th>{sides.map((s,i)=><td key={i}>{measure(s.current)}</td>)}</tr>
@@ -162,7 +163,10 @@ function LossChart({frames,index}){
   </svg>;
 }
 
+const sideLabels = war => (war.conflict?.pair ?? [0,1]).map(i=>uiString(["Side A","Side B","Side C","Side D","Side E","Side F"][i]));
+
 function Campaign({war,world,date,country}){
+  const labels=sideLabels(war);
   const frames=useMemo(()=>warTimeline(world,war,{date,viewer:country}),[world,war,date,country]);
   const [tab,setView]=useState("");
   const [front,setFront]=useState("");
@@ -210,12 +214,12 @@ function Campaign({war,world,date,country}){
             :<ReportList reports={reports} country={country} air={view==="air"}/>}
         </div>
         <div className="ewh-key">
-          {view==="map"||view==="loss"?<><span><i/>Side A</span><span><i/>Side B</span></>:
+          {view==="map"||view==="loss"?<><span><i/>{labels[0]}</span><span><i/>{labels[1]}</span></>:
             view==="sea"?<>Commercial flow relative to normal traffic</>:view==="air"?<>Confirmed missions between belligerents</>:null}
           {view==="map" && <><span><i/>Front line</span><span><b>×</b>Battle</span></>}
         </div>
       </section>
-      <RecordTable sides={frame.sides} reports={reports} ground={ground}/>
+      <RecordTable labels={labels} sides={frame.sides} reports={reports} ground={ground}/>
     </div>
     <div className="ewh-controls">
       <div className="ewh-when"><small>War replay</small><strong data-ef-history-date="">{format(frame.date)}</strong></div>
@@ -236,6 +240,8 @@ export function WarOverview({wars,world,country,selectedWar,date,onClose}){
   const ref=useRef(null);
   const [id,select]=useState(selectedWar);
   const war=wars.find(w=>w.id===id)??wars[0];
+  const groups=warGroups(wars);
+  const group=groups.find(g=>g.includes(war));
   useLayoutEffect(()=>{
     const dialog=ref.current;
     dialog.showModal();
@@ -249,11 +255,26 @@ export function WarOverview({wars,world,country,selectedWar,date,onClose}){
       <header>
         <WarIcon name="sword" size="1.7em" color="#e2c680"/>
         <h2 id="ewh-title">War overview</h2>
-        {wars.length>1?<select aria-label="Choose war" value={war.id} onChange={e=>select(e.target.value)}>
-          {wars.map(w=><option key={w.id} value={w.id}>{warName(w)} · {format(w.startedDate)} · {w.status}</option>)}
-        </select>:<strong data-no-translate>{warName(war)}</strong>}
+        {groups.length>1?<select aria-label="Choose war" value={group[0].id} onChange={e=>select(e.target.value)}>
+          {groups.map(([w])=><option key={w.id} value={w.id}>{w.conflict?.title||warName(w)} · {format(w.startedDate)}{!w.conflict&&" · "+w.status}</option>)}
+        </select>:<strong data-no-translate>{war.conflict?.title||warName(war)}</strong>}
         <button type="button" aria-label="Close war overview" onClick={onClose}><WarIcon name="close" size="1.45em"/></button>
       </header>
+      {war.conflict&&<div className="ewh-conflict">
+        <label>Opposing sides
+          <select aria-label="Opposing sides" value={war.id} onChange={e=>select(e.target.value)}>
+            {group.map(w=>{
+              const labels=sideLabels(w);
+              return <option key={w.id} value={w.id}>{labels[0]} · {w.sideA[0]} / {labels[1]} · {w.sideB[0]} · {w.status} · {format(w.startedDate)}</option>;
+            })}
+          </select>
+        </label>
+        <span>Each pair can make peace separately. Reports cover the selected pair.</span>
+      </div>}
+      {war.status==="ceasefire"&&<div className="ewh-conflict">
+        <strong>{war.truceUntil?uiString("Ceasefire until {{date}}",{date:format(war.truceUntil)}):uiString("Armistice in effect")}</strong>
+        <span>Troops hold their positions. Open Peace in diplomacy to settle the war or resume fighting.</span>
+      </div>}
       <Campaign key={war.id} {...{war,world,date,country}}/>
     </div>
   </dialog>;

@@ -52,6 +52,29 @@ test("fresh scenarios reset old changes while a save retains them and the underl
   assert.equal(restored.militaryModifierChanges.length, 1);
 });
 
+test("base potential follows today's underlying ratings and keeps direct effects out of the score", () => {
+  const w = startWorld();
+  const base = () => rank({ ...w, warSettings: { ...w.warSettings, militaryModifiers: [] } });
+  const first = view(w);
+  assert.equal(Math.round(first.baselinePower * 10) / 10, base());
+  assert.ok(first.profile.power < first.baselinePower);
+  assert.equal(view(w, start, "Borduria").baselinePower, undefined);
+  w.countryStats.Aland.military.quality += 10;
+  const improved = view(w);
+  assert.ok(improved.baselinePower > first.baselinePower);
+  assert.equal(Math.round(improved.baselinePower * 10) / 10, base());
+  w.warSettings.militaryModifiers = [{ id: "drill", owner, name: "Drill", durationDays: 2,
+    effects: { readiness: 8, attack: 20, supplyUse: 10 } }];
+  const active = view(w);
+  assert.equal(active.readiness, 96);
+  assert.equal(active.profile.power, active.baselinePower);
+  assert.equal(rank(w), base());
+  assert.equal(view(w, third).baselinePower, undefined);
+  delete w.countryStats.Aland.military.spending;
+  assert.equal(view(w).baselinePower, null);
+  assert.equal(view(w).profile.power, null);
+});
+
 test("public rankings agree with the host without exposing reforms or trusting stale guest ratings", () => {
   const host = startWorld();
   const guest = { ...host, warSettings: { militaryModifiers: [], projectedMilitaryEffectsDate: start,

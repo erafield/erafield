@@ -1,5 +1,5 @@
 /*! erafield | Scenario military modifier drafts. AGPL-3.0-or-later (see LICENSE). */
-import { MILITARY_EFFECT_LIMITS, normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
+import { MILITARY_EFFECT_LIMITS, normalizeMilitaryModifiers, applyMilitaryRatingEffects } from "../../runtime/militaryModifiers.js";
 
 const rows = value => Array.isArray(value) ? value : [];
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -15,6 +15,17 @@ export const newModifier = owner => ({
   id: "modifier-" + crypto.randomUUID(), owner, name: "", icon: "shield", description: "",
   activation: "start", durationDays: 0, remedy: "", effects: { quality: -5 },
 });
+
+// Preview only this modifier against the editable profile. In play other
+// modifiers may stack, the base can improve, or the branch might disappear.
+export function modifierRatingPreview(military, key, value) {
+  const change = Number(value);
+  if (!["quality", "technology", "land", "air", "sea", "readiness"].includes(key)
+    || !Number.isInteger(change) || !change
+    || Math.abs(change) > MILITARY_EFFECT_LIMITS[key]) return null;
+  const base = military?.[key] ?? (key === "readiness" ? null : 50);
+  return { base, current: applyMilitaryRatingEffects({ [key]: base }, { [key]: change })[key] };
+}
 
 function applicableEffects(entry) {
   const effects = {};

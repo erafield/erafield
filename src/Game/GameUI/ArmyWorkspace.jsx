@@ -11,7 +11,7 @@ import {armyPlansOf} from "../../runtime/fronts/armyPlans.js";
 import {personalTroopsOf} from "../../runtime/fronts/warHandover.js";
 import {formatGameDateReadable} from "../../runtime/gameDates.js";
 import {trainingOf} from "../../runtime/fronts/recruitment.js";
-import {armyLineStatus,armyPlanChoice,suggestPlanTroops} from "./armyLineStatus.js";
+import {armySelection,suggestPlanTroops} from "./armyLineStatus.js";
 import {setWarRoom,useWarRoom} from "../Map/warRoomStore.js";
 import "./armyWorkspace.css";
 
@@ -87,7 +87,7 @@ export function ArmyWorkspace(props){
   const slot=useWarRoom(r=>r.planSlot);
   const planCommand=useWarRoom(r=>r.planCommand);
   const drawing=useWarRoom(r=>r.tool==="armyPlan"?r.planTool:null);
-  const draft=useWarRoom(r=>r.planPreview);
+  const draft=useWarRoom(r=>r.planPreview?.op && r.planPreview.plan ? r.planPreview : null);
   const failure=useWarRoom(r=>r.planFailure);
   const previewRef=React.useRef(null);
   React.useEffect(()=>{
@@ -98,25 +98,20 @@ export function ArmyWorkspace(props){
   const reserve=reserveOf(record,side);
   const by=n=>generals.find(g=>g.command===n);
   const own=generals.filter(g=>g.troops.some(i=>selected.includes(i)));
-  const g=by(draft?.op.command ?? drawing?.command) || (own.length===1 ? own[0] : !selected.length ? by(expanded) : null);
-  const manual=useMemo(()=>new Set(personalTroopsOf(record,side,game.country)),[record,side,game.country]);
   const target=draft?.op ?? drawing;
+  const g=target ? by(target.command) : own.length===1 ? own[0] : !selected.length ? by(expanded) : null;
+  const manual=useMemo(()=>new Set(personalTroopsOf(record,side,game.country)),[record,side,game.country]);
   const chosen=target?.slot ?? (planCommand===g?.command ? slot : null);
-  const choice=useMemo(()=>g && armyPlanChoice(plans,g,target ? target.troops??g.troops : selected,manual,chosen),
-    [plans,g,target,selected,manual,chosen]);
-  const rows=useMemo(()=>choice?.rows.map(row=>({...row,status:armyLineStatus(record,side,{...g,troops:row.troops},manual,game.gameDate)}))??[],
-    [choice,record,side,g,manual,game.gameDate]);
-  const owners=useMemo(()=>new Map(rows.flatMap(row=>row.troops.map(i=>[i,row]))),[rows]);
-  const canAdd=rows.some(row=>row.status.assigned.length>1) || g?.troops.some(i=>!manual.has(i) && !owners.has(i));
-  const plan=choice?.current?.plan;
-  const active=choice?.current?.slot;
-  const adding=rows.length>0 && !plan;
-  const assigned=choice?.current?.troops ?? target?.troops ?? choice?.options?.troops ?? g?.troops;
-  const status=rows.find(row=>row.slot===active)?.status ?? (g && armyLineStatus(record,side,{...g,troops:assigned},manual,game.gameDate));
-  const excluded=assigned?.filter(i=>manual.has(i)) ?? [];
-  const trainingCount=status?.training.length ?? 0;
-  const choose=planSlot=>setWarRoom({planCommand:g.command,planSlot,tool:"pan",planTool:null,planPreview:null});
+  // Keep nullable selection reads outside the compiled render. A blank
+  // command is normal on first open, after clearing or across armies.
+  const {choice,rows,owners,canAdd,plan,active,adding,status,excluded,trainingCount}=useMemo(
+    ()=>armySelection({plans,g,target,selected,manual,chosen,record,side,date:game.gameDate}),
+    [plans,g,target,selected,manual,chosen,record,side,game.gameDate]);
+  const choose=planSlot=>{
+    if(g) setWarRoom({planCommand:g.command,planSlot,tool:"pan",planTool:null,planPreview:null});
+  };
   const add=()=>{
+    if(!g || !choice) return;
     expand(g.command);
     setWarRoom({planCommand:g.command,planSlot:choice.nextSlot,selected:suggestPlanTroops(choice,g,selected,manual)});
   };
@@ -136,13 +131,14 @@ export function ArmyWorkspace(props){
     setWarRoom({selected:army.troops,highlight:army.command,tool:"pan",planCommand:army.command,planSlot:null,planPreview:null});
   };
   const change=async(kind,op)=>{
-    if (locked || shared) return;
+    if (locked || shared || !g) return;
     if (await act(op||{op:"armyPlan",battlefield:record.name,command:g.command,slot:active,kind})) {
       expand(g.command);
       choose(kind==="clear" ? rows.find(r=>r.slot!==active)?.slot??null : op?.slot??active);
     }
   };
   const cancel=()=>{
+    if(!g) return;
     choose(active??rows[0]?.slot??null);
     if(adding) setWarRoom({selected:g.troops});
   };
@@ -222,7 +218,8 @@ export function ArmyWorkspace(props){
           <button type="button" disabled={locked} onClick={()=>{expand(g.command);setWarRoom({selected:[]});}}>Select none</button>
         </div>
         <div className="ewa-members">{g.troops.map(index=>{
-          const unit=units[index], recruit=record.brief.carry?.recruits?.[side]?.[index];
+          const unit=units[index], recruit=record.brief?.carry?.recruits?.[side]?.[index];
+          if (!unit) return null;
           const training=recruit && trainingOf(recruit,game.gameDate);
           const checked=selected.includes(index), owner=owners.get(index);
           return <div key={index}><label>

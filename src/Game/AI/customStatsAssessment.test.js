@@ -126,7 +126,7 @@ test("G5A: changed-evidence reassessment allows partial patch and no-change ackn
   assert.deepEqual(accept({backend:{gdp:600_000_000_000}},plan),{economy:{gdp:600_000_000_000}});
   assert.deepEqual(accept({customStats:{cohesion:70}},plan),{customStats:{cohesion:70}});
   assert.deepEqual(accept({backend:{...statsBackendOf(prior)},customStats:{...prior.customStats}},plan),{});
-  for(const malformed of [null,[],true,{backend:{population:true}},{backend:{publicDebt:[]}}, {backend:{budgetBalance:-101}},{backend:{gdp:0}},{customStats:{cohesion:101}},{customStats:{cohesion:null}},{economy:{gdp:10}}, {statsSchemaVersion:1}]){
+  for(const malformed of [null,[],true,{backend:{population:true}},{backend:{publicDebt:[]}}, {backend:{budgetBalance:-1e19}},{backend:{gdp:0}},{customStats:{cohesion:101}},{customStats:{cohesion:null}},{economy:{gdp:10}}, {statsSchemaVersion:1}]){
     assert.ok(readCustomStatsAssessment(malformed,plan,definition).error,JSON.stringify(malformed));
   }
   const unchanged=assess(prior,"unchanged-canonical-evidence");

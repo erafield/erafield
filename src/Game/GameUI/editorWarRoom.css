@@ -37,6 +37,8 @@
 .ef-eb-fields,.ef-eb-section:not(details),.ef-eb-opening{display:flex;flex-direction:column;gap:.58rem}
 .ef-eb-section+.ef-eb-section,.ef-eb-section+details,.ef-eb-opening{border-top:1px solid var(--eb-edge);padding-top:.75rem;margin-top:.18rem}
 .ef-eb-sides,.ef-eb-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}
+.ef-eb-contact{display:grid;gap:.3rem;margin-bottom:.75rem;color:#c4d6d5;font-size:.88rem}
+.ef-eb-contact select{width:100%;min-width:0}
 .ef-eb-sides{margin-bottom:.75rem}
 .ef-eb-sides button{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.1rem .35rem;padding:.45rem;text-align:left}
 .ef-eb-sides button>span:not(.oh-politics-flag){overflow-wrap:anywhere;line-height:1.3}

@@ -3,22 +3,42 @@ import React, { useMemo, useState } from "react";
 import { scriptedImpactType } from "../../../server/scriptedImpacts.js";
 import { scriptedIncumbent, rehearseHistory, previewOutcomeShares } from "./scriptedEventAuthoring.js";
 
-export function HistoryCriteria({ outcome = false, value, onChange }) {
-  return <label className={"se-criteria" + (outcome ? " se-outcome-rule" : "")}>
-    <span className="se-criteria-title">
-      {outcome ? "What does this outcome require?" : "What must have happened first?"}
-      <small>Optional</small>
-    </span>
-    <textarea rows={outcome ? 2 : 4} maxLength={1000} value={value || ""}
-      aria-label={outcome ? "Outcome history requirement" : "Event history requirement"}
-      placeholder={outcome ? "An opposition party has enough votes to form a government." :
-        "A coalition partner withdrew support because of a border incident."}
-      onChange={e => onChange(e.target.value)} />
+function HistoryNote({ label, ariaLabel, placeholder, hint, value, onChange }) {
+  return <label className="se-criteria">
+    <span className="se-criteria-title">{label}<small>Optional</small></span>
+    <textarea rows={2} maxLength={1000} value={value || ""}
+      aria-label={ariaLabel} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
     <span className="se-criteria-foot">
-      <small>{outcome ? "This applies only to this outcome." : "Describe the cause. Leave blank to use the event text alone."}</small>
+      <small>{hint}</small>
       <small>{value?.length || 0} / 1000</small>
     </span>
   </label>;
+}
+
+export function HistoryCriteria({ outcome = false, value, onChange, blocker, onBlockerChange }) {
+  return <div className={"se-requirements" + (outcome ? " se-outcome-rule" : "")}>
+    <HistoryNote
+      label={outcome ? "What does this outcome require?" : "What must have happened first?"}
+      ariaLabel={outcome ? "Outcome history requirement" : "Event history requirement"}
+      placeholder={outcome ? "An opposition party has enough votes to form a government." :
+        "A coalition partner withdrew support because of a border incident."}
+      hint={outcome ? "This applies only to this outcome." : "Describe the cause. Leave blank to use the event text alone."}
+      value={value} onChange={onChange} />
+    <HistoryNote
+      label={outcome ? "What would prevent this outcome?" : "What would prevent this event?"}
+      ariaLabel={outcome ? "Outcome history blocker" : "Event history blocker"}
+      placeholder={outcome ? "The opposition leader resigned." : "The coalition partners signed a new agreement."}
+      hint={outcome ? "Only evidence that this happened rules out this outcome." :
+        "Only evidence that this happened stops the event. Missing evidence does not."}
+      value={blocker} onChange={onBlockerChange} />
+  </div>;
+}
+
+function BlockerTest({ text, checked, onChange }) {
+  return text?.trim() ? <label className="se-blocker-test">
+    <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
+    <span><small>Assume this happened</small><span data-no-translate>{text}</span></span>
+  </label> : null;
 }
 
 export function ExpectedIncumbent({ row, world, onChange }) {
@@ -67,7 +87,10 @@ function EvidenceTitle({ record }) {
 // Toggling eligible endings reuses the starting evidence and never calls AI.
 export function HistoryPreview({ event, world, onEdit }) {
   const snapshot = useMemo(() => rehearseHistory(event, world), [event, world]);
-  const [selected, setSelected] = useState([]);
+  const [choices, setSelected] = useState([]);
+  const [blocked, setBlocked] = useState(false);
+  const [excluded, setExcluded] = useState([]);
+  const selected = blocked ? [] : choices.filter(i => !excluded.includes(i));
   if (!snapshot) return <div className="se-no-preview">
     <strong>Set the event date first</strong>
     <p>The preview can only show records from before the event. Enter a valid date or date range.</p>
@@ -75,7 +98,7 @@ export function HistoryPreview({ event, world, onEdit }) {
   </div>;
   const { records, warnings, conditions } = snapshot;
   const outcomes = previewOutcomeShares(event.outcomes, selected);
-  const available = outcomes.flatMap(({weight, entry}, i) => weight && entry.text?.trim() ? [i] : []);
+  const available = outcomes.flatMap(({weight, entry}, i) => !blocked && !excluded.includes(i) && weight && entry.text?.trim() ? [i] : []);
   const hasBranches = outcomes.length > 0;
   return <div className="se-preview">
     <div className="se-preview-head">
@@ -95,12 +118,14 @@ export function HistoryPreview({ event, world, onEdit }) {
           {event.trigger.criteria?.trim()
             ? <p data-no-translate className="se-requirement">{event.trigger.criteria}</p>
             : <p>The AI uses the event text to check history.</p>}
+          <BlockerTest text={event.trigger.blocker} checked={blocked} onChange={setBlocked} />
+          {blocked && <em role="status">This would prevent the entire event.</em>}
           {hasBranches && <>
             {event.text ? <p data-no-translate>{event.text}</p> : <em>Add event text before saving.</em>}
             <Effects entry={event} world={world}/>
           </>}
           <button type="button" className="se-review-stat" onClick={()=>onEdit("conditions")}>
-            <span>Chance if eligible</span><strong>{event.trigger.percent ?? 100}%</strong>
+            <span>Chance if eligible</span><strong>{blocked ? 0 : event.trigger.percent ?? 100}%</strong>
           </button>
           {conditions.results.length > 0 && <>
             <button type="button" className="se-review-stat" onClick={()=>onEdit("conditions")}>
@@ -139,7 +164,7 @@ export function HistoryPreview({ event, world, onEdit }) {
             const active = selected.includes(index);
             return <div key={index} className="se-ending" data-selected={active}>
               <label>
-                <input type="checkbox" checked={active} disabled={!weight || !entry.text?.trim()}
+                <input type="checkbox" checked={active} disabled={blocked || excluded.includes(index) || !weight || !entry.text?.trim()}
                   onChange={e => setSelected(e.target.checked ? [...selected, index] : selected.filter(i => i !== index))} />
                 <span data-no-translate>{entry.title || entry.text || "Untitled outcome"}</span>
                 <strong>{share}%</strong>
@@ -148,11 +173,13 @@ export function HistoryPreview({ event, world, onEdit }) {
               {entry.title && entry.title !== entry.text && <p data-no-translate>{entry.text}</p>}
               {!entry.text?.trim() && <small>Add outcome text before saving.</small>}
               {entry.criteria && <p data-no-translate>{entry.criteria}</p>}
+              <BlockerTest text={entry.blocker} checked={excluded.includes(index)}
+                onChange={checked => setExcluded(checked ? [...excluded, index] : excluded.filter(i => i !== index))} />
               {!weight && <small>Zero weight excludes this outcome.</small>}
               <Effects entry={entry} world={world}/>
             </div>;
           })}
-          {!selected.length && <small>Without an eligible outcome, the whole event is skipped.</small>}
+          {!blocked && !selected.length && <small>Without an eligible outcome, the whole event is skipped.</small>}
         </> : <>
           <p>This event has one ending. Its impacts apply when the history check, conditions and chance roll all pass.</p>
           {event.text ? <p data-no-translate className="se-requirement">{event.text}</p> : <em>Add event text before saving.</em>}

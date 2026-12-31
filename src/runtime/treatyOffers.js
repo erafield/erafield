@@ -21,7 +21,7 @@
 // two at a time. Until it is signed an offer is the two's own business
 // (multiplayer/host/projection.js). Pure, and loads in plain Node.
 
-import { defenceError, normalizeDefence } from "./defenceAgreements.js";
+import { defenceError, normalizeDefence, readDefenceTerms } from "./defenceAgreements.js";
 import { warBetween } from "./peaceTerms.js";
 import { GROUP_DEAL_TYPES, isGroupDealType } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
@@ -63,7 +63,7 @@ const normalizeTreatyOffer = (raw) => {
   const drafted = raw?.drafted === true;
   if (raw?.effects?.defence !== undefined && (!drafted || list(raw.parties).length !== 2 ||
       ![from, to].every(name => raw.parties.some(p => typeof p === "string" && fold(name) === fold(p))) ||
-      !TREATY_STATUSES.includes(raw.status) || !normalizeDefence(raw.effects.defence))) return null;
+      !TREATY_STATUSES.includes(raw.status) || !readDefenceTerms(raw.effects.defence))) return null;
   const type = TREATY_TYPES.includes(raw?.type) || (drafted && DRAFTED_TYPES.includes(raw?.type)) ? raw.type : "";
   if (!id || !from || !to || fold(from) === fold(to) || !type) return null;
   const status = TREATY_STATUSES.includes(raw?.status) ? raw.status : "open";
@@ -161,6 +161,7 @@ export const proposeTreaty = (world, { from = "", to = "", type = "", title = ""
 export const recordDraftedTreaty = (world, { from = "", to = "", status = "open", treaty = null, proposal = "", chatId = "", agreementId = "", date = "", round = 0 } = {}) => {
   const turn = whole(round);
   const pair = pairKey(from, to);
+  if (treaty?.effects?.defence !== undefined && !normalizeDefence(treaty.effects.defence, world)) return { world, offer: null };
   // A new open counter-offer or a signed deal between the same two supersedes
   // any earlier open drafted counter-offer waiting between them.
   const existing = list(world?.treatyOffers).map((entry) => (
@@ -263,14 +264,14 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
 
 // At the end of a turn: an offer that stood unanswered for TREATY_OFFER_STANDS_ROUNDS, or whose two went to war with
 // each other, lapses.
-export const withTurnTreatyOffers = (offers, { wars = [], round = 0 } = {}) => {
+export const withTurnTreatyOffers = (offers, { wars = [], warSettings, round = 0 } = {}) => {
   const turn = whole(round);
   return normalizeTreatyOffers(list(offers).map((offer) => {
     if (offer?.status !== "open") return offer;
     const stale = turn - whole(offer.round) >= TREATY_OFFER_STANDS_ROUNDS;
     // (A deal with a group is made in a war as well as out of one.)
     const atWar = !offer.drafted && !isGroupDealType(offer.type) && warBetween(wars, offer.from, offer.to);
-    if (offer.effects?.defence && defenceError({ wars }, offer)) return { ...offer, status: "lapsed", answeredRound: turn };
+    if (offer.effects?.defence && defenceError({ wars, warSettings }, offer)) return { ...offer, status: "lapsed", answeredRound: turn };
     return stale || atWar ? { ...offer, status: "lapsed", answeredRound: turn } : offer;
   }));
 };

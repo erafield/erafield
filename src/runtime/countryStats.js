@@ -1,4 +1,5 @@
 import { parseStatNumber, normalizeCustomCountryStats, normalizeCountryStatIndices, normalizeIndexKeys, normalizePercent, normalizeSignedPercent, withDerivedWholeGdpPerCapita } from "../../server/nationalStatNumbers.js";
+import { validNativeReading } from "./statIndexDefinitions.js";
 export { parseStatNumber, normalizeCustomCountryStats, normalizeCountryStatIndices };
 import { normalizeCapitalMap, mergeCapitalMap } from "./capitalSeats.js";
 import { astronomicalYear, compareGameDates, isGameDate, parseGameDate } from "./gameDates.js";
@@ -251,14 +252,9 @@ const normalizeEconomy = (value) => {
 
   for (const key of ECONOMY_NUMERIC_KEYS) {
     let normalized = null;
-    // Inflation is signed: deflation is a real reading (the GM schema allows
-    // -1000..1000). Public debt cannot go below zero.
-    if (["gdpGrowth", "budgetBalance", "inflation"].includes(key)) normalized = normalizeSignedPercent(value[key]);
+    if (["gdpGrowth", "budgetBalance", "inflation", "publicDebt"].includes(key)) normalized = normalizeSignedPercent(value[key], key);
     else if (key === "unemployment") normalized = normalizePercent(value[key]);
-    else if (key === "publicDebt") {
-      const parsed = parseStatNumber(value[key]);
-      normalized = parsed == null ? null : clamp(parsed, 0, 1000);
-    } else normalized = parseStatNumber(value[key]);
+    else normalized = parseStatNumber(value[key]);
 
     if (normalized != null && Number.isFinite(normalized)) out[key] = normalized;
   }
@@ -277,7 +273,7 @@ const normalizePopulation = (value) => {
     if (Number.isFinite(number) && number >= 0) out[key] = Math.round(number);
   }
   const annualGrowthRate = parseStatNumber(value.annualGrowthRate);
-  if (Number.isFinite(annualGrowthRate) && annualGrowthRate >= -20 && annualGrowthRate <= 20) {
+  if (validNativeReading("annualPopulationGrowth", annualGrowthRate)) {
     out.annualGrowthRate = Math.round(annualGrowthRate * 10000) / 10000;
   }
   return Object.keys(out).length ? out : undefined;
@@ -1406,7 +1402,7 @@ export const normalizeCountryStatHistorySample = (value) => {
   // snapshots without a rate remain unknown; invalid imported rates are
   // rejected, never clamped into a plausible historical trend.
   const annualPopulationGrowth = historyNumber(value.annualPopulationGrowth);
-  if (annualPopulationGrowth !== null && annualPopulationGrowth >= -20 && annualPopulationGrowth <= 20) {
+  if (validNativeReading("annualPopulationGrowth", annualPopulationGrowth)) {
     out.annualPopulationGrowth = annualPopulationGrowth;
   }
   for (const key of HISTORY_ECONOMY_KEYS) copyNumber(key);

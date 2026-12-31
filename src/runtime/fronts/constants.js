@@ -14,7 +14,8 @@ export const BATTLEFIELD_VERSION = 1;
 
 // How much of it a world may hold. A battlefield rides in world.json, which is
 // written whole and copied into every restore point.
-export const MAX_BATTLEFIELDS = 12;
+// Default for scenarios that leave the front limit unset.
+export { DEFAULT_FRONT_LIMIT as MAX_BATTLEFIELDS } from "../warfareLimits.js";
 export const MAX_CLOSED_BATTLEFIELDS = 4;
 // And the most countries with forces at home at once, besides the battlefields of wars (home.js).
 export const MAX_HOME_FORCES = 6;

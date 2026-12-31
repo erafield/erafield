@@ -63,7 +63,7 @@ const STORYLINE_STATUSES = new Set(["active", "dormant"]);
 const PUPPET_KINDS = new Set(["protectorate", "satellite", "client"]);
 const PUPPET_SECRECY = new Set(["open", "covert"]);
 
-import { normalizeDefence, defenceError } from "../../runtime/defenceAgreements.js";
+import { readDefenceTerms, defenceError } from "../../runtime/defenceAgreements.js";
 
 const COMMON_FACT_FIELDS = new Set(["ref", "kind", "sourceEventRefs"]);
 const FACT_FIELDS = {
@@ -205,7 +205,7 @@ export const validatePregameBootstrapCandidateShape = (candidate, { authored = f
       const type = lower(fact.type).replace(/[ -]+/g, "_");
       if (!AGREEMENT_TYPES.has(type)) return factError(index, `agreement has unsupported type ${type || "<blank>"}.`);
       if (fact.defence !== undefined && (!authored || !["military_cooperation", "guarantee"].includes(type)
-        || !normalizeDefence(fact.defence))) return factError(index, "Invalid military terms.");
+        || !readDefenceTerms(fact.defence))) return factError(index, "Invalid military terms.");
       if (!clean(fact.title)) return factError(index, "agreement requires title.");
       if (!validDate(fact.startedDate)) return factError(index, "agreement startedDate must be a valid game date or blank.");
       if (type === "guarantee") {
@@ -765,7 +765,7 @@ export const compilePregameBootstrapCandidate = ({
         outcome = "applied";
       }
       if (raw.defence) {
-        agreementRecord = { ...agreementRecord, effects: { ...agreementRecord.effects, defence: normalizeDefence(raw.defence) } };
+        agreementRecord = { ...agreementRecord, effects: { ...agreementRecord.effects, defence: readDefenceTerms(raw.defence) } };
         if (agreementRecord.parties[0] !== parties[0] || agreementRecord.parties[1] !== parties[1]
           || defenceError(baseWorld, agreementRecord)) {
           return reject(candidate, receipt, raw, factError(index, "Check the sending country, host and active war for these military terms."));

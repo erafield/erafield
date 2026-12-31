@@ -43,7 +43,7 @@ export function distributeLine(points,n,record,side) {
 // Offset into the owning polygon, using the winding of each exterior ring.
 export function mapBoundaries(geo,overrides,sides,activeSide,owner) {
   const members = new Set((owner?[owner]:sides[activeSide]??[]).map(key));
-  const others = new Set((sides[1-activeSide]??[]).map(key));
+  const others = new Set(sides.flatMap((group,i)=>i===activeSide?[]:group).map(key));
   const outlines = [], shared = new Map(), land = [];
   if (!members.size) return {outlines,lines:[]};
   const vertex = p => p[0].toFixed(6)+","+p[1].toFixed(6);

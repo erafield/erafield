@@ -15,7 +15,9 @@ import { saveScenario } from "../../runtime/library.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { collectScenarioPoliticalPolities } from "../../runtime/scenarioPolities.js";
 import { GENERAL_NAME_MAX, MAX_COMMANDS, MAX_SIDE_MEMBERS, MAX_TROOPS_PER_SIDE } from "../../runtime/fronts/constants.js";
-import { MAX_SCENARIO_FRONTS, blankScenarioFront, normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
+import { scenarioFrontLimit, MAX_SCENARIO_SIDES, blankScenarioFront, normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
+import { frontDraftIssue, startingFrontUsage, frontSideLabel, addFrontSide, removeFrontSide, peaceTransition } from "./designerStartingMilitary.js";
+import { uiString } from "../../runtime/translator.js";
 
 const buttonStyle = {
   alignItems: "center",
@@ -83,18 +85,18 @@ const StanceWord = ({ stance }) => {
 // One side of a front: who is on it, how many, told what, led by whom.
 const SideEditor = ({ front, side, countries, onChange, touch }) => {
   const members = front.sides[side];
-  const taken = new Set([...front.sides[0], ...front.sides[1]].map(fold));
+  const taken = new Set(front.sides.flat().map(fold));
   const free = countries.filter((country) => !taken.has(fold(country.key)));
   const most = front.war ? MAX_SIDE_MEMBERS : 1;
   const setMembers = (next) => onChange({ ...front, sides: front.sides.map((list, index) => (index === side ? next : list)) });
   const setAt = (key, value) => onChange({ ...front, [key]: front[key].map((entry, index) => (index === side ? value : entry)) });
-  const stances = front.war ? ["hold", "dig in", "advance"] : ["hold", "dig in"];
+  const stances = front.war && !front.armistice ? ["hold", "dig in", "advance"] : ["hold", "dig in"];
   // How the side's troops stand there (runtime/fronts/swarms.js): "" as the scenario's wars are fought, "front", or "swarm".
-  const forms = Array.isArray(front.forms) ? front.forms : ["", ""];
+  const forms = Array.isArray(front.forms) ? front.forms : front.sides.map(() => "");
   const setForm = (form) => onChange({ ...front, forms: forms.map((entry, index) => (index === side ? form : entry)) });
   return (
     <div style={{ flex: "1 1 15rem", minWidth: 0 }}>
-      <label style={labelStyle}>{side === 0 ? <>One side</> : <>The other side</>}</label>
+      <label style={labelStyle}>{uiString(frontSideLabel(side))}</label>
       <div data-no-translate style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginBottom: members.length ? "0.4rem" : 0 }}>
         {members.map((name) => (
           <span key={name} style={{ alignItems: "center", background: "rgba(255,255,255,0.08)", borderRadius: "999px", display: "inline-flex", fontSize: "0.74rem", fontWeight: 700, gap: "0.3rem", padding: "0.2rem 0.3rem 0.2rem 0.65rem" }}>
@@ -194,19 +196,23 @@ const ScenarioFrontsPanel = ({ details, onDetailsChange }) => {
   }, [details]);
 
   const changed = !same(draft, saved);
-  const unfinished = draft.filter((front) => front.sides[0].length === 0 || front.sides[1].length === 0).length;
+  const world = details?.data?.world;
+  const limit = scenarioFrontLimit(world);
+  const used = startingFrontUsage(draft);
+  const issue = frontDraftIssue(draft, world);
   const edit = (index, next) => {
-    // A border at peace is between two countries, one a side, and nobody attacks across it.
-    const held = next.war ? next : {
-      ...next,
-      sides: next.sides.map((members) => members.slice(0, 1)),
-      stance: next.stance.map((stance) => (stance === "advance" ? "hold" : stance)),
-    };
+    let held = next;
+    if (!next.war || next.armistice) {
+      const result = peaceTransition(next, false, !!next.armistice);
+      if (result.error) { setError(uiString(result.error)); return; }
+      if (result.confirmation && !window.confirm(uiString("Switch Attack orders to Hold and pause opening offensives?"))) return;
+      held = result.front ?? peaceTransition(next, true, !!next.armistice).front;
+    }
     setDraft(draft.map((front, at) => (at === index ? held : front)));
     setMessage("");
   };
   const save = async () => {
-    if (!scenarioId || busy || unfinished) return;
+    if (!scenarioId || busy || issue) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -227,13 +233,13 @@ const ScenarioFrontsPanel = ({ details, onDetailsChange }) => {
     <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
       <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.95rem", fontWeight: 800 }}>Fronts</div>
       <div style={{ ...hintStyle, marginTop: "0.2rem" }}>The fronts this scenario begins with. A new game opens with their troops already standing along the line, and its war room ready, without asking your AI for anything.</div>
-      <div style={{ ...hintStyle, marginTop: "0.2rem" }}>You do not draw the line: it runs where the two sides’ land meets on your map. Paint the land each side holds in the map editor, then name the sides here.</div>
+      <div style={{ ...hintStyle, marginTop: "0.2rem" }}>Fronts open where opposing sides share a border. Each pair of opponents uses one front slot.</div>
 
       <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between", marginTop: "0.8rem" }}>
         <div style={{ color: "rgba(255,255,255,0.78)", fontSize: "0.66rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-          {draft.length === 1 ? "1 front" : `${draft.length} fronts`}
+          {used} / {limit}
         </div>
-        <button className="oh-tap" disabled={draft.length >= MAX_SCENARIO_FRONTS} onClick={() => setDraft([...draft, blankScenarioFront()])} style={touchFit({ ...buttonStyle, opacity: draft.length >= MAX_SCENARIO_FRONTS ? 0.5 : 1 }, touch)} type="button">+ Add a front</button>
+        <button className="oh-tap" disabled={used >= limit} onClick={() => setDraft([...draft, blankScenarioFront()])} style={touchFit({ ...buttonStyle, opacity: used >= limit ? 0.5 : 1 }, touch)} type="button">+ Add a front</button>
       </div>
       {draft.length === 0 ? <div style={{ ...hintStyle, marginTop: "0.5rem" }}>No fronts yet. Without any, a battlefield still opens by itself wherever a war’s two sides hold land that touches, at the first time skip.</div> : null}
       {countries.length < 2 && draft.length > 0 ? <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.45rem" }}>This scenario’s map has fewer than two countries holding land. Save a map with the countries on it first.</div> : null}
@@ -255,27 +261,37 @@ const ScenarioFrontsPanel = ({ details, onDetailsChange }) => {
             <button className="oh-tap" onClick={() => { setDraft(draft.filter((_, at) => at !== index)); setMessage(""); }} style={touchFit(buttonStyle, touch)} type="button">Remove</button>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.55rem" }}>
-            <button className="oh-tap" onClick={() => edit(index, { ...front, war: true })} style={touchFit(choiceStyle(front.war), touch)} type="button">At war from the first day</button>
-            <button className="oh-tap" onClick={() => edit(index, { ...front, war: false })} style={touchFit(choiceStyle(!front.war), touch)} type="button">A fortified border, at peace</button>
+            <button className="oh-tap" onClick={() => edit(index, { ...front, war: true, armistice: false })} style={touchFit(choiceStyle(front.war && !front.armistice), touch)} type="button">At war from the first day</button>
+            <button className="oh-tap" onClick={() => edit(index, { ...front, war: true, armistice: true })} style={touchFit(choiceStyle(front.armistice), touch)} type="button">Armistice</button>
+            <button className="oh-tap" disabled={front.sides.length > 2 || front.sides.some(side => side.length > 1)} onClick={() => edit(index, { ...front, war: false, armistice: false })} style={touchFit(choiceStyle(!front.war), touch)} type="button">A fortified border, at peace</button>
           </div>
           <div style={{ ...hintStyle, marginTop: "0.35rem" }}>
-            {front.war
-              ? <>The two sides are at war here when the game begins. If your pre-history does not already put them at war, the war is written into the game for you.</>
+            {front.armistice ? <>Troops hold the line until peace or renewed fighting</> : front.war
+              ? <>Each side fights every other side. Countries on the same side are allies.</>
               : <>Two countries that have manned their border and are not at war. A side told nothing has no troops there.</>}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.9rem", marginTop: "0.65rem" }}>
-            <SideEditor countries={countries} front={front} onChange={(next) => edit(index, next)} side={0} touch={touch} />
-            <SideEditor countries={countries} front={front} onChange={(next) => edit(index, next)} side={1} touch={touch} />
+            {front.sides.map((_, side) => (
+              <SideEditor key={side} countries={countries} front={front} onChange={(next) => edit(index, next)} side={side} touch={touch} />
+            ))}
           </div>
-          {front.sides[0].length === 0 || front.sides[1].length === 0 ? <div style={{ ...hintStyle, color: "#fde68a", marginTop: "0.45rem" }}>Choose at least one country on each side.</div> : null}
+          {front.war && front.sides.length < MAX_SCENARIO_SIDES &&
+            <button type="button" style={touchFit(buttonStyle, touch)} disabled={used + front.sides.length > limit}
+              onClick={() => edit(index, addFrontSide(front))}>+ Add opposing side</button>}
+          {front.sides.length > 2 && front.sides.map((members, side) =>
+            <button key={side} type="button" style={touchFit(buttonStyle, touch)} disabled={!!front.deployment?.[side]?.ids.length}
+              onClick={() => {
+                if (!members.length || window.confirm(uiString("Remove this side and its opening orders?"))) edit(index, removeFrontSide(front, side));
+              }}>Remove side · {uiString(frontSideLabel(side))}</button>)}
         </section>
       ))}
 
       <div style={{ ...hintStyle, marginTop: "0.7rem" }}>Leave Formations empty and the game counts them by each side’s size and the length of the line. Generals are named in the order of their commands, from the north or the west; leave it empty and the player’s generals introduce themselves.</div>
+      {issue && <div role="alert" style={hintStyle}>{uiString(issue)}</div>}
       {error ? <div data-no-translate role="alert" style={{ color: "#fca5a5", fontSize: "0.74rem", marginTop: "0.5rem" }}>{error}</div> : null}
       {message ? <div role="status" style={{ color: "#86efac", fontSize: "0.74rem", marginTop: "0.5rem" }}>{message}</div> : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.7rem" }}>
-        <button className="oh-tap" disabled={busy || !changed || unfinished > 0} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !changed || unfinished > 0 ? 0.55 : 1 }, touch)} type="button">
+        <button className="oh-tap" disabled={busy || !changed || !!issue} onClick={save} style={touchFit({ ...primaryButtonStyle, opacity: busy || !changed || !!issue ? 0.55 : 1 }, touch)} type="button">
           {busy ? "Saving…" : "Save fronts"}
         </button>
         {changed ? <button className="oh-tap" disabled={busy} onClick={() => { setDraft(saved); setMessage(""); setError(""); }} style={touchFit(buttonStyle, touch)} type="button">Discard changes</button> : null}

@@ -10,14 +10,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 const { outputFiles } = buildSync({
   stdin: {
     resolveDir: fileURLToPath(new URL(".", import.meta.url)),
-    contents: 'export { default as Editor } from "./ScriptedEventsEditor.jsx"; export { HistoryPreview } from "./ScriptedHistory.jsx";',
+    contents: `export { default as Editor } from "./ScriptedEventsEditor.jsx";
+      export { HistoryPreview, HistoryCriteria } from "./ScriptedHistory.jsx";
+      export { default as ImpactEditor } from "./ScriptedImpactsEditor.jsx";`,
   },
   bundle: true, external: ["react", "react-dom"], format: "cjs", platform: "node",
   loader: { ".css": "empty" }, define: { "import.meta.env": "{}", "import.meta": "{}" }, write: false,
 });
 const bundle = { exports: {} };
 new Function("module", "exports", "require", outputFiles[0].text)(bundle, bundle.exports, createRequire(import.meta.url));
-const { Editor, HistoryPreview } = bundle.exports;
+const { Editor, HistoryPreview, HistoryCriteria, ImpactEditor } = bundle.exports;
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 const editor = value => render(Editor, { inline: true, value, world: {}, styles: {} });
 const event = { id: "peace", date: "2027-09-10", text: "The armistice begins.",
@@ -64,4 +66,34 @@ test("conversion is offered for existing standard rows and excludes history-only
   assert.match(html, /<option[^>]*value="standard"[^>]*>Standard events/);
   assert.doesNotMatch(editor([event]), /Convert standard events/);
   assert.doesNotMatch(editor([{ ...old, trigger: { mode: "invalid" } }]), /Convert standard events/);
+});
+
+test("blocker fields and independent rehearsal controls appear only for history-dependent events", () => {
+  const input = { ...event, trigger: { ...event.trigger, blocker: "Peace has been signed." },
+    outcomes: [{ id: "halt", text: "The advance stops.", weight: 1, blocker: "Talks collapsed." }] };
+  const html = editor([input]);
+  assert.match(html, /What would prevent this event\?/);
+  assert.match(html, /Peace has been signed\./);
+  assert.doesNotMatch(editor([{ ...input, trigger: { mode: "rules" } }]), /What would prevent/);
+  const preview = render(HistoryPreview, { event: input, world: {} });
+  assert.equal(preview.split("Assume this happened").length, 3);
+  assert.match(preview, /Talks collapsed\./);
+  const fields = render(HistoryCriteria, { outcome: true, blocker: "Talks collapsed." });
+  assert.match(fields, /What would prevent this outcome\?/);
+  assert.match(fields, /aria-label="Outcome history blocker"/);
+  assert.match(fields, /Talks collapsed\./);
+});
+
+test("scripted war editing separates the breaking country, timed ceasefires and player consent", () => {
+  const panel = (type, extra) => render(ImpactEditor, {
+    styles: {}, idPrefix: "truce", rows: [{ type, actor: "France", opponent: "Germany", ...extra }],
+  });
+  const ceasefire = panel("ceasefire_war");
+  assert.match(ceasefire, /Duration in days/);
+  assert.match(ceasefire, /placeholder="Indefinite"/);
+  assert.match(panel("ceasefire_war", { days: "60" }), /value="60"/);
+  assert.match(panel("ceasefire_war", { days: 0 }), /Choose 1 to 36500/);
+  assert.match(panel("resume_war"), /Country breaking the truce/);
+  assert.doesNotMatch(panel("resume_war"), /Duration in days/);
+  assert.match(panel("end_war"), /player-controlled side must consent/);
 });

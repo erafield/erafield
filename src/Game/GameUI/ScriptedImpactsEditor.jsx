@@ -13,7 +13,7 @@ import {
   scriptedImpactProblems,
   scriptedImpactType,
   isNativeScriptedImpact,
-  isScriptedWarImpact,
+  isScriptedWarImpact, scriptedWarTransition,
 } from "../../../server/scriptedImpacts.js";
 import { scriptedMilitaryModifier, combineWarRows, warRowIssue, regionNameList, scriptedEventPartyOptions, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
 
@@ -42,6 +42,9 @@ const TYPE_LABELS = {
   relocate_capital: "Change a polity capital",
   start_war: "Start a war",
   join_war: "Join an existing war",
+  ceasefire_war: "Agree a ceasefire",
+  resume_war: "Resume fighting",
+  end_war: "Make peace",
   military_modifier: "Change a military modifier",
   install_puppet: "Make a polity subordinate",
 };
@@ -49,7 +52,7 @@ const TYPE_LABELS = {
 const categories = [
   ["Territory", ["transfer","independence","control","contest","clear_contest","claim","drop_claim","clear_country_claims"]],
   ["Countries", ["create","rename","annex","dissolve","relocate_capital"]],
-  ["War and diplomacy", ["start_war","join_war","install_puppet","military_modifier"]],
+  ["War and diplomacy", ["start_war","join_war","ceasefire_war","resume_war","end_war","install_puppet","military_modifier"]],
   ["Government", ["leader","appoint_officeholder","vacate_office","set_party_seats","set_party_support","dissolve_party"]],
 ];
 
@@ -58,6 +61,9 @@ const fieldLabel = (type, field) => {
   if (field === "from") return "From (optional)";
   if (field === "color") return "Colour";
   if (field === "ally") return "Country to support";
+  if (field === "days") return "Duration in days (optional)";
+  if (field === "actor" && type === "resume_war") return "Country breaking the truce";
+  if (field === "actor" && scriptedWarTransition(type)) return "First country";
   if (field === "actor" && type === "join_war") return "Joining country";
   if (field === "actor") return type === "start_war" ? "Declaring country" : "Attacker";
   if (field === "opponent") return "Opposing country";
@@ -275,6 +281,14 @@ const ScriptedImpactsEditor = ({ idPrefix, history = false, rows: rowsInput, inh
             ) : <div className="se-impact-fields">
               {definition.fields.map((field) => {
                 const label = fieldLabel(definition.type, field);
+                if (field === "days") return (
+                  <label key={field} style={{ ...styles.fieldLabelStyle, flex: "1 1 10rem", minWidth: 0 }}>
+                    {label}
+                    <input aria-label={label} inputMode="numeric" placeholder="Indefinite"
+                      style={{ ...styles.inputStyle, boxSizing: "border-box", width: "100%" }} value={row.days ?? ""}
+                      onChange={event => patchRow(index, {days: event.target.value})} />
+                  </label>
+                );
                 if (field === "regions") {
                   const regions = array(row.regions);
                   return (
@@ -349,11 +363,19 @@ const ScriptedImpactsEditor = ({ idPrefix, history = false, rows: rowsInput, inh
             </div>}
             {history && definition.type === "vacate_office" && <ExpectedIncumbent
               row={row} world={world} onChange={expectedIncumbent => patchRow(index, { expectedIncumbent })} />}
-            {missing.length > 0 && !["start_war", "join_war", "military_modifier"].includes(definition.type) && (
+            {missing.length > 0 && !isScriptedWarImpact(definition.type) && definition.type !== "military_modifier" && (
               <div style={{ color: "#fbbf24", fontSize: "0.62rem", lineHeight: 1.35, marginTop: "0.25rem" }}>
                 {isNativeScriptedImpact(definition.type)
                   ? <>Required or invalid: {needed}. An incomplete native outcome blocks the scripted event's turn.</>
                   : <>Still needed: {needed}. This impact is left out until it is complete.</>}
+              </div>
+            )}
+            {scriptedWarTransition(definition.type) && (
+              <div className="se-help" style={{marginTop: ".5rem"}}>
+                Choose one country from each of two opposing sides in a single war. Only those two sides are affected.{" "}
+                {definition.type === "resume_war"
+                  ? "Only an opponent can break a truce against a player. The player chooses when to break it themselves."
+                  : "A player-controlled side must consent to a settlement. A settlement that would commit a player is skipped."}
               </div>
             )}
             {definition.type === "join_war" && (

@@ -75,8 +75,13 @@ test("authoritative demographic rate is an optional sparse edit, never guessed f
   const patch = countryStatPatchFromForm({ form, changed: changedEditorFields(form, loaded) });
   assert.deepEqual(patch, { population: { annualGrowthRate: -0.35 } });
   assert.equal(countryStatPatchFromForm({ form: loaded, changed: new Set() }), null);
-  const invalid = { ...loaded, annualGrowthRate: "30" };
-  assert.throws(() => countryStatPatchFromForm({ form: invalid, changed: changedEditorFields(invalid, loaded) }), /Annual population growth must be between -20 and 20/);
+  const invalid = { ...loaded, annualGrowthRate: "-101" };
+  assert.throws(() => countryStatPatchFromForm({ form: invalid, changed: changedEditorFields(invalid, loaded) }), /Annual population growth must be at least -100/);
+  const tiny = { populationM: "0.00001", annualGrowthRate: "100", gdpB: "0.00000005", gdpGrowth: "1200", inflation: "4500", budgetBalance: "-1300", publicDebt: "1450" };
+  assert.deepEqual(countryStatPatchFromForm({ form: tiny, changed: new Set(Object.keys(tiny)) }), {
+    population: { total: 10, annualGrowthRate: 100 },
+    economy: { gdp: 50, gdpGrowth: 1200, inflation: 4500, budgetBalance: -1300, publicDebt: 1450 },
+  });
   const cleared = { ...loaded, annualGrowthRate: "" };
   assert.throws(() => countryStatPatchFromForm({ form: cleared, changed: new Set(["annualGrowthRate"]) }), /cannot be cleared/);
 });

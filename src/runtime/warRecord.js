@@ -224,6 +224,16 @@ export const normalizeWarRecord = (entry, { fallbackId = "" } = {}) => {
     createdRound: wholeRound(entry.createdRound),
     updatedRound: wholeRound(entry.updatedRound),
   };
+  const until = warDate(entry.truceUntil);
+  if (status === "ceasefire" && until) war.truceUntil = until;
+  // Pair records share a conflict identity, never an authority to settle
+  // a different pair. Keep the original shape for ordinary two-sided wars.
+  const group = entry.conflict;
+  if (typeof group?.id === "string" && /^scenario-conflict-\d+(?:-r\d+)?$/.test(group.id)
+    && typeof group.title === "string" && Array.isArray(group.pair) && group.pair.length === 2
+    && group.pair.every(i => Number.isInteger(i) && i >= 0 && i < 6) && group.pair[0] !== group.pair[1]) {
+    war.conflict = {id:group.id, title:clean(group.title).slice(0,80), pair:[...group.pair]};
+  }
   // The ended war this one renews: kept only when there is one, so a record
   // that renews nothing has the shape it always had.
   const renews = cleanWarId(entry.renews);

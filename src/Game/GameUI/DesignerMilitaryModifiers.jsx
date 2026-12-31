@@ -2,17 +2,47 @@
 import React, { useState } from "react";
 import { MILITARY_EFFECT_LIMITS } from "../../runtime/militaryModifiers.js";
 import { EFFECT_LABELS, ICON_LABELS, ModifierIcon, effectText } from "./MilitaryModifierLabels.jsx";
-import { newModifier } from "./designerModifierDraft.js";
+import { modifierRatingPreview, newModifier } from "./designerModifierDraft.js";
 import "./designerMilitaryModifiers.css";
 
 const effectNames = Object.keys(MILITARY_EFFECT_LIMITS);
-function Effects({ item, patch }) {
+const directHints = {
+  attack: "Applies to land attacks in battle.",
+  defence: "Applies to land defence in battle.",
+  reinforcement: "Changes how quickly replacements reach divisions, subject to available manpower.",
+  supplyUse: "Changes upkeep for raised divisions. Positive values cost more.",
+  deliveries: "Changes incoming deliveries of tracked ground equipment.",
+};
+
+function EffectHint({ field, value, profile, settings }) {
+  const { mechanics, technologyWeight } = settings;
+  if (Object.hasOwn(directHints, field)) return <small>{directHints[field]}</small>;
+  if (field !== "readiness" && !mechanics.military) return <small>Warfare rules use common ratings for all countries.</small>;
+  if (profile.error) return <small>Check the military profile to see a preview.</small>;
+  const preview = modifierRatingPreview(profile.military, field, value);
+  if (!preview) return null;
+  if (preview.base === null) return <small>Set a readiness rating before applying this effect.</small>;
+  if (!preview.base && ["land", "air", "sea"].includes(field)) return <small>A service rated zero stays unavailable.</small>;
+  return <small>
+    <b data-no-translate>{preview.base} → {preview.current}</b>
+    {field === "readiness" ? "Readiness measures preparedness separately from military potential."
+      : technologyWeight === 0 ? "Only manpower and war weariness count towards military potential in this scenario."
+      : field === "air" && !mechanics.air ? "Air power is excluded from this ranking."
+      : "This rating contributes to military potential."}
+  </small>;
+}
+
+function Effects({ item, patch, profile, settings }) {
   const values = item.effects;
   const available = effectNames.filter(key => !Object.hasOwn(values, key));
   const change = (key, next, value) => {
-    const effects = { ...values };
-    if (key !== next) delete effects[key];
-    if (next) effects[next] = value;
+    // Keep an edited row and its preview in place when changing the stat.
+    const effects = {};
+    for (const [field, amount] of Object.entries(values)) {
+      if (field !== key) effects[field] = amount;
+      else if (next) effects[next] = value;
+    }
+    if (!key && next) effects[next] = value;
     patch({ effects });
   };
   return <div className="oh-mod-effects">
@@ -27,13 +57,14 @@ function Effects({ item, patch }) {
         <small data-no-translate>±{effectText(field, cap).slice(1)}</small>
         <button type="button" aria-label="Remove effect" disabled={Object.keys(values).length === 1}
           onClick={() => change(field, "")}>×</button>
+        <div className="oh-mod-preview" aria-live="polite"><EffectHint {...{ field, value, profile, settings }} /></div>
       </div>;
     })}
     {available.length > 0 && <button type="button" onClick={() => change("", available[0], -5)}>+ Add effect</button>}
   </div>;
 }
 
-export default function DesignerMilitaryModifiers({ draft, onChange, blocked, rulesChanged }) {
+export default function DesignerMilitaryModifiers({ draft, onChange, blocked, rulesChanged, profile, settings }) {
   const [opened, setOpened] = useState("");
   const change = rows => onChange({ ...draft, rows });
   const add = () => {
@@ -78,7 +109,12 @@ export default function DesignerMilitaryModifiers({ draft, onChange, blocked, ru
               <label>Days (0 for no expiry)<input type="number" min={0} max={36500} step={1} value={item.durationDays}
                 onChange={e => patch({ durationDays: e.target.value })} /></label>
             </div>
-            <Effects item={item} patch={patch} />
+            <div className="oh-mod-guide">
+              <strong>Effect preview</strong>
+              <small>Points adjust the profile ratings above while the modifier is active. Percentages affect combat or logistics directly, leaving the ranking unchanged.</small>
+              <small>The preview shows this modifier alone. Other active effects combine up to the limits shown.</small>
+            </div>
+            <Effects {...{ item, patch, profile, settings }} />
             <label>Removal project (optional)<textarea rows={2} maxLength={500} value={item.remedy}
               onChange={e => patch({ remedy: e.target.value })} /></label>
             <small>Describe the project that can end this modifier. Leave blank to disable project removal.</small>

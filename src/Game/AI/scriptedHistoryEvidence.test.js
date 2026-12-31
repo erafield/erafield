@@ -1,6 +1,8 @@
 /*! erafield - scripted history evidence. AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { planHistoryEvents } from "./scriptedHistoryPlan.js";
+import { commitScriptedEventPlan, normalizeScriptedEventState } from "./scriptedEventResolution.js";
 import { historyEvidencePreview, judgeHistoryEvents, remapHistoryRefs } from "./scriptedHistoryEvidence.js";
 import { normalizeEvents } from "../../runtime/gameState.js";
 import { historyScope } from "./historyRecovery.js";
@@ -217,4 +219,79 @@ test("ordinary public and unassigned generated events retain their legacy shape"
   assert.equal(historyEvidencePreview(crisis, { date, events: [ordinary, generated] }).records.length, 2);
   const invalid = { ...incursion, id: "bad" + String.fromCharCode(10) + "identity" };
   assert.deepEqual(historyEvidencePreview(crisis, { date, events: [invalid] }).records, []);
+});
+
+const reversal = { id: "accord", title: "Reconciliation", description: "Diplomatic relations were restored.", date: "1936-09-10" };
+const stop = { ref: "event:accord", quote: reversal.description };
+const conditional = {
+  ...crisis, trigger: { ...crisis.trigger, blocker: reversal.description },
+  outcomes: [{ id: "press", text: "Press ahead.", weight: 99, blocker: incursion.description },
+    { id: "retreat", text: "Retreat.", weight: 1 }],
+};
+const assessment = (episode = [], branch = []) => ({ decisions: [{
+  ...ok, eventId: crisis.id, blockerEvidence: episode, outcomes: [
+    { ...ok, outcomeId: "retreat", blockerEvidence: [] },
+    { ...ok, outcomeId: "press", blockerEvidence: branch },
+  ],
+}] });
+const evaluate = (ask, events = [...context.events, reversal]) => judgeHistoryEvents([conditional], { ...context, events, ask });
+
+test("only explicit evidence blocks an event and the receipt saves references without model prose or quotes", async () => {
+  const plan = await planHistoryEvents([conditional], { world, random: assert.fail, judge: () => evaluate(({ prompt, tool }) => {
+    const { cases } = JSON.parse(prompt.split("\n").at(-1));
+    assert.equal(cases[0].blocker, reversal.description);
+    assert.equal(cases[0].outcomes[0].blocker, incursion.description);
+    assert.ok(tool.schema.properties.decisions.items.required.includes("blockerEvidence"));
+    return assessment([stop]);
+  }) });
+  assert.equal(plan.eligible.length, 0);
+  assert.equal(plan.pendingState.crisis.history.disposition, "blocked");
+  const receipt = normalizeScriptedEventState(commitScriptedEventPlan({}, plan, { throughDate: date }).state).crisis;
+  assert.deepEqual(receipt.history.blockerRefs, [stop.ref]);
+  assert.equal(receipt.outcome, "skipped");
+  assert.doesNotMatch(JSON.stringify(receipt), /Diplomatic relations|Withdrawal cites|blockerEvidence/);
+  const retry = await planHistoryEvents([conditional], { world, pendingState: plan.pendingState, random: assert.fail, judge: assert.fail });
+  assert.deepEqual(retry.pendingState, plan.pendingState);
+});
+
+test("lack of proof never vetoes the event, and a proven ending blocker removes only its own weight", async () => {
+  for (const blocked of [false, true]) {
+    const proof = blocked ? [{ ref: "event:incursion", quote: incursion.description }] : [];
+    const plan = await planHistoryEvents([conditional], { world, random: () => 0,
+      judge: () => evaluate(() => assessment([], proof), context.events) });
+    assert.equal(plan.eligible[0].selectedOutcomeId, blocked ? "retreat" : "press");
+    assert.deepEqual(plan.pendingState.crisis.effectiveWeights, blocked ? { retreat: 1 } : { press: 99, retreat: 1 });
+    assert.deepEqual(plan.pendingState.crisis.history.outcomes.press.blockerRefs, blocked ? ["event:incursion"] : []);
+  }
+});
+
+test("invalid or omitted blocker assessments hold the check instead of silently vetoing or approving", async () => {
+  for (const evidence of [null, true, [stop, stop], [{ ...stop, ref: "event:not-supplied" }],
+    [{ ...stop, quote: "Not what the campaign said." }], [{ ...stop, quote: "the" }], [{ ...stop, extra: "field" }]]) {
+    await assert.rejects(evaluate(() => assessment(evidence)), /Scripted history check pending/);
+  }
+  const bad = assessment();
+  bad.decisions[0].outcomes[0].blockerEvidence = [stop];
+  await assert.rejects(evaluate(() => bad), /invalid blocker/);
+  await assert.rejects(evaluate(() => assessment([stop]), [...context.events, { ...reversal, private: true }]), /invalid blocker/);
+  await assert.rejects(evaluate(() => assessment([stop]), [...context.events, { ...reversal, date }]), /invalid blocker/);
+  delete bad.decisions[0].blockerEvidence;
+  await assert.rejects(evaluate(() => bad), /unexpected verdict fields/);
+  await assert.rejects(planHistoryEvents([conditional], { world, random: assert.fail,
+    judge: () => ({ crisis: { ...ok, outcomes: { press: ok, retreat: ok } } }) }), /Incomplete/);
+});
+
+test("rehearsal and live selection both retain a distinct blocker amid many positive matches", async () => {
+  const events = [reversal, ...Array.from({ length: 28 }, (_, i) =>
+    ({ ...withdrawal, id: "report" + i, description: crisis.text + " " + crisis.trigger.criteria }))];
+  const preview = historyEvidencePreview(conditional, { ...context, events });
+  assert.equal(preview.records.length, 20);
+  assert.ok(preview.records.some(record => record.id === stop.ref));
+  await evaluate(({ prompt }) => {
+    const { records } = JSON.parse(prompt.split("\n").at(-1));
+    assert.deepEqual(records, preview.records);
+    const response = assessment([stop]);
+    for (const node of [response.decisions[0], ...response.decisions[0].outcomes]) node.refs = [records[0].id];
+    return response;
+  }, events);
 });

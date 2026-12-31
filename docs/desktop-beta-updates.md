@@ -6,7 +6,15 @@ The 0.1.3 client cannot discover 0.1.4. Both existing Windows cohorts need one m
 
 ## Release operator
 
-After the one-time setup, anyone with workflow dispatch access can open **Actions > Desktop beta installers > Run workflow**, select **beta**, and keep **all-platforms**. Leave **Publish** clear on the first run. For an approved release, select **Publish** when starting the run. There is no local build or signing step. Dispatch a fresh run if a job fails. Inspect any existing draft or tag before retrying. Never overwrite an existing version.
+After the one-time setup, anyone with workflow dispatch access can open **Actions > Desktop beta installers > Run workflow**, select **beta**, and keep **all-platforms**. Leave **Publish** clear on the first run. For an approved release, select **Publish** when starting the run. There is no local build or signing step. A retry keeps the original **Publish** choice. To change it, start a new workflow.
+
+### Retrying a failed beta job
+
+If GitHub fails to assign a runner or a job fails transiently, the original dispatcher can open the same public **all-platforms** run and choose **Re-run jobs > Re-run failed jobs**. If only a cancelled matrix entry needs another runner, use the retry control for that job. For example, retrying just the macOS installation test reuses the successful builds and other installation reports. Verification still requires every expected report and the matching signed plan.
+
+Retry promptly. Intermediate artifacts expire after one day. Start a fresh run if they are missing, the beta head or previous published version changed, or the run predates retry support. A retry cannot apply new workflow code. Private routes and stable releases retain their original first-attempt checks.
+
+If publication started, inspect the release and tag before retrying. Stop on any existing draft, published release or conflicting tag and reconcile it separately. Never overwrite an existing version.
 
 Merge a version bump into beta before each release. Keep package.json and the root lockfile in sync. The workflow tests the selected commit, checks the repository identity, dispatch visibility and latest published beta, compiles the desktop archive once, and checks licensed inputs. All three native jobs consume the same verified archive. A branch change stops publication. The workflow on main only lists the inputs and tells the operator to select beta.
 

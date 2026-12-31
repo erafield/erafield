@@ -17,6 +17,8 @@ on:
         required: true
 permissions:
   contents: read
+  # Read the active attempt on retries, including jobs whose prerequisites were reused.
+  actions: read
 env:
   ERAFIELD_BETA_VISIBILITY: ${{ github.event.repository.visibility }}
 concurrency:
@@ -25,14 +27,15 @@ concurrency:
 
 jobs:
   test:
-    # Only the three-platform route is available publicly. A private alias
-    # must keep the original repository ID, even during a rename.
+    # Only public all-platforms runs may retry. The private routes remain first-attempt only.
+    # Retry checks also run inside the jobs because GitHub can reuse this job's outputs.
     if: >-
       (((github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') &&
       github.event.repository.private == true && github.event.repository.visibility == 'private') ||
       (github.repository == 'erafield/erafield' && github.event.repository.private == false &&
       github.event.repository.visibility == 'public' && inputs.route == 'all-platforms')) &&
-      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.event_name == 'workflow_dispatch' &&
+      (github.run_attempt == 1 || github.event.repository.visibility == 'public') &&
       github.repository_id == '1481630439' && github.ref == 'refs/heads/beta'
     runs-on: windows-latest
     timeout-minutes: 35
@@ -111,6 +114,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       GAME_TREE: ${{ needs.test.outputs.tree }}
@@ -227,6 +231,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       GAME_TREE: ${{ needs.test.outputs.tree }}
@@ -275,6 +280,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+      actions: read
     env:
       GAME_TREE: ${{ needs.test.outputs.tree }}
       VERSION: ${{ needs.test.outputs.version }}
@@ -296,7 +302,7 @@ jobs:
 
   windows-draft:
     needs: test
-    if: github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'windows-draft'
+    if: github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'windows-draft' && github.run_attempt == 1
     # Draft listings require push access. Keep the token out of the test job.
     permissions:
       contents: write

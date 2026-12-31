@@ -17,7 +17,7 @@ const ref="refs/heads/beta",sha="b".repeat(40);
 const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
 const bytes=Buffer.from(JSON.stringify({schema:"erafield-desktop/1",channel:"beta",version:"0.1.4",repository:game,commit:sha,
  installers:{"linux-x64":{},"darwin-arm64":{},"win32-x64":{}}}));
-test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or retry fails",()=>{
+test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or unverified retry fails",()=>{
  const env={GITHUB_REPOSITORY:game,GITHUB_REPOSITORY_ID:"1481630439",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
   GITHUB_RUN_ATTEMPT:"1",RUNNER_ENVIRONMENT:"github-hosted",GITHUB_SHA:sha,ERAFIELD_BETA_VISIBILITY:"private"};
  const repo={id:1481630439,full_name:game,private:true,visibility:"private",archived:false,fork:false};
@@ -132,7 +132,7 @@ test("the signer accepts one exact document from an authenticated beta job and r
 });
 test("signer client verifies the pinned Ed25519 key before accepting metadata",async()=>{
  const {privateKey,publicKey}=generateKeyPairSync("ed25519");
- const env={ERAFIELD_SIGNER_URL:"https://sign.example/sign",ACTIONS_ID_TOKEN_REQUEST_URL:"https://a.actions.githubusercontent.com/test",
+ const env={GITHUB_RUN_ATTEMPT:"1",ERAFIELD_SIGNER_URL:"https://sign.example/sign",ACTIONS_ID_TOKEN_REQUEST_URL:"https://a.actions.githubusercontent.com/test",
   ACTIONS_ID_TOKEN_REQUEST_TOKEN:"fixture"};
  const request=async(url,params)=>{
   assert.equal(params.redirect,"error");
@@ -154,7 +154,7 @@ test("only metadata jobs can request identity. Only deliberate publication jobs 
  assert.deepEqual(Object.keys(on),["workflow_dispatch"]);assert.equal(on.workflow_dispatch.inputs.publish.default,false);
  assert.equal(permissions.contents,"read");
  assert.equal(env.ERAFIELD_BETA_VISIBILITY,"${{ github.event.repository.visibility }}");
- assert.ok(jobs.test.if.includes("github.event_name == 'workflow_dispatch' && github.run_attempt == 1"));
+ assert.ok(jobs.test.if.includes("github.event_name == 'workflow_dispatch' && (github.run_attempt == 1 || github.event.repository.visibility == 'public')"));
  assert.deepEqual(jobs.publish.needs,["test","verify"]);
  assert.match(jobs.publish.if,/inputs\.route == 'all-platforms'/);
  assert.match(jobs.publish.if,/needs\.verify\.result == 'success'/);

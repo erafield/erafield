@@ -5,7 +5,7 @@ import {execFileSync as exec} from "node:child_process";
 import assert from "node:assert/strict";
 import {verify,createPublicKey} from "node:crypto";
 import {privateRepository} from "../erafield-private-repository.mjs";
-import {foundation,basePlan,game as clientRepository,hash,encode,gate,read,review,checkProduct} from "./policy.mjs";
+import {foundation,basePlan,game as clientRepository,hash,encode,gate,read,review,checkProduct,verifiedInstalls} from "./policy.mjs";
 import {authority,installerName,formats,blockSize,verifyIndex} from "../../electron/erafieldDesktopIndex.mjs";
 import {releaseTag,describeGeography,verifySignedReleaseManifest,selectBeta} from "../../electron/erafieldReleaseVerification.mjs";
 import {versionOrder,parseGameVersion} from "../../src/runtime/erafieldVersion.js";
@@ -19,11 +19,17 @@ const gh=(args,token=env.GH_TOKEN)=>exec("gh",args,{encoding:"utf8",timeout:1800
  env:{PATH:env.PATH,HOME:env.HOME,USERPROFILE:env.USERPROFILE,SystemRoot:env.SystemRoot,GH_HOST:"github.com",GH_PROMPT_DISABLED:"1",GH_TOKEN:token}});
 const api=route=>JSON.parse(gh(["api","repos/"+game+route]));
 const download=(repo,tag,name,dest,token)=>gh(["release","download",tag,"-R",repo,"-p",name,"-D",dest],token);
+const guard=()=>{
+ const head=api("/branches/beta").commit;
+ gate(env,api(""),head.sha,id=>api("/actions/runs/"+id));
+ return head;
+};
 const inputs="beta-build-inputs-v1";
 const keyHash=hash(createPublicKey(authority).export({format:"der",type:"spki"}));
 const oldKey="aefa3d05b1fccf91930ad1d16178009ac355c5983dcd4dcc4b232e37dd2ddca5";
 if(mode==="resolve")assert.notEqual(keyHash,oldKey,"Provision a dedicated beta key and review the public pin first");
 if(mode==="base"||mode==="resolve"){
+ if(mode==="base"&&env.GITHUB_RUN_ATTEMPT!=="1")guard();
  download(game,inputs,"base.tar.gz",temp);
  const archive=file("base.tar.gz");
  assert.equal(hash(read(archive,512*1024**2)),foundation);
@@ -50,8 +56,6 @@ function currentState(){
  }
  return state;
 }
-const ref=()=>api("/branches/beta").commit;
-const guard=()=>{const head=ref();gate(env,api(""),head.sha);return head;};
 const history=()=>selectBeta(JSON.parse(gh(["api","--paginate","--slurp","repos/"+game+"/releases?per_page=100"])).flat(),"fresh");
 const expected={commit:env.GITHUB_SHA,tree:env.GAME_TREE,version:env.VERSION,build};
 const {commit,version}=expected;
@@ -140,12 +144,7 @@ if(mode==="resolve"){
   for(let n=0;n<bytes.length;n+=blockSize)blocks.push(hash(bytes.subarray(n,n+blockSize)));
   const from=target==="win32-x64"?state.windows.map(p=>p.identity.gameVersion):Object.keys(state.posix);
   installers[target]={name,bytes:bytes.length,sha256:hash(bytes),blocks,from};add(source,bytes);
-  const paths=target==="win32-x64"?["fresh",previous,...(version==="0.1.4"?["0.1.0-beta.2"]:[])]:["fresh"];
-  for(const start of paths){
-   const test=JSON.parse(read(file("verified-"+target+"-"+start,"smoke.json")));
-   assert.deepEqual(test.receipt,receipt);assert.equal(test.start,start);assert.equal(test.passed,true);
-   tests.push(test);
-  }
+  tests.push(...verifiedInstalls(receipt,previous,dir=>JSON.parse(read(file(dir,"smoke.json")))));
  }
  const win=JSON.parse(read(file("win32-x64/windows.json")));
  assert.deepEqual(win.identity,plan.identity);

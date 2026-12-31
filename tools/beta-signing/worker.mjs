@@ -27,11 +27,16 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  permitted(claims.ref===ref,"branch");
  permitted(claims.event_name==="workflow_dispatch","event");
  permitted(claims.runner_environment==="github-hosted","runner");
- permitted(claims.run_attempt==="1","attempt");
+ const retry=claims.run_attempt!=="1";
+ const id=n=>typeof n==="string"&&/^[1-9]\d*$/.test(n)&&Number.isSafeInteger(Number(n));
+ if(retry){
+  permitted(claims.repository_visibility==="public"&&id(claims.run_attempt)&&Number(claims.run_attempt)>1,"attempt");
+  permitted(id(claims.actor_id),"actor-id");
+ }
  permitted(claims.workflow_ref===claims.repository+"/.github/workflows/erafield-beta-release.yml@"+ref,"workflow-ref");
  permitted(claims.workflow_sha===claims.sha,"workflow-sha");
  permitted(/^[a-f0-9]{40}$/.test(claims.sha),"sha");
- permitted(/^[1-9]\d+$/.test(claims.run_id),"run-id");
+ permitted(id(claims.run_id),"run-id");
  permitted([claims.nbf,claims.iat,claims.exp].every(Number.isSafeInteger),"time-format");
  permitted(claims.nbf<=now,"not-before");
  permitted(claims.iat<=now+10&&claims.iat>=now-600,"issued-at");
@@ -46,7 +51,11 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  permitted(await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode(s),new TextEncoder().encode(h+"."+b)),"jwt-signature");
  mark("audience");
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
- permitted(claims.aud==="erafield-beta:"+digest,"audience");
+ // Legacy workflows only request the first-attempt audience. Even with the
+ // same document, a retry needs its own GitHub-signed run, attempt and actor.
+ const audience=retry?["erafield-beta","retry",claims.run_id,claims.run_attempt,claims.actor_id,digest].join(":"):
+  "erafield-beta:"+digest;
+ permitted(claims.aud===audience,"audience");
  mark("document");
  const doc=json(bytes);
  let identity;

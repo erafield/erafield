@@ -1,5 +1,6 @@
 /*! Open Historia — political actor runtime domain */
 
+import { normalizeArtwork } from "./politicalArchitecture.js";
 import { isPublicPoliticalEvidence } from "./politicalVisibility.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 import { normalizeElectionSchedule } from "./electionSchedule.js";
@@ -1046,6 +1047,9 @@ export const normalizePoliticalActorRecord = (value, fallbackPolityKey = "") => 
         powerBlocs.push(bloc);
     }
 
+    const artwork = normalizeArtwork(value.politicalArtwork);
+    if (artwork) out.politicalArtwork = artwork;
+    else delete out.politicalArtwork;
     out.government = government;
     out.parties = parties;
     out.powerBlocs = powerBlocs;

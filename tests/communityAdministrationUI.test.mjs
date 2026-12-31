@@ -29,11 +29,13 @@ const target={kind:"scenario",scenarioId,versionId,title:"North Sea crossings",v
 const record={target,category:"rights",explanation:"Please check the map attribution.",createdAt:"2026-12-29T15:00:00Z"};
 const notice={target,direct:false,createdAt:record.createdAt,rule:"Attribution",reason:"The map credit is missing.",decisionId:id(8)};
 const calls=[],responses=[];
-let role=null,displayed=[],retry=true,revoked=false,stallNext=false,releaseStale;
+let selfFailures=0,auditFailures=0,role=null,displayed=[],retry=true,revoked=false,stallNext=false,releaseStale;
 const controller={
   phase:"verified",assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false},
   async community(p) {
     calls.push(p);
+    if(p.operation==="audit" && auditFailures>0){auditFailures--;return {ok:false,code:"busy"};}
+    if(p.operation==="self" && selfFailures>0){selfFailures--;return {ok:false,code:"busy"};}
     if(p.operation==="report" && retry){retry=false;throw Error("lost reply");}
     if(p.operation==="selectBadges") displayed=p.badges;
     if(p.operation==="queue" && revoked) return {ok:false,code:"COMMUNITY_FORBIDDEN"};
@@ -99,6 +101,16 @@ async function recheckDraft(){
   await wait(()=>calls.filter(p=>p.operation==="self").length>before);
   await new Promise(resolve=>setTimeout(resolve,30));
   check(field&&text&&field===document.querySelector("textarea")&&field.value===text,"draft lost across focus");
+}
+// Hold an account check open across a click. Waiting for the check before
+// clicking would miss the focus race reported by desktop moderators.
+async function holdAccountCheck(){
+  releaseStale=undefined;
+  stallNext=true;
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>releaseStale);
+  await new Promise(resolve=>setTimeout(resolve,15));
+  return releaseStale;
 }
 async function exercise(){
   view.render(<App/>);
@@ -189,8 +201,16 @@ async function exercise(){
   await click("Review action");
   await click("Confirm");
   await wait(()=>last("govern")?.days===7);
+  const finishAudit=await holdAccountCheck();
   await click("Activity log");
-  await wait(()=>last("audit"));
+  check(!last("audit")&&!document.body.innerText.includes("Workshop is busy"),"audit waits for account check");
+  finishAudit();
+  await wait(()=>last("audit")&&document.body.innerText.includes("No entries on this page."));
+  check(calls.filter(p=>p.operation==="audit").length===1,"audit loads once without Retry");
+  auditFailures=1;
+  await click("Refresh list");
+  await wait(()=>calls.filter(p=>p.operation==="audit").length===3&&document.body.innerText.includes("No entries on this page."));
+  check(!document.body.innerText.includes("Workshop is busy"),"transient busy recovers with a single read retry");
   await click("Discover");
   await wait(()=>document.querySelectorAll(".ef-com-marker").length===4);
   check(document.querySelectorAll(".ef-com-marker[data-staff]").length===1,"staff and cosmetics kept separate");
@@ -208,17 +228,45 @@ async function exercise(){
   await click("Discover");
   await wait(()=>document.querySelector("#own .ef-editorial-actions"));
   check(document.querySelector("#other .ef-editorial-actions"),"administrator can also curate other scenarios");
+  const beforeChecks=calls.filter(p=>p.operation==="self").length;
+  const beforeMarkers=calls.filter(p=>p.operation==="indicators").length;
+  selfFailures=1;
+  window.dispatchEvent(new Event("blur"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await new Promise(resolve=>setTimeout(resolve,20));
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>calls.filter(p=>p.operation==="self").length>=beforeChecks+2);
+  check(button("Staff")&&calls.filter(p=>p.operation==="self").length===beforeChecks+2,"one paired focus check plus one transient retry");
+  check(calls.filter(p=>p.operation==="indicators").length===beforeMarkers,"same-account focus must not reload every marker");
+  selfFailures=2;
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>button("Retry Community access"));
+  check(!button("Staff")&&!button("Manage scenario tags"),"no privileged controls after failed lookup");
+  await click("Retry Community access");
+  await wait(()=>button("Staff")&&button("Manage scenario tags"));
+  const finishTags=await holdAccountCheck();
+  const priorTags=calls.filter(p=>p.operation==="editorial").length;
   await click("Manage scenario tags");
+  check(!document.body.innerText.includes("Workshop is busy")&&!button("Feature for 30 days"),"tags must wait for account access");
+  check(calls.filter(p=>p.operation==="editorial").length===priorTags,"no dispatch during a check");
+  finishTags();
   await wait(()=>button("Feature for 30 days"));
+  check(calls.filter(p=>p.operation==="editorial").length===priorTags+1,"open tags once without Retry");
   check(button("Verify this version")&&document.querySelector("#own .ef-editorial-actions").contains(button("Verify this version")),"administrator controls on own scenario");
   for(const [label,op] of [["Feature for 30 days","feature"],["Verify this version","verify"]]){
     await click(label);
     await fill("textarea","Scenario checked.");
+    const finishReview=await holdAccountCheck();
+    check(!button("Review action").disabled,"review is local");
     await click("Review action");
+    check(button("Confirm")?.disabled&&!last(op),"no submission during a check");
+    finishReview();
+    await wait(()=>button("Confirm")&&!button("Confirm").disabled);
     await recheckDraft();
     check(!last(op),"no change before confirmation");
     await click("Confirm");
     await wait(()=>last(op)?.target.versionId===versionId);
+    check(calls.filter(p=>p.operation===op).length===1,"one explicit write per confirmation");
   }
   await click("Staff");
   await click("Accounts");
@@ -277,8 +325,14 @@ async function checkCachedCopies(){
       if(state.hidden)throw Error("withdrawn");
       return "verified";
     }};
-  window.fetch=async url=>({status:200,items:url.includes("packs=1")?[pack]:state.changed?[]:[item]});
-  view.render(<FlagBrowser onSave={()=>saved++} onPick={()=>picked++}/>);
+  let listingReads=0;
+  window.fetch=async url=>{listingReads++;return {status:200,items:url.includes("packs=1")?[pack]:state.changed?[]:[item]};};
+  view.render(<FlagBrowser key="one" onSave={()=>saved++} onPick={()=>picked++}/>);
+  await wait(()=>button("Save a copy"));
+  view.render(<FlagBrowser key="two" onSave={()=>saved++} onPick={()=>picked++}/>);
+  await new Promise(resolve=>setTimeout(resolve,30));
+  await wait(()=>button("Save a copy"));
+  check(listingReads===1,"opening Flags again must reuse the list");
   await click("Save a copy");
   await click("Preview flag");
   check(state.checks===2&&!saved&&!picked,"stale flag");

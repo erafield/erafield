@@ -247,8 +247,8 @@ test("parliamentary alignment follows the UI theme without changing authored par
 test("government card does not invent an office for a generic leader",()=>{
   assert.match(politics,/buildExecutiveOfficePresentation\(profile,fallbackLeader\)/);
   assert.doesNotMatch(politics,/government\.headOfState \|\| fallbackLeader/);
-  assert.match(politics,/\{leader&&<div><small>Leader<\/small>/);
-  assert.match(politics,/\{headOfGovernment&&<div><small>Head of government<\/small>/);
+  assert.match(politics,/\{leader&&<Office icon="person" label=\{caption\(profile\?\.leader,uiString\("Leader"\)\)\}>\{leader\}/);
+  assert.match(politics,/\{headOfGovernment&&<Office icon="brief" label=\{caption\(government.headOfGovernment,uiString\("Head of government"\)\)\}>\{headOfGovernment\}/);
 });
 
 test("STATS9-001 country navigation wraps long labels at drawer width rather than only viewport width",()=>{

@@ -1,3 +1,4 @@
+import {communityBrowseCache} from "../../runtime/communityBrowseCache.js";
 import {FLAG_ACCEPT,fileToFlagDataUrl} from "../../Editor/flagImage.js";
 import {acceptFor} from "../../runtime/fileAccept.js";
 import {publicationIssues} from "./flagPublication.js";
@@ -125,7 +126,7 @@ export default function PublishFlag({row,image,disabled,username,post=null,onPub
       const fingerprint=JSON.stringify(data);
       if(pending.current?.fingerprint!==fingerprint)pending.current={fingerprint,requestId:crypto.randomUUID()};
       const result=await flagActions().publish({...data,requestId:pending.current.requestId});
-      if(result?.phase==="committed")onPublished?.();
+      if(result?.phase==="committed"){communityBrowseCache.clear();onPublished?.();}
       setStatus(result?.phase||"outcome_unknown");
     }catch{setStatus("outcome_unknown");}
     finally{active.current=false;setBusy(false);onBusy?.(false);}

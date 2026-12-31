@@ -26,11 +26,28 @@ export function createFlagImages({origin,request,disk=null,convert=decode,now=Da
  function enqueue(work,signal){
   return new Promise((resolve,reject)=>{queue.push({work,signal,resolve,reject});pump();});
  }
+ // Read the visible set in a single IndexedDB transaction. Verify each
+ // digest separately so a corrupt row cannot evict other good previews.
+ let group;
+ function diskRead(key){
+  if(!group){
+   group=[];
+   queueMicrotask(async()=>{
+    const batch=group;group=null;
+    try{
+     const entries=await disk.read(batch.map(item=>item.key));
+     const byKey=new Map((entries||[]).filter(Boolean).map(entry=>[entry.key,entry]));
+     batch.forEach(item=>item.resolve(byKey.get(item.key)));
+    }catch{batch.forEach(item=>item.resolve());}
+   });
+  }
+  return new Promise(resolve=>group.push({key,resolve}));
+ }
  async function restore(key,row,signal){
   if(!disk)return;
   let timer;
   try{
-   const [entry]=await Promise.race([disk.read([key]),new Promise(resolve=>{timer=setTimeout(()=>resolve([]),80);})])||[];
+   const entry=await Promise.race([diskRead(key),new Promise(resolve=>{timer=setTimeout(resolve,200);})]);
    if(!entry||signal.aborted||entry.key!==key||!Number.isSafeInteger(entry.savedAt)||entry.savedAt>now()||now()-entry.savedAt>=coverLifetime)return;
    return await verifyFlagBytes(entry.bytes,row);
   }catch{return undefined;}finally{clearTimeout(timer);}

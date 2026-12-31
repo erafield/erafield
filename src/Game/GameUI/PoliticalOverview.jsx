@@ -7,13 +7,16 @@
 // 2026-11-03). A country whose parties lack them can have them filled in on
 // the player's asking (onCompile: Game/AI/gameplay.js assessPoliticalLandscape).
 import React, { useEffect, useMemo, useState, useRef, useId } from "react";
+import { rankedParties } from "./politicalWorldDashboard.js";
+import AtlasIcon from "./AtlasIcon.jsx";
 import PoliticalWorldDashboard from "./PoliticalWorldDashboard.jsx";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { countryParliament, countrySupportSegments } from "./countryParliament.js";
 import { buildExecutiveOfficePresentation, buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
-import { formatGameDateReadable, isCanonicalGameDate } from "../../runtime/gameDates.js";
-import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
+import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { cabinetSummary, chamberArc } from "./politicalDossier.js";
+import { Emblem } from "./PoliticalArtwork.jsx";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 import { uiString } from "../../runtime/translator.js";
@@ -116,24 +119,65 @@ const ParliamentDetail = ({ chamber, legislature, onClose }) => {
   </dialog>,document.body);
 };
 
+// Use the very same reconciled seats in the small chamber and the full dialog.
+function ChamberGraphic({ chamber, open }) {
+  const [picked, setPicked] = useState("");
+  const [hovered, setHovered] = useState("");
+  const active = chamber.groups.find(group => group.key === (hovered || picked));
+  const dots=useMemo(()=>chamberArc(chamber),[chamber]);
+  const radius=Math.min(5.3,88/Math.sqrt(chamber.capacity));
+  const unknown=chamber.groups.length===1 && chamber.groups[0].key==="unspecified";
+  const lists=[
+    [uiString("Governing coalition"), chamber.groups.filter(g=>g.alignment==="government")],
+    [chamber.coalitionSeats==null?uiString("Seats"):uiString("Other seats"),chamber.groups.filter(g=>g.alignment!=="government")],
+  ];
+  return <div className="ef-pw-chamber">
+    <div className="ef-pw-arc">
+      {dots.length ? <button type="button" onClick={open} aria-label={uiString("Explore every seat")}>
+        <svg viewBox="0 0 420 224" aria-hidden="true">
+          {dots.map(({x,y,group},index)=>{
+            const outline=group.key==="vacant"||group.key==="unspecified";
+            return <circle key={index} cx={x} cy={y} r={outline?radius*.88:radius}
+              fill={outline?"none":groupColor(group)} stroke={outline?"#6a8aa0":"none"} strokeWidth="1.25"
+              opacity={active && active!==group ? .19 : 1}><title>{groupName(group)}</title></circle>;
+          })}
+          <text x="210" y="177" textAnchor="middle" fill="var(--pw-ink)" fontSize="40" fontWeight="600"
+            fontFamily="Crimson Text,serif" data-no-translate>{active?.seats??chamber.capacity}</text>
+          <text x="210" y="203" textAnchor="middle" fill="var(--pw-dim)" letterSpacing="2" fontSize="11">Seats</text>
+        </svg>
+      </button> : <LegislativeStrip chamber={chamber} detailed/>}
+    </div>
+    {unknown ? <div className="ef-pw-unassigned">
+      <p>Party seat counts are unavailable.</p>
+      {chamber.majority && <><h3>Forming a government</h3>
+        <p>{uiString("A coalition needs {{count}} seats to hold a majority.",{count:chamber.majority})}</p></>}
+    </div> : <div className="ef-pw-key">{lists.map(([heading,groups],index)=>groups.length>0&&<section key={heading}>
+      <div className="ef-pw-flex"><strong>{heading}</strong><b>{uiString("{{count}} seats",{count:groups.reduce((n,g)=>n+g.seats,0)})}</b></div>
+      {groups.map(group=><button type="button" key={group.key} aria-pressed={picked===group.key}
+        onMouseEnter={()=>setHovered(group.key)} onMouseLeave={()=>setHovered("")}
+        onFocus={()=>setHovered(group.key)} onBlur={()=>setHovered("")}
+        onClick={()=>setPicked(current=>current===group.key ? "" : group.key)}>
+        <i style={{backgroundColor:groupColor(group)}}/><span>{groupName(group)}</span><strong>{group.seats}</strong>
+      </button>)}
+      {index===0 && chamber.coalitionPartial && <small>{uiString("Only recorded affiliations are shown.")}</small>}
+    </section>)}</div>}
+  </div>;
+}
+
 const LegislatureOverview = ({ profile }) => {
   const chamber = useMemo(()=>countryParliament(profile),[profile]);
   const [open,setOpen]=useState(false);
   const legislature=clean(profile?.government?.legislature);
   if(!legislature && !chamber.capacity)return null;
   return <section className="oh-country-legislature">
-    <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Legislature</span><span>{legislature}{chamber.capacity? " \u00b7 "+uiString("{{count}} seats",{count:chamber.capacity}):""}</span></div>
+    <div className="ef-pw-roster-title">
+      <h2>{legislature || uiString("Parliament")}</h2>
+      {chamber.valid && chamber.majority && <small>{uiString("{{count}} for a majority",{count:chamber.majority})}</small>}
+    </div>
     <div className="oh-country-legislature-body">
       {chamber.valid ? <>
-        <div className="oh-country-legislature-top">
-          <div><small>{chamber.electoral?"Governing coalition":"Legislative seats"}</small><div className="oh-country-legislature-value"><strong data-no-translate>{chamber.electoral?(chamber.coalitionSeats==null?"\u2014":(chamber.coalitionPartial?"\u2265 ":"")+chamber.coalitionSeats):chamber.capacity}</strong>{chamber.electoral&&<span data-no-translate>/ {chamber.capacity}</span>}</div></div>
-          {chamber.electoral&&<div className="oh-country-legislature-threshold"><strong>{uiString("Majority: {{count}} seats",{count:chamber.majority})}</strong><small data-majority={chamber.majorityStatus}>{majorityLabel(chamber.majorityStatus)}</small></div>}
-        </div>
-        <LegislativeStrip chamber={chamber}/>
-        <div className="oh-country-legislature-footer">
-          {chamber.electoral&&<div><span>Opposition</span> <strong data-no-translate>{chamber.oppositionPartial?(chamber.opposition>0?"\u2265 "+chamber.opposition:"\u2014"):chamber.opposition}</strong></div>}
-          <button type="button" className="oh-country-politics-button" onClick={()=>setOpen(true)}>View parliament <span aria-hidden="true">{"\u203a"}</span></button>
-        </div>
+        <ChamberGraphic chamber={chamber} open={()=>setOpen(true)}/>
+        <button type="button" className="oh-country-politics-button" onClick={()=>setOpen(true)}>View parliament <span aria-hidden="true">{"›"}</span></button>
         {open&&<ParliamentDetail chamber={chamber} legislature={legislature} onClose={()=>setOpen(false)}/>}
       </>:<p>Parliamentary composition unavailable.</p>}
     </div>
@@ -212,24 +256,18 @@ const PartyMore = ({ party }) => {
   }
   const family = findIdeology(party.ideologyFamily);
   // (The ten ideologies' own name and the subideology stand for the free text where it only repeats them.)
-  const ideology = list(party.ideology).filter((item) => item.toLowerCase() !== String(family?.name ?? "").toLowerCase() && item.toLowerCase() !== String(party.subideology ?? "").toLowerCase());
   const ideologyText = list(party.ideology).join(", ") || clean(party.subideology) || family?.name || "";
   const politicalPosition = clean(party.politicalPosition) || (family && ideologyText.toLowerCase() !== family.name.toLowerCase() ? family.name : "");
   const leader = officeholderName(party.leader);
-  const hasDetail = ideologyText || politicalPosition || leader || party.founded || ideology.length || party.publicDescription || party.goals?.length || party.publicPriorities?.length || party.publicForeignPolicy?.length;
+  const hasDetail = ideologyText || politicalPosition || leader || party.founded || party.publicDescription || party.goals?.length || party.publicPriorities?.length || party.publicForeignPolicy?.length;
   return (
-    <div style={{ padding: "0 0.65rem 0.62rem" }}>
+    <div className="ef-pw-party-detail">
       {(ideologyText||politicalPosition||leader||party.founded)&&<div className="oh-country-party-extra">
         {(ideologyText||politicalPosition)&&<div data-no-translate>{[ideologyText,politicalPosition].filter(Boolean).join(" \u00b7 ")}</div>}
         {leader&&<div>Leader: <span data-no-translate>{leader}</span></div>}
         {clean(party.founded)&&<div>Founded {party.founded}</div>}
       </div>}
       {party.publicDescription && <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.67rem", lineHeight: 1.46 }}>{party.publicDescription}</div>}
-      {ideology.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.28rem", marginTop: "0.45rem" }}>
-          {ideology.map((item) => <Badge key={item}>{item}</Badge>)}
-        </div>
-      )}
       <DetailList title="Public priorities" values={party.publicPriorities?.length ? party.publicPriorities : party.goals} />
       <DetailList title="Foreign-policy outlook" values={party.publicForeignPolicy} />
       {!hasDetail && (
@@ -243,34 +281,36 @@ const PartyMore = ({ party }) => {
 
 // Compact political roster; expanded details retain ideology, leadership, founding and public outlook.
 const PartyRow = ({ party, open, onToggle, onHover = () => {} }) => {
-  const abbreviations = [...new Set([party.shortNameNative, party.shortName].map(clean).filter(Boolean))].join(" · ");
-  const role = roleOf(party);
+  const leader=officeholderName(party.leader).split(";")[0];
+  const role=roleOf(party);
   const seats = Number.isFinite(party.seats) ? party.seats : null;
-  return (
-    <div className="oh-country-party-row" style={{ borderLeft: `3px solid ${partyColor(party)}` }}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        onMouseEnter={() => onHover(party.id)}
-        onMouseLeave={() => onHover("")}
-        style={{ background: open ? "rgba(255,255,255,0.04)" : "transparent", border: 0, color: "inherit", cursor: "pointer", display: "block", padding: "0.55rem 0.65rem", textAlign: "left", width: "100%" }}
-      >
-        <div style={{ alignItems: "flex-start", display: "flex", gap: "0.6rem", justifyContent: "space-between" }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.74rem", fontWeight: 800 }}>
-              {party.isOther
-                ? <span>Other political support</span>
-                : <span data-no-translate>{party.name}{abbreviations && <span style={{ color: "rgba(255,255,255,0.45)", fontWeight: 700 }}> ({abbreviations})</span>}</span>}
-            </div>
-            {!party.isOther && <div className="oh-country-party-subline">{role&&<span className="oh-country-party-role" style={{color:ROLE_TONES[role]}}>{PARTY_ROLE_LABELS[role]}</span>}{clean(party.nameNative)&&clean(party.nameNative)!==clean(party.name)&&<span data-no-translate className="oh-country-party-native">{party.nameNative}</span>}{party.supportApproximate&&<span className="oh-country-party-estimate">Approximate</span>}</div>}
-          </div>
-          <span className="oh-country-party-values"><span data-no-translate>{party.isOther?"":seats??"—"}</span><span data-no-translate>{formatSupport(party.support)}</span></span>
-        </div>
-      </button>
-      {open && <PartyMore party={party} />}
-    </div>
-  );
+  const detail = useId();
+  return <div className="oh-country-party-row" data-expanded={open} style={{"--party-tone":partyColor(party)}}>
+    <button type="button" aria-expanded={open} aria-controls={open ? detail : undefined} onClick={onToggle}
+      onMouseEnter={()=>onHover(party.id)} onMouseLeave={()=>onHover("")}>
+      <span className="ef-pw-party-desc">
+        <strong data-no-translate={party.isOther ? undefined : true}>
+          {party.isOther ? uiString("Other political support") : party.name}
+        </strong>
+        <span className="oh-country-party-subline">
+          <span data-no-translate>{leader || party.shortName || party.nameNative}</span>
+        </span>
+      </span>
+      <span className="oh-country-party-values">
+        <span className="ef-pw-support" data-no-translate>{Number.isFinite(party.support)&&<i><b style={{width:party.support+"%"}}/></i>}{formatSupport(party.support)}</span>
+        <span data-no-translate>{party.isOther?"":seats??"—"}</span>
+      </span>
+    </button>
+    {open && <div id={detail} className="ef-pw-platform">
+      {role&&<strong style={{color:ROLE_TONES[role]}}>{PARTY_ROLE_LABELS[role]}</strong>}
+      {!role&&party.ideology&&<strong>{list(party.ideology).join(", ")}</strong>}
+      {(party.publicPriorities?.[0]||party.publicDescription)&&<p>{party.publicPriorities?.[0]||party.publicDescription}</p>}
+      <details><summary>Party profile</summary>
+        {[party.nameNative,party.shortName,party.shortNameNative].some(Boolean)&&<p data-no-translate>{[...new Set([party.nameNative,party.shortName,party.shortNameNative].filter(Boolean))].join(" · ")}</p>}
+        <PartyMore party={party}/>
+      </details>
+    </div>}
+  </div>;
 };
 
 const PowerBlocDetail = ({ bloc, onClose }) => {
@@ -360,28 +400,42 @@ const PowerBlocLedger = ({ entries, selectedId, onSelect, onHover }) => (
   </div>
 );
 
-const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => {
+// Decorative engraving for the country page. No country or regime is inferred from it.
+function Office({icon,label,children,absent=false}){
+  return <div className="ef-pw-office" data-absent={absent}>
+    <span className="ef-pw-medal"><Emblem name={icon}/></span>
+    <div><small>{label}</small><strong data-no-translate={!absent||undefined}>{children}</strong></div>
+  </div>;
+}
+
+const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader, view, chamber }) => {
   const government = profile?.government || {};
-  const form = clean(government.form || fallbackGovernment);
+  const form = clean(government.form || profile?.politicalSystem?.label || fallbackGovernment).split(";")[0];
   const {headOfState,headOfGovernment,leader} = buildExecutiveOfficePresentation(profile,fallbackLeader);
-  const governmentParties = buildGovernmentPartyPresentation(profile);
-  const scheduled = electionScheduleLabel(government.nextElection);
-  const nextElection = isCanonicalGameDate(scheduled) ? formatGameDateReadable(scheduled, "D MMM YYYY") : scheduled;
-  if(!form&&!headOfState&&!headOfGovernment&&!leader&&!governmentParties.names.length&&!nextElection)
-    return <p>No officeholders have been recorded.</p>;
-  return <section className="oh-country-executive">
-    <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Government</span><span>{form}</span></div>
-    <div className="oh-country-executive-body">
-      <div className="oh-country-executive-offices">
-        {headOfState&&<div><small>Head of state</small><strong data-no-translate>{headOfState}</strong></div>}
-        {headOfGovernment&&<div><small>Head of government</small><strong data-no-translate>{headOfGovernment}</strong></div>}
-        {leader&&<div><small>Leader</small><strong data-no-translate>{leader}</strong></div>}
-      </div>
-      {(governmentParties.names.length>0||nextElection)&&<div className="oh-country-executive-bottom">
-        {governmentParties.names.length>0&&<div><small>{governmentParties.names.length>1?"Governing coalition":"Government"}</small><div className="oh-country-coalition-names">{governmentParties.names.map((name,i)=>{const party=profile?.parties?.find(p=>p.id===governmentParties.ids[i]);return <span key={governmentParties.ids[i]} data-no-translate>{party&&<i style={{backgroundColor:partyColor(party)}}/>}{name}</span>;})}</div></div>}
-        {nextElection&&<div><small>Next election</small><strong>{nextElection}</strong></div>}
-      </div>}
-    </div>
+  const parties = buildGovernmentPartyPresentation(profile);
+  const [title,summary]=cabinetSummary(chamber,profile,view);
+  const caption=(office,alternative)=>clean(office?.title).split(";")[0]||alternative;
+  const speaker=profile?.leader?.title && officeholderName(profile.leader);
+  const separate=!!speaker && ![headOfGovernment,headOfState,leader].includes(speaker);
+  const vacant=!headOfState && view.stateVacant;
+  const unconfirmed=!headOfState && !vacant && profile?.politicalSystem?.type==="semi_presidential_republic";
+  return <section className="ef-pw-government">
+    <header className="ef-pw-lead">
+      <small>{form || uiString("Government")}</small>
+      <h2>{title}</h2>
+      {summary && <p>{summary}</p>}
+    </header>
+    {headOfState&&<Office icon="star" label={caption(government.headOfState,uiString("Head of state"))}>{headOfState}</Office>}
+    {(vacant||unconfirmed)&&<Office icon="star" label={uiString("Head of state")} absent>
+      {vacant?uiString("Vacant"):uiString("No confirmed officeholder")}
+    </Office>}
+    {headOfGovernment&&<Office icon="brief" label={caption(government.headOfGovernment,uiString("Head of government"))}>{headOfGovernment}</Office>}
+    {leader&&<Office icon="person" label={caption(profile?.leader,uiString("Leader"))}>{leader}</Office>}
+    {separate&&<Office icon="parliament" label={caption(profile.leader,uiString("Leader"))}>{speaker}</Office>}
+    {!headOfState&&!headOfGovernment&&!leader&&!vacant&&!unconfirmed&&<p>No officeholders have been recorded.</p>}
+    {parties.names.length>0&&<Office icon="parties" label={parties.names.length>1?uiString("Governing coalition"):uiString("Governing party")}>
+      {parties.names.join(" · ")}
+    </Office>}
   </section>;
 };
 
@@ -398,7 +452,7 @@ const PartiesCompile = ({ profile, onCompile, compiling = false, error = "", onc
       {compiling && <div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.68rem" }}>Compiling the government and parties…</div>}
       {!compiling && !detailed && (
         <div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.68rem", lineHeight: 1.4 }}>
-          Its parties' seats, roles and ideologies have not been filled in yet. Filling them in asks the AI once.
+          Use one AI request to fill in party seats, roles and ideologies.
         </div>
       )}
       {!compiling && (
@@ -407,7 +461,7 @@ const PartiesCompile = ({ profile, onCompile, compiling = false, error = "", onc
           className="oh-tap-row"
           onClick={onCompile}
           style={{ background: "none", border: "none", color: "#93c5fd", cursor: "pointer", fontSize: "0.72rem", fontWeight: 700, marginTop: detailed ? 0 : "0.4rem", padding: 0 }}
-        >{detailed ? "Compile the government and parties again" : "Compile parties"}</button>
+        >{detailed ? "Refresh government and parties with AI" : "Generate parties with AI"}</button>
       )}
       {error && !compiling && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.68rem", marginTop: "0.35rem" }}>{error}</div>}
     </div>
@@ -444,14 +498,10 @@ const InstitutionPortfolio = ({ rows = [] }) => {
     return last.action || "historical";
   };
   return (
-    <section className="oh-country-institution-ledger">
-      <div className="oh-country-institution-heading">
-        <div style={{ minWidth: 0 }}>
-          <div style={sectionLabel}>Institutions</div>
-          <div style={{ color: "rgba(255,255,255,0.39)", fontSize: "0.61rem", marginTop: "0.2rem" }}>Memberships and institutional history</div>
-        </div>
-        <span data-no-translate className="oh-country-institution-count">{items.length}</span>
-      </div>
+    <details className="ef-pw-law">
+      <summary><Emblem name="government"/>{uiString("Institutions")} · {items.length}<Emblem name="down"/></summary>
+      <section className="oh-country-institution-ledger">
+      <h3>Memberships and institutional history</h3>
       <div className="oh-country-institution-list">
         {(showAll ? items : items.slice(0, INSTITUTIONS_SHOWN)).map((entry) => {
           const institution = entry?.institution || {};
@@ -479,7 +529,8 @@ const InstitutionPortfolio = ({ rows = [] }) => {
           {showAll ? "Show fewer" : `Show all (${items.length})`}
         </button>
       )}
-    </section>
+      </section>
+    </details>
   );
 };
 
@@ -491,7 +542,7 @@ const IntelligenceAssessment = ({ intelligence }) => {
   return (
     <div className="oh-country-politics-secondary" style={{ ...card, background: "rgba(255,255,255,0.025)", borderColor: "var(--oh-grey-border)", marginTop: "0.85rem", padding: "0.72rem 0.78rem" }}>
       <div style={{ alignItems: "center", display: "flex", gap: "0.35rem", justifyContent: "space-between" }}>
-        <div style={{ ...sectionLabel, color: "var(--oh-grey-text)" }}>🕵 Intelligence assessment</div>
+        <div style={{ ...sectionLabel, color: "var(--oh-grey-text)" }}><Emblem name="shield"/> Intelligence assessment</div>
         {intelligence.confidence && <Badge>{intelligence.confidence} confidence</Badge>}
       </div>
       {intelligence.summary && <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.69rem", lineHeight: 1.48, marginTop: "0.48rem" }}>{intelligence.summary}</div>}
@@ -519,14 +570,18 @@ const IntelligenceAssessment = ({ intelligence }) => {
   );
 };
 
-export default function PoliticalOverview({ world, polityKey: targetKey, viewerPolity, date, children, profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
+export default function PoliticalOverview(props) {
+  return <PoliticalContents key={props.profile?.polityKey||props.polityKey||props.profile?.name} {...props}/>;
+}
+
+function PoliticalContents({ identity, world, polityKey: targetKey, viewerPolity, date, children, profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
   const views = useMemo(() => buildPoliticalLandscapeViews(profile), [profile]);
   const polityKey = clean(profile?.polityKey || targetKey || profile?.name);
   const [viewChoice, setViewChoice] = useState({ polityKey: "", value: "" });
   const activeView = views.canSwitch && viewChoice.polityKey === polityKey && views[viewChoice.value]
     ? viewChoice.value : views.defaultView;
   const landscape = views[activeView] || null;
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
   const [hoveredId, setHoveredId] = useState("");
   const chooseView = (value) => {
     if (value === activeView || !views[value]) return;
@@ -535,34 +590,28 @@ export default function PoliticalOverview({ world, polityKey: targetKey, viewerP
     setHoveredId("");
   };
 
-  useEffect(() => {
-    setSelectedId("");
-    setHoveredId("");
-  }, [profile?.polityKey]);
-
+  const chamber=useMemo(()=>countryParliament(profile),[profile]);
+  const [sort,setSort] = useState("support");
+  const [search,setSearch] = useState({key:"",term:""});
+  const canSearch = landscape?.entries.length > 8 && activeView === "parties";
+  const partyCount=landscape?.entries.filter(p=>!p.isOther||p.members?.length).length;
+  const term = canSearch && search.key === polityKey ? search.term : "";
+  const roster = useMemo(() => rankedParties(landscape?.entries ?? [],sort,term).filter(p=>!p.isOther||p.members?.length), [landscape,sort,term]);
+  const selected=selectedId??roster[0]?.id;
   const goals = list(profile?.goals).slice(0, 5);
 
   const actors = <>
       {landscape?.entries.length > 0 && (
-        <section className="oh-country-landscape" style={{ ...card, marginTop: "1.05rem", padding: "0.72rem 0.78rem" }}>
-          <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between" }}>
-            <div>
-              <div style={sectionLabel}>{landscape.title}</div>
-              <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.59rem", marginTop: "0.15rem" }}>{landscape.subtitle}</div>
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.36)", fontSize: "0.59rem", fontWeight: 750, textAlign: "right" }}>
-              {landscape.hasQuantitativeValues && landscape.isApproximate && (
-                <div style={{ color: "rgba(253,230,138,0.68)", fontSize: "0.54rem", fontWeight: 800, letterSpacing: "0.04em", marginTop: "0.12rem", textTransform: "uppercase" }}>
-                  Approximate
-                </div>
-              )}
-            </div>
+        <section className="oh-country-landscape">
+          <div className="ef-pw-roster-title">
+            <h2>{activeView==="parties" ? uiString("Political parties") : uiString("Power blocs")}</h2>
+            {activeView==="parties"&&<small>{partyCount===1?uiString("1 party"):uiString("{{count}} parties",{count:partyCount})}</small>}
           </div>
 
           {activeView === "parties" && landscape.slices.length > 0 && (
-            <div className="oh-country-landscape-overview">
-              <PopularSupportBar entries={landscape.entries} selectedId={selectedId} hoveredId={hoveredId} onHover={setHoveredId} onSelect={id=>setSelectedId(current=>current===id?"":id)}/>
-            </div>
+            <details className="oh-country-landscape-overview"><summary>Support breakdown</summary>
+              <PopularSupportBar entries={landscape.entries} selectedId={selectedId} hoveredId={hoveredId} onHover={setHoveredId} onSelect={id=>{setSearch({key:polityKey,term:""});setSelectedId(current=>current===id?"":id);}}/>
+            </details>
           )}
 
           {activeView === "blocs" && <PowerBlocLedger
@@ -580,39 +629,44 @@ export default function PoliticalOverview({ world, polityKey: targetKey, viewerP
           )}
 
           {activeView === "parties" && (
-            <div className="oh-country-landscape-party-list" style={{ border: 0, borderRadius: 0, marginTop: "0.4rem", overflow: "hidden" }}>
-              <div className="oh-country-party-table-heading"><span>Political parties</span><span>Seats</span><span>Support</span></div>
-              {landscape.entries.map((party) => (
+            <div className="oh-country-landscape-party-list">
+              {canSearch && <label className="ef-pw-search">
+                <AtlasIcon name="search"/>
+                <input type="search" value={term} aria-label={uiString("Find a party")} placeholder={uiString("Find a party")}
+                  onChange={event=>setSearch({key:polityKey,term:event.target.value})}/>
+              </label>}
+              <div className="oh-country-party-table-heading">
+                <span>Party and leader</span>
+                {["support","seats"].map(by=><button type="button" key={by} onClick={()=>setSort(by)} aria-pressed={by===sort}>
+                  {by==="seats" ? uiString("Seats") : uiString("Support")}
+                  {by===sort && <AtlasIcon name="down"/>}
+                </button>)}
+              </div>
+              {!roster.length && <p role="status">{uiString("No matching parties.")}</p>}
+              {roster.map((party) => (
                 <PartyRow
                   key={party.id}
                   party={party}
-                  open={party.id === selectedId}
-                  onToggle={() => setSelectedId((current) => current === party.id ? "" : party.id)}
+                  open={party.id === selected}
+                  onToggle={() => setSelectedId(selected === party.id ? "" : party.id)}
                   onHover={setHoveredId}
                 />
               ))}
+              {landscape.isApproximate && <p>Public support figures are estimates.</p>}
             </div>
           )}
 
         </section>
       )}
   </>;
-  const priorities = <>
-      {goals.length > 0 && (
-        <div className="oh-country-politics-secondary" style={{ ...card, marginTop: "0.85rem", padding: "0.72rem 0.78rem" }}>
-          <div style={sectionLabel}>National priorities</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.34rem", marginTop: "0.48rem" }}>
-            {goals.map((goal) => (
-              <div key={goal} style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.67rem", lineHeight: 1.4 }}>• {goal}</div>
-            ))}
-          </div>
-        </div>
-      )}
-  </>;
+  const priorities = goals.length>0&&<details className="ef-pw-law ef-pw-priorities">
+    <summary><Emblem name="scroll"/>{uiString("National priorities")}<Emblem name="down"/></summary>
+    {goals.map((goal,i)=><p key={i}>{goal}</p>)}
+  </details>;
   return (
     <PoliticalWorldDashboard key={polityKey} world={world} profile={profile} polityKey={polityKey}
-      date={date} viewerPolity={viewerPolity} actors={actors} priorities={priorities}
-      government={<GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />}
+      identity={identity} chamber={chamber} date={date} viewerPolity={viewerPolity} actors={actors} priorities={priorities}
+      government={view=><GovernmentOverview profile={profile} chamber={chamber} view={view} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />}
       parliament={<LegislatureOverview key={polityKey} profile={profile}/>}
       compile={<PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />}
       institutions={<InstitutionPortfolio rows={institutions} />}

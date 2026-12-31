@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPoliticalDashboard } from "./politicalWorldDashboard.js";
+import { buildPoliticalDashboard, seatMargin, rankedParties } from "./politicalWorldDashboard.js";
 import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
 
 const key = "Coastal Republic", date = "1923-01-19";
@@ -135,4 +135,34 @@ test("public results show election-day names and shares without inventing turnou
   const reported = project([record("election",{results:[{candidateId:"premier",votes:164823}]})]).history[0];
   assert.equal(reported.returns[0].votes,164823);
   assert.equal(reported.shares,undefined);
+});
+
+test("the chamber margin is relative to the majority threshold and never guesses missing affiliations",()=>{
+  const chamber = {seats:100, majority:51, governmentSeats:53, standing:"majority"};
+  assert.equal(seatMargin(chamber),2);
+  assert.equal(seatMargin({...chamber,governmentSeats:51}),0);
+  assert.equal(seatMargin({...chamber,governmentSeats:49,standing:"minority"}),-2);
+  for(const patch of [{standing:"caretaker"},{standing:"unknown"},{majority:50},{governmentSeats:null},
+      {seats:0},{governmentSeats:110},{governmentSeats:2}])assert.equal(seatMargin({...chamber,...patch}),null);
+  assert.equal(seatMargin(null),null);
+});
+
+test("political party comparisons keep ties, unknown readings and zero distinct without changing the source",()=>{
+  const input = [{name:"North",seats:30},{name:"A",support:0,seats:40},
+    {name:"B",nameNative:"Zemnieki",support:22,seats:10},{name:"C",shortName:"SAP",support:22,seats:0}];
+  const saved = structuredClone(input);
+  assert.deepEqual(rankedParties(input).map(p=>p.name),["B","C","A","North"]);
+  assert.deepEqual(rankedParties(input,"seats").map(p=>p.name),["A","North","B","C"]);
+  assert.equal(rankedParties(input,"seats","  zemn ")[0].name,"B");
+  assert.equal(rankedParties(input,"support","sap")[0].name,"C");
+  assert.deepEqual(input,saved);
+});
+
+test("a private return cannot leak through the public seat comparison",()=>{
+  const ballot = structuredClone(election);
+  ballot.result.results[0].classified = true;
+  const view = project([ballot],actor,"Other");
+  assert.equal(view.parties[0].lastSeats,undefined);
+  assert.equal(view.parties[1].lastSeats,48);
+  assert.equal(view.history[0].returns.length,1);
 });

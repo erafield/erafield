@@ -15,13 +15,13 @@ test('queries stay on one checked-out connection through commit and release',asy
  const {db,events}=fixture(normal);
  assert.equal(await db.transaction(async tx=>{await tx.query('SELECT $1',[1]);await tx.query('SELECT $1',[2]);return 42;}),42);
  assert.equal(events.every(e=>e[0]===1),true);
- assert.deepEqual(events.map(e=>e[1].split(' ')[0]),['connect','BEGIN','SET','SELECT','SELECT','COMMIT','release']);
+ assert.deepEqual(events.map(e=>e[1].split(' ')[0]),['connect','BEGIN','SELECT','SELECT','COMMIT','release']);
  assert.deepEqual(events.at(-1),[1,'release',false]);
 });
 test('single queries use the same bounded transaction; separate calls get separate checkouts',async()=>{
  const {db,events}=fixture(normal);await Promise.all([db.query('SELECT 1'),db.query('SELECT 2')]);
  assert.equal(events.filter(x=>x[1]==='connect').length,2);
- for(const id of [1,2])assert.deepEqual(events.filter(x=>x[0]===id).map(x=>x[1].split(' ')[0]),['connect','BEGIN','SET','SELECT','COMMIT','release']);
+ for(const id of [1,2])assert.deepEqual(events.filter(x=>x[0]===id).map(x=>x[1].split(' ')[0]),['connect','BEGIN','SELECT','COMMIT','release']);
 });
 test('SQL error retains its native identity and rolls back',async()=>{
  const error=Object.assign(Error('USERNAME_COOLDOWN'),{code:'23514'});
@@ -83,11 +83,25 @@ test('abandoned failed query is drained without an unhandled rejection or commit
  await assert.rejects(db.transaction(async tx=>{void tx.query('SELECT slow');}),/UNAWAITED_TRANSACTION_QUERY/);
  assert.equal(events.some(x=>x[1]==='COMMIT'),false);
 });
-test('timeout configuration failure rolls back instead of running the callback',async()=>{
+test('timeout configuration failure destroys the checkout instead of running the callback',async()=>{
  let ran=false;const events=[];const error=Error('set failure');
- const db=createPostgresPoolAdapter({async connect(){return {async query(sql){events.push(sql);if(sql.startsWith('SET LOCAL'))throw error;return {rows:[]};},release(d){events.push(d);}};}});
+ const db=createPostgresPoolAdapter({async connect(){return {async query(sql){events.push(sql);if(sql.includes('SET LOCAL statement_timeout'))throw error;return {rows:[]};},release(d){events.push(d);}};}});
  await assert.rejects(db.transaction(async()=>{ran=true;}),e=>e===error);
- assert.equal(ran,false);assert.deepEqual(events.slice(-2),['ROLLBACK',false]);
+ assert.equal(ran,false);assert.equal(events.length,2);assert.equal(events.at(-1),true);
+});
+test('guarded reads and production bridges require four round trips, including guard and commit',async()=>{
+ for(const mode of ['reader','bridge','dependency']){
+  const events=[];
+  const pool={async connect(){return {async query(sql){events.push(sql);return normal(sql);},release(d){assert.equal(d,false);}};}};
+  const db=createPostgresPoolAdapter(pool,mode);
+  await db.transaction(async tx=>{await tx.query('SELECT guard');await tx.query('SELECT data');});
+  assert.equal(events.length,4);
+  assert.deepEqual(events.slice(1),['SELECT guard','SELECT data','COMMIT']);
+  assert.match(events[0],/SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s'; SET LOCAL idle_in_transaction_session_timeout = '20s'; SET LOCAL search_path = pg_catalog, pg_temp$/);
+  assert.equal(events[0].includes('READ ONLY'),mode!=='bridge');
+  assert.equal(events[0].includes('REPEATABLE READ'),mode==='dependency');
+  assert.throws(()=>createPostgresPoolAdapter(pool,'other'),/INVALID_TRANSACTION_MODE/);
+ }
 });
 test('malformed driver query result fails closed',async()=>{
  const {db,events}=fixture(async()=>({command:'SELECT'}));

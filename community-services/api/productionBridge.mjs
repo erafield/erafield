@@ -20,11 +20,9 @@ const guard="WITH r AS (SELECT * FROM pg_roles WHERE rolname=current_user),g AS 
 
 export function createProductionBridge(pool,kind){
  const d=kind==='deliveryOrdinary'?[...definitions.delivery.slice(0,3),[...definitions.delivery[3],'completed_workshop_transfer(uuid, uuid)']]:['workshopOrdinary','workshopSavedOrdinary'].includes(kind)?[...definitions.workshop.slice(0,3),[...definitions.workshop[3],...(kind==='workshopSavedOrdinary'?['saved_scenarios(text, uuid, uuid, uuid, bigint, boolean, bigint, uuid, integer)']:[]),'download_current(text, uuid, uuid, uuid, bigint, boolean, bigint, uuid, uuid, uuid)','own_listing(text, uuid, uuid, uuid, bigint, boolean, bigint, uuid, uuid)','edit_listing(text, uuid, uuid, uuid, bigint, boolean, bigint, jsonb, jsonb, text)']]:kind==='workshopSaved'?[...definitions.workshop.slice(0,3),[...definitions.workshop[3],'saved_scenarios(text, uuid, uuid, uuid, bigint, boolean, bigint, uuid, integer)']]:Object.hasOwn(definitions,kind)?definitions[kind]:null;if(!d)throw Error('INVALID_PRODUCTION_BRIDGE');
- const db=createPostgresPoolAdapter(pool),args=[...d,kind==='delivery'||kind==='deliveryOrdinary'||kind==='dependency'?'erafield_migration_owner':'postgres'];
+ const db=createPostgresPoolAdapter(pool,kind==='dependency'?'dependency':'bridge'),args=[...d,kind==='delivery'||kind==='deliveryOrdinary'||kind==='dependency'?'erafield_migration_owner':'postgres'];
  async function transaction(run){
   return db.transaction(async tx=>{
-   if(kind==='dependency')await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-   await tx.query('SET LOCAL search_path = pg_catalog, pg_temp');
    const {rows}=await tx.query(guard,args);if(rows.length!==1||rows[0].ok!==true)throw Error('UNSAFE_RUNTIME_DATABASE_ROLE');
    return run(tx);
   });

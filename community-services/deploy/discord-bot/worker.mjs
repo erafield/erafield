@@ -43,12 +43,18 @@ export function renderEvent(event){
   const safeName=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_]{1,22}[A-Za-z0-9]$/.test(v);
   const fields=[];
   const target=!report&&safeName(event.targetUsername);
-  if(!target||category!=="account")fields.push({name:"Subject",value:categories[category],inline:true});
+  // Public, user-supplied names are inert text, never markdown or mentions.
+  const scenario=editorial&&typeof event.scenarioTitle==="string"&&
+    Number.isSafeInteger(event.scenarioOrdinal)&&event.scenarioOrdinal>0
+    ?Array.from(event.scenarioTitle.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ").replace(/[`@<>]/g," ").replace(/\s+/g," ").trim()).slice(0,160).join(""):"";
+  if(scenario)fields.push({name:"Scenario",value:"`"+scenario+"`",inline:true});
+  else if(!target||category!=="account")fields.push({name:"Subject",value:categories[category],inline:true});
   if(target)fields.push({name:category==="account"?"Account":category==="review"?"Author":"Creator",
     value:"`"+event.targetUsername+"`",inline:true});
   if(manual)fields.push({name:"Changed via",value:"Supabase",inline:true});
   else if(!report&&safeName(event.actorUsername))fields.push({name:"Staff",value:"`"+event.actorUsername+"`",inline:true});
-  if(caseId)fields.push({name:editorial?"Version":"Case",value:caseId});
+  if(scenario)fields.push({name:"Version",value:String(event.scenarioOrdinal),inline:true});
+  else if(caseId)fields.push({name:editorial?"Version":"Case",value:caseId});
   return {nonce:"ef-"+id,enforce_nonce:true,allowed_mentions:{parse:[]},embeds:[{
     title,color:report?0xd4b46a:0x477f80,timestamp:new Date(createdAt).toISOString(),
     fields,footer:{text:"erafield · event "+id}

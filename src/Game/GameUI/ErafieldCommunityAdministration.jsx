@@ -44,20 +44,32 @@ const categories = {rights:"Rights or attribution", metadata:"Misleading listing
 const names = {scenario:"World", flag:"Flag", pack:"Flag pack", review:"Review"};
 
 function useRead(call, payload) {
+  const {account} = useContext(Access);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState(null);
   const key = JSON.stringify(payload);
-  useEffect(() => {
-    if (!call || !key) return;
-    let active = true;
-    call(JSON.parse(key)).then(reply => {
-      if (active) setResult({call, key, refresh, ...reply});
-    });
-    return () => {active = false;};
-  }, [call, key, refresh]);
   const current = result && result.key === key && result.call === call && result.refresh === refresh ? result : null;
+  // Focus checks temporarily close admission without changing the identity
+  // of call. Wait for access instead of caching a local busy response.
+  // Keep completed reads and their drafts across same-account checks.
+  const checking = account.busy;
+  useEffect(() => {
+    if (!call || !key || checking || current) return;
+    let active = true, timer;
+    const load = async retry => {
+      const reply = await call(JSON.parse(key));
+      if (!active) return;
+      if (retry && reply.code === "busy") {
+        timer = setTimeout(() => load(false), 350);
+        return;
+      }
+      setResult({call, key, refresh, ...reply});
+    };
+    void load(true);
+    return () => {active = false; clearTimeout(timer);};
+  }, [call, key, refresh, checking, current]);
   const reload = useCallback(() => setRefresh(n => n + 1), []);
-  return {value:current?.ok ? current.value : null, error:current?.code, reload, busy:!!key && !current};
+  return {value:current?.ok ? current.value : null, error:current?.code, reload, checking, busy:!!key && !current};
 }
 
 // Preserve an uncertain request across view changes in this account scope only.
@@ -92,7 +104,7 @@ function useWrite(onDone) {
 }
 
 function ReadState({read}) {
-  if (read.busy) return <p role="status">Loading…</p>;
+  if (read.busy) return <p role="status">{read.checking ? "Checking account access…" : "Loading…"}</p>;
   return read.error ? <p role="alert">{message(read.error)} <Button onClick={read.reload}>Retry</Button></p> : null;
 }
 
@@ -128,12 +140,20 @@ export function CommunityAccess({controller, children}) {
   }, []);
   useEffect(() => {
     if (!available) return;
-    let active = true;
-    request({operation:"self"}).then(reply => {
-      if (active && serial.current === revision)
-        setRecord({session,request,revision,assured,reply});
-    });
-    return () => {active = false;};
+    let active = true, timer;
+    const check = async retry => {
+      const reply = await request({operation:"self"});
+      if (!active || serial.current !== revision) return;
+      // Only a transient, read-only failure gets one delayed retry. Do not
+      // grant access while waiting or retry a refusal or a mutation.
+      if (retry && ["busy","unavailable","COMMUNITY_UNAVAILABLE"].includes(reply.code)) {
+        timer = setTimeout(() => check(false), 600 + Math.random() * 300);
+        return;
+      }
+      setRecord({session,request,revision,assured,reply});
+    };
+    void check(true);
+    return () => {active = false; clearTimeout(timer);};
   }, [available,session,request,revision,assured]);
 
   // Keep the mounted draft during an identity check. A new owner, revoked
@@ -162,21 +182,29 @@ export function CommunityAccess({controller, children}) {
   }, [scope,reload]);
   useEffect(() => {
     if (!available) return;
-    let wake;
-    const visible = () => {
-      if (document.hidden || wake !== undefined) return;
+    // A single return to the window can emit both signals in separate tasks.
+    let last, at;
+    const reset = () => {last = null;};
+    const visible = event => {
+      if (document.hidden) return reset();
+      const now = performance.now();
+      if (last && last !== event.type && now - at < 500) return reset();
+      last = event.type;
+      at = now;
       reload();
-      wake = setTimeout(() => {wake = undefined;}, 0);
     };
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("focus", visible);
+    window.addEventListener("blur", reset);
     return () => {
-      clearTimeout(wake);
+      window.removeEventListener("blur", reset);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("focus", visible);
     };
   }, [available,reload]);
-  const batch = useMemo(() => self && makeBatch(call), [call, self]);
+  // Marker presentation is public. Reuse it across same-actor focus checks
+  // and remounted cards, never for a permission decision.
+  const batch = useMemo(() => makeBatch(call), [call, self?.badgeRevision, self?.displayed?.join(",")]);
   return <Access.Provider value={available || quiet ? {scope,authority,self,staff,account,call,batch,concealed} : null}>
     {children}
   </Access.Provider>;
@@ -185,18 +213,25 @@ export function CommunityAccess({controller, children}) {
 // Resolve only native public IDs. A publisher cannot supply their own marker,
 // and a review lookup never needs to disclose the author's account ID.
 function makeBatch(call) {
-  const groups = new Map();
+  const groups = new Map(), recent = new Map();
   return (key,id,show) => {
+    const hit = recent.get(key+"/"+id);
+    if (hit && performance.now() < hit.until) {show(hit.item); return;}
     if (!groups.has(key)) {
       const group = new Map();
       groups.set(key,group);
       queueMicrotask(async () => {
         groups.delete(key);
-        const ids = [...group.keys()];
+        const ids = [...group.keys()].filter(id => group.get(id).size);
         while (ids.length) {
           const result = await call({operation:"indicators",[key+"s"]:ids.splice(0,100)});
           if (!result.ok) break;
-          for (const item of result.value.items) group.get(item[key])?.forEach(fn => fn(item));
+          for (const item of result.value.items) {
+            if (!group.has(item[key])) continue;
+            recent.set(key+"/"+item[key], {item,until:performance.now()+60000});
+            while (recent.size > 128) recent.delete(recent.keys().next().value);
+            group.get(item[key]).forEach(fn => fn(item));
+          }
         }
       });
     }
@@ -224,7 +259,9 @@ export function CommunityIndicators({row}) {
 
 export function CommunityLinks({section,select}) {
   const access = useContext(Access);
-  if (!access?.self || access.concealed) return null;
+  if (!access) return null;
+  if (access.account.error) return <button type="button" onClick={access.account.reload}>Retry Community access</button>;
+  if (!access.self || access.concealed) return <span role="status" className="ef-caption">Checking account access…</span>;
   return <>
     <button type="button" aria-pressed={section==="profile"} onClick={() => select("profile")}>Notices &amp; badges</button>
     {access.staff && <button type="button" aria-pressed={section==="staff"} onClick={() => select("staff")}>Staff</button>}
@@ -246,10 +283,14 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
   const restrict = choice === "restrict_publishing";
   const valid = text.trim() && (!requireRule || rule.trim()) && (!restrict || /^(?:[1-9]|[12]\d|30)$/.test(days));
   const label = actionNames[choice] || confirm;
+  // Review only previews the draft. Every submission still requires
+  // current access and an explicit confirmation after the check.
+  const preview = !review && !report && !appeal;
+  const disabled = !valid || busy || (!preview && checking);
   function submit(e) {
     e.preventDefault();
-    if (!valid || busy || checking) return;
-    if (!review && !report && !appeal) return setReview(true);
+    if (disabled) return;
+    if (preview) return setReview(true);
     const payload = {operation,...base,[report || operation==="appeal" ? "explanation" : "reason"]:text.trim()};
     if (badgeAccount) {payload.badge=badge; payload.action=choice;}
     if (requireRule) payload.rule = rule.trim();
@@ -288,10 +329,11 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
     {operation==="feature"&&<p>A placement needs a free slot for the full 30 days. Remove an existing pick first if all five slots are in use.</p>}
     {feedback}
     <div className="ef-community-actions">
-      <Button type="submit" data-variant="primary" disabled={!valid || busy || checking}>{review ? "Confirm" : report || appeal ? confirm : "Review action"}</Button>
+      <Button type="submit" data-variant="primary" disabled={disabled}>{review ? "Confirm" : report || appeal ? confirm : "Review action"}</Button>
       {review && <Button disabled={busy} onClick={() => setReview(false)}>Edit</Button>}
       <Button disabled={busy} onClick={onCancel}>Cancel</Button>
     </div>
+    {checking && !busy && <p role="status">Checking account access…</p>}
   </form>;
 }
 

@@ -453,6 +453,10 @@ test('editorial changes log once to private decisions without exposing reasons o
  await db.exec(migration);
  await assert.rejects(db.exec(migration),/predecessor/);
  await db.exec('ROLLBACK;');
+ const titles=await read('../database/access/community_discord_titles.sql');
+ await db.exec(titles);
+ await assert.rejects(db.exec(titles),/predecessor/);
+ await db.exec('ROLLBACK;');
  const {staff,creator,write,scenario,version}=await ordinaryFixture();
  const target={kind:'scenario',scenarioId:scenario,versionId:version};
  const change=async(operation,expectedId=null,who=staff)=>{
@@ -471,6 +475,8 @@ test('editorial changes log once to private decisions without exposing reasons o
   checkLabels(row,'PlayerQA','StaffQA');
   assert.equal(row.category,'scenario');
   assert.equal(row.caseId,version);
+  assert.equal(row.scenarioTitle,'Fixture');
+  assert.equal(row.scenarioOrdinal,1);
  }
  await db.exec(await read('../database/access/community_editorial_admin.sql'));
  await actAs(owner,()=>run("UPDATE erafield_private.accounts SET role='administrator' WHERE account_id=$1",[creator]));

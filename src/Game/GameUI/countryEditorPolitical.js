@@ -6,6 +6,7 @@ import {
   normalizePoliticalActorRecord,
   normalizePoliticalActors,
 } from "../../runtime/politicalActors.js";
+import { normalizeArtwork } from "../../runtime/politicalArchitecture.js";
 import { derivePoliticalDispositionForActor } from "../../runtime/politicalDisposition.js";
 import { activeElectionOptions, archivedElectionOptions } from "../../runtime/electionSettings.js";
 import { politicalRulesError } from "../../runtime/politicalConstitution.js";
@@ -125,6 +126,7 @@ export const politicalActorToEditorState = (actor) => {
   const system = source.politicalSystem && typeof source.politicalSystem === "object" ? source.politicalSystem : {};
   return {
     exists: Boolean(actor),
+    politicalArtwork: normalizeArtwork(source.politicalArtwork),
     governmentForm: clean(government.form),
     governmentIdeology: clean(government.ideology),
     governmentStatus: clean(government.status),
@@ -478,6 +480,11 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
     parties,
     powerBlocs,
   };
+  if (Object.hasOwn(editor ?? {}, "politicalArtwork")) {
+    const art = normalizeArtwork(editor.politicalArtwork);
+    if (art) draftActor.politicalArtwork = art;
+    else delete draftActor.politicalArtwork;
+  }
   // The standard panel and the full scenario designer share this transaction.
   // Leave previously stored rule extensions alone on unrelated legacy edits.
   const baseline = politicalActorToEditorState(existingActor);

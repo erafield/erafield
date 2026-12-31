@@ -277,6 +277,14 @@ export const normalizePoliticalIntelligenceAssessment = (value) => {
 
 // The public view of one Political World record on its own: a polity's parties just compiled
 // (Game/AI/gameplay.js assessPoliticalLandscape), shown before the world is read again.
+// Decoration stays out of the public profile used in provider requests.
+export const visiblePoliticalArtwork = (world, polityKey) => {
+  const actor = world && polityKey ? getPoliticalProfile(world,polityKey) : null;
+  const date = world?.politicalSimulation?.lastProcessedDate;
+  return actor && visible(actor,date) && actor.politicalArtwork && visible(actor.politicalArtwork,date)
+    ? actor.politicalArtwork : null;
+};
+
 export const buildPublicPoliticalViewOfActor = (actor, polityKey) => (actor && polityKey
   ? buildPublicPoliticalView({ politicalActors: { byPolity: { [polityKey]: actor } } }, polityKey)
   : null);

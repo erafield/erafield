@@ -93,7 +93,40 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_ALPHA_INGRESS');}
  if(u.protocol!=='https:'||u.origin!==origin||typeof handle!=='function'||typeof production!=='boolean'||typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&(!production||!contentRead)||typeof accountPrivacy!=='boolean'||accountPrivacy&&(!production||!sessionControl||!accountManagement)||typeof sessionControl!=='boolean'||sessionControl&&(!production||!accountManagement)||typeof accountManagement!=='boolean'||accountManagement&&!production||typeof staffModeration!=='boolean'||staffModeration&&(!production||!contentRead||!accountManagement)||typeof contentRead!=='boolean'||contentWriter!==null&&typeof contentWriter!=='function'||!Number.isInteger(writeDeadlineMs)||writeDeadlineMs<1||writeDeadlineMs>55000||!Number.isInteger(deadlineMs)||deadlineMs<1||deadlineMs>8000)throw Error('INVALID_ALPHA_INGRESS');
  if(completedTransfer!==null&&(!ordinaryWorkshop||typeof completedTransfer!=='function'))throw Error('INVALID_TRANSFER_COUNTER');
- let active=0,binaryActive=false,writerActive=false;
+ // Keep both SQL and large-transfer budgets. Short bursts can wait for a
+ // slot instead of making every client immediately retry a 503. At most
+ // one publication may wait with its body unread. Never queue cloud data.
+ let active=0,exclusive=false;
+ const waiting=new Set(),publicFlights=new Map();
+ const free=large=>active<2&&(!large||!exclusive);
+ function take(large){active++;if(large)exclusive=true;}
+ function release(large){
+  active--;if(large)exclusive=false;
+  for(const entry of waiting){
+   if(active>=2)break;
+   if(free(entry.large))entry.start();
+  }
+ }
+ function waitForSlot(req,res,large,limit,publication){
+  return new Promise(resolve=>{
+   const cancel=()=>settle(false);
+   const entry={large,publication,start:()=>settle(!req.aborted&&!res.destroyed)};
+   const timer=setTimeout(cancel,limit);
+   function settle(ok){
+    if(!waiting.delete(entry))return;
+    clearTimeout(timer);
+    req.removeListener('aborted',cancel);res.removeListener('close',cancel);
+    if(ok)take(large);
+    resolve(ok);
+   }
+   waiting.add(entry);
+   req.once('aborted',cancel);res.once('close',cancel);
+  });
+ }
+ // Only exact anonymous public landing reads and flag previews can share
+ // work. Retain nothing after the response. Apply all ingress checks first.
+ const landings=new Set(['/v1/workshop?q=&sort=new&limit=24&editorial=1',
+  '/v1/workshop/featured?editorial=1','/v1/flags?limit=12&v=2&page=0']);
  const budgets=new Map();let total=0,minute=-1;
  function admit(address){
   if(typeof address!=="string"||isIP(address)!==4)return false;
@@ -168,11 +201,75 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
     if(headers.get('content-type')!==write.media&&!(write.kind==='workshop'&&write.op==='upload'&&headers.get('content-type')==='application/json'))return rejectWrite(res,415,'UNSUPPORTED_MEDIA_TYPE');
    }else if(headers.has('content-length')&&headers.get('content-length')!=='0')return reject(res,400);
   }else if(headers.has('content-length')&&headers.get('content-length')!=='0')return reject(res,400);
-  if(active>=2||route?.binary&&(binaryActive||writerActive)||write&&(writerActive||binaryActive))return reject(res,503);
-  active++;if(route?.binary)binaryActive=true;if(write)writerActive=true;
+  const anonymous=production&&!write&&!headers.has('authorization');
+  const landing=anonymous&&!route&&landings.has(raw);
+  const flag=anonymous&&route?.binary&&route.private===false&&route.media==='image/png';
+  if((landing||flag)&&publicFlights.has(raw)){
+   const flight=publicFlights.get(raw);
+   if(flight.followers>=12)return reject(res,503);
+   flight.followers++;
+   if(flag){
+    // Share only the verified public PNG. Flush one socket at a time,
+    // under the original slot and deadline, even when a peer is slow.
+    const send=async()=>{
+     const image=await flight.promise;
+     if(req.aborted||res.destroyed)return;
+     if(!image||image.signal.aborted)return reject(res,503);
+     const {bytes,headers,signal}=image;
+     await new Promise(resolve=>{
+      const done=()=>{
+       signal.removeEventListener('abort',cancel);
+       res.removeListener('finish',done);res.removeListener('close',done);
+       resolve();
+      };
+      const cancel=()=>{res.destroy();done();};
+      signal.addEventListener('abort',cancel,{once:true});
+      res.once('finish',done);res.once('close',done);
+      try{respond(res,200,bytes,headers);}catch{cancel();}
+     });
+    };
+    flight.tail=flight.tail.then(send,send);
+    return flight.tail;
+   }
+   try{
+    const body=await flight.promise;
+    if(!res.destroyed&&!req.aborted)return body?respond(res,200,body):reject(res,503);
+   }finally{flight.followers--;}
+   return;
+  }
+  const large=!!(route?.binary||write);
+  const publication=contentWrite?.kind==='workshop'||contentWrite?.kind==='flag';
+  const queueable=production&&(account||landing||route?.media==='image/png'||extraRoute&&!contentWrite||
+   publication&&![...waiting].some(entry=>entry.publication)||
+   !route&&!write&&['/v1/workshop','/v1/workshop/covers','/v1/workshop/reviews','/v1/workshop/creator','/v1/workshop/featured','/v1/flags'].includes(target.pathname));
+  const deadline=write?writeDeadlineMs:deadlineMs;
+  const start=performance.now();
+  let resolveFlight;
+  if(landing||flag){
+   const promise=new Promise(resolve=>{resolveFlight=resolve;});
+   publicFlights.set(raw,{promise,followers:0,tail:Promise.resolve()});
+  }
+  function finishFlight(body){
+   if(!resolveFlight)return;
+   const {tail}=publicFlights.get(raw);
+   publicFlights.delete(raw);
+   resolveFlight(body);resolveFlight=null;
+   return tail;
+  }
+  if(free(large))take(large);
+  else if(!queueable||waiting.size>=16||!await waitForSlot(req,res,large,Math.min(write?8000:6000,Math.floor(deadline*0.75)),publication)){
+   finishFlight(null);
+   if(!req.aborted&&!res.destroyed)reject(res,503);
+   return;
+  }
+  if(req.aborted||res.destroyed||performance.now()-start>=deadline){
+   release(large);finishFlight(null);
+   if(!req.aborted&&!res.destroyed)reject(res,503);
+   return;
+  }
   const controller=new AbortController();
-  const disconnect=()=>{if(!res.writableEnded)controller.abort();};
-  const timer=setTimeout(()=>{controller.abort();if(route?.binary&&res.headersSent&&!res.writableFinished)res.destroy();else reject(res,503);},write?writeDeadlineMs:deadlineMs);
+  const disconnect=()=>{if(!res.writableEnded){controller.abort();finishFlight(null);}};
+  const timer=setTimeout(()=>{controller.abort();finishFlight(null);if(route?.binary&&res.headersSent&&!res.writableFinished)res.destroy();else reject(res,503);},Math.max(1,deadline-(performance.now()-start)));
   req.once('aborted',disconnect);res.once('close',disconnect);
   let upload=null,delivered=null;
   try{
@@ -198,8 +295,10 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
       res.once('finish',finish);res.once('close',close);
      });
      try{
-      respond(res,200,bytes,{'Content-Type':media,'Content-Disposition':route.workshop&&media==='application/json'?'attachment; filename="scenario.json"':route.disposition,'X-Content-SHA256':sha256,...(proof===null?{}:{[workshopProofHeader]:proof})});
+      const mediaHeaders={'Content-Type':media,'Content-Disposition':route.workshop&&media==='application/json'?'attachment; filename="scenario.json"':route.disposition,'X-Content-SHA256':sha256,...(proof===null?{}:{[workshopProofHeader]:proof})};
+      respond(res,200,bytes,mediaHeaders);
       const finished=await flushed;
+      if(flag)await finishFlight({bytes,headers:mediaHeaders,signal:controller.signal});
       // 'close' releases the slot too, but only 'finish' confirms that all
       // bytes were handed to the socket. Never count catalogue or flag reads.
       if(finished&&res.writableFinished&&!controller.signal.aborted&&route.workshop&&completedTransfer){
@@ -210,13 +309,14 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
     }
    }else{
     const body=await payload(response,write?target.pathname==="/v1/me/bookmarks"?2_000_000:target.pathname==='/v1/me/privacy'?524288:target.pathname==='/v1/me/sessions'?16384:target.pathname==='/v1/staff/moderation'?512_000:target.pathname==='/v1/workshop/actions'?256_000:4096:route?(response?.status===200?route.limit:4096):account?4096:2_000_000,write?writerStatuses:statuses);
+    if(landing&&!controller.signal.aborted&&response.status===200)finishFlight(body);
     if(!controller.signal.aborted)respond(res,response.status,body,response.status===401?{'WWW-Authenticate':'Bearer'}:response.status===405?{Allow:write?.method??'GET'}:{});
    }
   }catch{if(!controller.signal.aborted)reject(res,503);}
   finally{
    // A deadline/disconnect stops delivery, not ownership of a still-running
    // SQL scope. Never release its capacity until the handler has settled.
-   upload?.release();clearTimeout(timer);req.removeListener('aborted',disconnect);res.removeListener('close',disconnect);active--;if(route?.binary)binaryActive=false;if(write)writerActive=false;
+   upload?.release();clearTimeout(timer);req.removeListener('aborted',disconnect);res.removeListener('close',disconnect);finishFlight(null);release(large);
   }
   // Release transfer capacity first. A metrics outage cannot retract a file
   // or trigger a second send, and an ambiguous commit must not be retried.

@@ -1,6 +1,8 @@
 /*! erafield - public political dashboard projection. AGPL-3.0-or-later. */
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
-import { electionDateWindow } from "../../runtime/electionSchedule.js";
+import { isPublicPoliticalEvidence, visiblePoliticalObservation } from "../../runtime/politicalVisibility.js";
+import { archiveForCountry } from "./politicalDossier.js";
+import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { electionVoteShare, politicalCampaignView } from "../../runtime/politicalCampaign.js";
 import { politicalConstitution } from "../../runtime/politicalConstitution.js";
 import { politicalConsequences } from "../../runtime/politicalConsequences.js";
@@ -14,10 +16,7 @@ const text = value => typeof value === "string" ? value.trim() : "";
 const name = value => text(value?.name) || text(value);
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const percent = value => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
-const publicSource = row => row && !row.secret && !row.private && !row.hidden && !row.classified &&
-  !row.draft && row.public !== false && row.accepted !== false && !row.historyEvidenceExcluded &&
-  (row.visibility == null || row.visibility === "public") &&
-  (row.audience == null || Array.isArray(row.audience) && row.audience.length === 0);
+const publicSource = isPublicPoliticalEvidence;
 const offices = ["headOfState", "headOfGovernment"];
 const outcomes = new Set(["decision", "election", "government", "leadership", "succession", "constitution",
   "coalition", "party-policy", "party", "reaction", "support", "legacy", "campaign", "formation", "confidence"]);
@@ -103,7 +102,7 @@ export function buildPoliticalDashboard({ world, profile, polityKey, date, viewe
   const lastVote = records.filter(row => row.kind === "election" && row.status === "confirmed" &&
     row.result?.kind === "legislative" && row.result.scope === "national" && row.result.outcome === "held")
     .sort((a, b) => compareGameDates(b.date, a.date))[0];
-  const lastSeats = new Map(rows(lastVote?.result.results).map(row => [row.partyId, count(row.seats)]));
+  const lastSeats = new Map(rows(lastVote?.result.results).filter(publicSource).map(row => [row.partyId, count(row.seats)]));
   const history = [...politicalHistoryForDisplay(records)].reverse().sort((a, b) => compareGameDates(b.date, a.date)).map(row => historyItem(row, names));
   const pending = history.filter(row => row.status !== "confirmed");
   const demands = dated ? politicalDynamics(snapshot, date, [key]).filter(row => row.polityKey === key)
@@ -115,6 +114,11 @@ export function buildPoliticalDashboard({ world, profile, polityKey, date, viewe
     actors: rows(row.partyIds).map(id => names.get(id)).filter(Boolean) }));
   const domestic = own ? world?.politicalActors?.byPolity?.[key] : null;
   const government = domestic?.government;
+  const concerns = dated && visiblePoliticalObservation(domestic,date) ?
+    rows(domestic.domesticPressures).map(text).filter(Boolean).slice(0,8) : [];
+  const archive = archiveForCountry(world,key,date);
+  const stateVacant=history.filter(item=>item.status==="confirmed").flatMap(item=>item.offices||[])
+    .find(office=>office.key==="headOfState")?.vacant===true;
   const rules = politicalConstitution(domestic || visible || {}) ?? {};
   const constitution = {
     institutions: rows(rules.institutions).map(text).filter(Boolean),
@@ -127,15 +131,16 @@ export function buildPoliticalDashboard({ world, profile, polityKey, date, viewe
     Boolean(campaign?.parliamentary || rules.legislature === "elected" || (visible?.politicalSystem?.representation === "electoral"
       && visible?.government?.legislatureSeats));
   const elections = Boolean(rows(campaign?.contests).length || activities.length ||
-    campaign?.lastElection || electionDateWindow(visible?.government?.nextElection) || history.some(row => row.kind === "election"));
+    campaign?.lastElection || electionScheduleLabel(visible?.government?.nextElection) || history.some(row => row.kind === "election"));
   const talks = parliamentary && campaign?.formation;
   const sections = ["government", ...(parliamentary ? ["parliament"] : []),
     "actors", "society", ...(elections ? ["elections"] : []), "history"];
   return {
-    own, sections, history, pending, factors, demands, activities, constitution,
+    own, sections, history, pending, factors, demands, activities, constitution, stateVacant,
     approval: percent(government?.approval), stability: percent(government?.stability),
     lastVoteDate: lastVote?.result.heldDate || lastVote?.date, parliamentary,
-    schedule: electionDateWindow(visible?.government?.nextElection) ? visible.government.nextElection : "",
+    schedule: electionScheduleLabel(visible?.government?.nextElection), concerns, archive,
+    blocs: rows(visible?.powerBlocs),
     parties: rows(visible?.parties).map(party => ({ name: party.name, seats: count(party.seats),
       support: percent(party.support?.percent), lastSeats: lastSeats.get(party.id) })),
     hasBlocs: rows(visible?.powerBlocs).length > 0,
@@ -145,4 +150,22 @@ export function buildPoliticalDashboard({ world, profile, polityKey, date, viewe
       actors: rows(talks.partyIds).map(id => names.get(id)).filter(Boolean) } : null,
     confidence: parliamentary ? campaign?.confidence : null,
   };
+}
+
+// A seat margin describes numbers in the chamber, never the outcome of a future vote.
+export function seatMargin(chamber) {
+  const { governmentSeats, majority, seats, standing } = chamber ?? {};
+  if (!["majority","minority"].includes(standing) || !Number.isSafeInteger(seats) || seats < 1 ||
+      majority !== Math.floor(seats/2)+1 || count(governmentSeats) === null || governmentSeats > seats ||
+      (governmentSeats >= majority) !== (standing === "majority")) return null;
+  return governmentSeats - majority;
+}
+
+// Missing estimates always come last. Keep ties in the published order.
+export function rankedParties(rows, by = "support", query = "") {
+  const term = query.trim().toLowerCase();
+  const field = by === "seats" ? "seats" : "support";
+  return rows.filter(p => !term || [p.name,p.nameNative,p.shortName,p.shortNameNative]
+    .some(value => text(value).toLowerCase().includes(term)))
+    .sort((a,b) => (b[field] ?? -1) - (a[field] ?? -1));
 }

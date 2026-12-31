@@ -77,8 +77,10 @@ test('actual SQL accepts exact catalogue identity; three guest routes remain dep
   const r=await resetAfter(()=>read(surface,path));assert.equal(r.status,200);assert.deepEqual(await r.json(),{schemaVersion:1,items:[]});
  }
  assert.ok(events.some(s=>typeof s==='string'&&s.includes('search_distributable_workshop(')));
- assert.ok(events.some(s=>s==='SET TRANSACTION READ ONLY'));
- assert.ok(events.some(s=>s==='SET LOCAL search_path = pg_catalog, pg_temp'));
+ const starts=events.filter(s=>typeof s==="string"&&s.startsWith('BEGIN'));
+ assert.ok(starts.length>=3);
+ assert.ok(starts.every(s=>s.startsWith('BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY;')&&s.endsWith('SET LOCAL search_path = pg_catalog, pg_temp')));
+ assert.equal(events.filter(s=>typeof s==="string"&&s.startsWith('SET ')).length,0);
 });
 test('actual SQL resolves exact canonical session; later revocation cannot reuse snapshot',async()=>{
  const surface=createAlphaReadSurfaces(config());

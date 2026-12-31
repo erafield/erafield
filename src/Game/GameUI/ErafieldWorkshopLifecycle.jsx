@@ -64,9 +64,9 @@ function WorkshopVersionView({row,controller}){
  const [social,setSocial]=useState(null),[reviews,setReviews]=useState(null),[own,setOwn]=useState(null),[ownLoaded,setOwnLoaded]=useState(false),[body,setBody]=useState(''),[report,setReport]=useState(null),[category,setCategory]=useState('content'),[explanation,setExplanation]=useState(''),[confirmWithdraw,setConfirmWithdraw]=useState(false);
  const identity=target(row),attempted=useRef(new Set());
  useEffect(()=>{attempted.current.clear();setSocial(null);setReviews(null);setOwn(null);setOwnLoaded(false);setBody('');setReport(null);setExplanation('');setConfirmWithdraw(false);},[controller,account,row.scenarioId,row.versionId]);
- const loadState=(initial=false)=>{attempted.current.add('state');return run(()=>api.action({operation:'state',...identity}),setSocial,initial?'':'Current activity loaded.');};
- const loadReviews=(afterId=null,initial=false)=>{attempted.current.add('reviews');return run(()=>api.reviews({...identity,afterId,limit:24}),v=>{setReviews(v);setReport(null);},initial?'':'Reviews loaded.');};
- const loadOwn=(initial=false)=>{attempted.current.add('ownReview');return run(()=>api.action({operation:'ownReview',scenarioId:row.scenarioId}),v=>{setOwn(v.review);setOwnLoaded(true);setBody(v.review?.body??'');setConfirmWithdraw(false);},initial?'':'Current review loaded.');};
+ const loadState=(initial=false)=>{attempted.current.add('state');return run(()=>api.action({operation:'state',...identity},initial),setSocial,initial?'':'Current activity loaded.');};
+ const loadReviews=(afterId=null,initial=false)=>{attempted.current.add('reviews');return run(()=>api.reviews({...identity,afterId,limit:24},initial),v=>{setReviews(v);setReport(null);},initial?'':'Reviews loaded.');};
+ const loadOwn=(initial=false)=>{attempted.current.add('ownReview');return run(()=>api.action({operation:'ownReview',scenarioId:row.scenarioId},initial),v=>{setOwn(v.review);setOwnLoaded(true);setBody(v.review?.body??'');setConfirmWithdraw(false);},initial?'':'Current review loaded.');};
  useEffect(()=>{
   if(!api||!nextWorkshopInitialRead({attempted:attempted.current,verified,...activity}))return;
   // Defer until the committed view is mounted; cleanup cancels a stale or StrictMode probe.

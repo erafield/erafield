@@ -71,7 +71,8 @@ const NEW_UPDATES = [
           heading: "Find a majority", icon: "people", symbol: "people",
           summary: "See who holds power, which parties could form a coalition and where a confidence vote could go wrong.",
           items: [
-            "Open Political World to explore the government, parliament, parties, society, elections and political history.",
+            "Open Politics to see who governs, explore parliament seat by seat and compare party support. The illustrated header follows the country and era.",
+            "Scenario designers can choose a landmark, pick an architectural style or import a simple SVG in Government.",
             "Follow coalition talks and confidence votes. The sitting cabinet can stay in office while parties negotiate.",
             "Track a decision separately from the public reaction. An enacted programme can clear your order while its effects unfold.",
           ],
@@ -94,6 +95,17 @@ const NEW_UPDATES = [
             "Choose a runoff date and decide how voters for eliminated parties split between backing a finalist and staying home.",
           ],
         },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-community-access", kind: "minor", channel: "beta", date: "2026-12-31",
+    banners: [{
+      title: "Community and Staff",
+      items: [
+        "Reopening Featured, Browse or Flags reuses recent listings for a minute. Use Search to get the latest results.",
+        "Staff can review a moderation decision while Community checks their access. Confirm waits for the check to finish.",
+        "If your account tools fail to load, choose Retry Community access without leaving the tab.",
       ],
     }],
   },

@@ -2835,6 +2835,7 @@ export const buildWorldInitiativeContext = (
     targetDate = "",
     maxCandidates = DEFAULT_MAX_CANDIDATES,
     playerFocus = "",
+    humanPolities = [],
     // { [regionId]: name } for the regions the world's ledgers name
     // (directorRegionIds); a region it lacks is "an unnamed region".
     regionNames = {},
@@ -3051,6 +3052,7 @@ export const buildWorldInitiativeContext = (
 
   const explorationSlate = buildNativeWorldExplorationSlate({
     bundle,
+    humanPolities,
     allStorylines: storylineAttention.all,
     selectedStorylines: storylineAttention.selected,
     diplomaticActors: diplomaticAttention.actors,
@@ -3124,8 +3126,11 @@ export const buildWorldInitiativeContext = (
     return `${index + 1}. [${meta}] ${storyline.title}${detail ? `\n   ${detail}` : ""}`;
   });
 
-  // A lane the ledger itself flags as a possible crisis is the one piece of the
-  // exploration slate worth showing: named evidence, not an assignment.
+  // Only public parliamentary constraints belong here. The private
+  // pressures of individual actors stay in their own decision context.
+  const constraints = explorationSlate
+    .filter(slot => slot.type === "actor-domain" && slot.publicConstraint)
+    .slice(0,2).map(slot => "- " + normalizeString(slot.actor) + ": " + slot.publicConstraint);
   const crisisLines = explorationSlate
     .filter((slot) => slot?.type === "crisis-discovery" && Number(slot?.trajectoryValue) >= 4 && normalizeString(slot?.basis))
     .map((slot) => `- ${normalizeString(slot.actor)}: ${normalizeString(slot.basis)}`);
@@ -3161,6 +3166,7 @@ export const buildWorldInitiativeContext = (
     "",
     "Pressures in the record, most pressing first:",
     lines.length ? lines.join("\n") : "Nothing in the record stands out.",
+    ...(constraints.length ? ["", "Political constraints on current choices. No automatic action follows.", ...constraints] : []),
     ...(crisisLines.length ? ["", "Instability the record says may be turning into a crisis:", ...crisisLines] : []),
     "",
     `Conflict risk in this world right now: ${conflictRiskPosture.label}. ${conflictRiskPosture.guidance}.`,

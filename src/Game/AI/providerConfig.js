@@ -323,6 +323,7 @@ export const AI_TASK_ROUTING = [
     { key: "turnReview", label: "Scene map check", hint: "Mid-tier: moves units, marks held land and builds structures after a Scene, in one request", group: "Simulation" },
     { key: "worldMotionRepair", label: "World motion repair", hint: "Mid-tier: rewrites a static jump", group: "Simulation" },
     { key: "worldBreadthRepair", label: "World breadth repair", hint: "Mid-tier: widens a narrow jump", group: "Simulation" },
+    { key: "electionResolution", label: "Election resolution", hint: "Identify candidates and assess pre-election conditions. Uses the Time skip model unless set.", group: "Simulation" },
     { key: "politicalClaimRepair", label: "Political claim repair", hint: "Mid/high-tier: reconcile generated political outcomes with Political World", group: "Simulation" },
     { key: "timelineCurator", label: "Timeline curator", hint: "Small/mid-tier: event pruning", group: "Simulation" },
     { key: "unitDirector", label: "Unit director", hint: "Mid-tier: unit movement", group: "Simulation" },
@@ -366,6 +367,7 @@ export const AI_TASK_ROUTING = [
 // both halves of one authored Political World bootstrap on the same model, and
 // a group chat or council on the model the player chose for leaders.
 const INHERITED_TASK_PICKS = Object.freeze({
+    electionResolution: "jumpForward",
     politicalWorldVerification: "politicalWorldGeneration",
     chatActions: "diplomacy",
     // The Advisor Report ran as the stat-sheet task until it had its own key;

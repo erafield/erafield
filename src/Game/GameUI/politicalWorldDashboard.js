@@ -1,0 +1,148 @@
+/*! erafield - public political dashboard projection. AGPL-3.0-or-later. */
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { electionDateWindow } from "../../runtime/electionSchedule.js";
+import { electionVoteShare, politicalCampaignView } from "../../runtime/politicalCampaign.js";
+import { politicalConstitution } from "../../runtime/politicalConstitution.js";
+import { politicalConsequences } from "../../runtime/politicalConsequences.js";
+import { politicalDynamics } from "../../runtime/politicalDynamics.js";
+import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
+import { politicalHistoryForDisplay } from "../AI/politicalReportStatus.js";
+import { electionExplanationLines } from "../../runtime/electionExplanation.js";
+
+const rows = value => Array.isArray(value) ? value : [];
+const text = value => typeof value === "string" ? value.trim() : "";
+const name = value => text(value?.name) || text(value);
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+const percent = value => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+const publicSource = row => row && !row.secret && !row.private && !row.hidden && !row.classified &&
+  !row.draft && row.public !== false && row.accepted !== false && !row.historyEvidenceExcluded &&
+  (row.visibility == null || row.visibility === "public") &&
+  (row.audience == null || Array.isArray(row.audience) && row.audience.length === 0);
+const offices = ["headOfState", "headOfGovernment"];
+const outcomes = new Set(["decision", "election", "government", "leadership", "succession", "constitution",
+  "coalition", "party-policy", "party", "reaction", "support", "legacy", "campaign", "formation", "confidence"]);
+
+// The public ledger carries native identifiers, troubleshooting reasons and
+// nested result evidence. Never pass any of those wholesale to a render tree.
+function historyItem(row, names) {
+  const { kind, status, date } = row;
+  const result = row.result ?? {};
+  const item = { kind, status, date };
+  if (status === "pending") return item;
+  if (kind === "decision") item.subject = text(result.name);
+  if (kind === "election") {
+    item.contest = text(result.kind);
+    item.outcome = text(result.outcome);
+    item.scope = result.scope;
+    item.accession = status === "partial" && Boolean(result.winnerId);
+    if(result.system==="district-runoff"){
+      item.districtBallot=true;
+      if(status==="partial" && count(result.runoffCount) && isCanonicalGameDate(result.runoffDate))
+        item.districtRunoff={count:result.runoffCount,date:result.runoffDate};
+    }
+    item.runoff = status === "partial" && !item.accession && rows(result.finalists).length > 0;
+    if (result.simulated) {
+      item.simulated = true;
+      const explanation = electionExplanationLines(result,names,date);
+      if (explanation.length) item.explanation = explanation;
+    }
+    if (item.simulated && result.voteScale) item.shares = true;
+    item.returns = rows(result.results).filter(publicSource).map(entry => ({
+      name: (item.simulated && entry.candidateId && text(entry.candidateName)) ||
+        names.get(entry?.partyId || entry?.candidateId) || "",
+      won: Boolean(result.winnerId && entry?.candidateId === result.winnerId),
+      seats: count(entry?.seats),
+      ...(item.shares ? {share:electionVoteShare(result,entry?.votes)} : {votes:count(entry?.votes)}),
+    }));
+    item.vacancies = count(result.legislatureVacancies);
+    item.independent = count(result.legislatureIndependentSeats);
+  }
+  if (["government", "leadership", "succession", "constitution", "coalition"].includes(kind)) {
+    item.offices = offices.filter(key => Object.hasOwn(result, key))
+      .map(key => ({ key, name: name(result[key]), vacant: result[key] === null }));
+    item.subject = text(result.form);
+    item.members = [...new Set([...rows(result.rulingPartyIds), ...rows(result.coalitionPartyIds)]
+      .map(id => names.get(id)).filter(Boolean))];
+  }
+  if (kind === "reaction") {
+    item.subject = names.get(result.actorId);
+    item.stance = result.stance;
+    item.detail = text(result.objective);
+  }
+  if (["party", "party-policy", "support"].includes(kind)) {
+    item.subject = names.get(result.partyId);
+    if (kind === "support") item.percent = percent(result.percent);
+    if (kind === "party-policy") item.detail = [...rows(result.publicPriorities), ...rows(result.publicForeignPolicy)]
+      .map(text).filter(Boolean).join(" · ");
+  }
+  if (["formation", "campaign"].includes(kind)) item.detail = text(result.summary);
+  if (kind === "confidence") item.passed = result.passed;
+  return item;
+}
+
+export function buildPoliticalDashboard({ world, profile, polityKey, date, viewerPolity } = {}) {
+  const key = text(polityKey || profile?.polityKey);
+  const own = Boolean(key && key === viewerPolity);
+  // Respect the same public projection that supplies country Stats. The
+  // separate intelligence slot may already contain an opened assessment.
+  const visible = profile ?? (key && world ? buildPublicPoliticalView(world, key) : null);
+  const actors = [...rows(visible?.parties), ...rows(visible?.powerBlocs)];
+  const names = new Map(actors.filter(a => a.id && a.name).map(a => [a.id, a.name]));
+  for (const office of offices) {
+    const holder = visible?.government?.[office];
+    if (holder?.id && holder.name) names.set(holder.id, holder.name);
+  }
+  const dated = Boolean(world && key && isCanonicalGameDate(date));
+  const historical = row => row?.polityKey === key && isCanonicalGameDate(row.date) &&
+    compareGameDates(row.date, date) <= 0;
+  const records = dated ? rows(world.politicalRecords).filter(row => historical(row) && publicSource(row) &&
+    (!row.result || publicSource(row.result)) &&
+    outcomes.has(row.kind) && ["pending", "partial", "confirmed"].includes(row.status))
+    : [];
+  const snapshot = { ...world, politicalRecords: records };
+  const lastVote = records.filter(row => row.kind === "election" && row.status === "confirmed" &&
+    row.result?.kind === "legislative" && row.result.scope === "national" && row.result.outcome === "held")
+    .sort((a, b) => compareGameDates(b.date, a.date))[0];
+  const lastSeats = new Map(rows(lastVote?.result.results).map(row => [row.partyId, count(row.seats)]));
+  const history = [...politicalHistoryForDisplay(records)].reverse().sort((a, b) => compareGameDates(b.date, a.date)).map(row => historyItem(row, names));
+  const pending = history.filter(row => row.status !== "confirmed");
+  const demands = dated ? politicalDynamics(snapshot, date, [key]).filter(row => row.polityKey === key)
+    .map(row => ({ actor: names.get(row.actorId), date: row.since, stance: row.stance, objective: text(row.objective) })) : [];
+  const factors = dated ? rows(politicalConsequences(snapshot, key, date)).filter(historical)
+    .map(row => ({ date: row.date, summary: text(row.summary) })).filter(row => row.summary) : [];
+  const campaign = dated ? politicalCampaignView(snapshot, key, date) : null;
+  const activities = rows(campaign?.activity).map(row => ({ date: row.date, summary: text(row.summary),
+    actors: rows(row.partyIds).map(id => names.get(id)).filter(Boolean) }));
+  const domestic = own ? world?.politicalActors?.byPolity?.[key] : null;
+  const government = domestic?.government;
+  const rules = politicalConstitution(domestic || visible || {}) ?? {};
+  const constitution = {
+    institutions: rows(rules.institutions).map(text).filter(Boolean),
+    sources: rows(rules.authoritySources).map(text).filter(Boolean),
+    succession: (government || visible?.government)?.constitution ? rules.succession : "",
+    heir: own ? name(rules.heir) : "",
+    appointingActor: names.get(rules.appointingActorId),
+  };
+  const parliamentary = rules.legislature !== "none" && rules.legislature !== "appointed" &&
+    Boolean(campaign?.parliamentary || rules.legislature === "elected" || (visible?.politicalSystem?.representation === "electoral"
+      && visible?.government?.legislatureSeats));
+  const elections = Boolean(rows(campaign?.contests).length || activities.length ||
+    campaign?.lastElection || electionDateWindow(visible?.government?.nextElection) || history.some(row => row.kind === "election"));
+  const talks = parliamentary && campaign?.formation;
+  const sections = ["government", ...(parliamentary ? ["parliament"] : []),
+    "actors", "society", ...(elections ? ["elections"] : []), "history"];
+  return {
+    own, sections, history, pending, factors, demands, activities, constitution,
+    approval: percent(government?.approval), stability: percent(government?.stability),
+    lastVoteDate: lastVote?.result.heldDate || lastVote?.date, parliamentary,
+    schedule: electionDateWindow(visible?.government?.nextElection) ? visible.government.nextElection : "",
+    parties: rows(visible?.parties).map(party => ({ name: party.name, seats: count(party.seats),
+      support: percent(party.support?.percent), lastSeats: lastSeats.get(party.id) })),
+    hasBlocs: rows(visible?.powerBlocs).length > 0,
+    contests: rows(campaign?.contests), next: campaign?.nextStep || "",
+    chamber: parliamentary ? campaign?.chamber : null,
+    formation: talks ? { date: talks.date, summary: text(talks.summary), seats: count(talks.seats), status: talks.status,
+      actors: rows(talks.partyIds).map(id => names.get(id)).filter(Boolean) } : null,
+    confidence: parliamentary ? campaign?.confidence : null,
+  };
+}

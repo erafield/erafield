@@ -36,6 +36,9 @@ import { AGENT_BUTTON_STYLE } from "./agentWaitingNotice.jsx";
 import { planHistoryJump } from "../AI/historyJump.js";
 import { getActiveWorldDirection, getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
+import { politicalReaderEvents } from "../AI/politicalReportStatus.js";
+import { politicalFailureNotice } from "../AI/politicalReportRecovery.js";
+import { uiString } from "../../runtime/translator.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
 import { documentsForEvent } from "../../runtime/reportDelivery.js";
@@ -761,6 +764,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     const heldAbove = typeof onToggleMapChanges === "function";
     const showMapChanges = heldAbove ? Boolean(openMapChanges) : ownMapChanges;
     const toggleMapChanges = () => (heldAbove ? onToggleMapChanges() : setOwnMapChanges((open) => !open));
+    const strategyNotice = event.politicalOutcomeIncomplete ? politicalFailureNotice(event) : "";
     // The AI writes its events in the player's language: the interface
     // translator leaves them alone. A scenario's own events are content, and
     // are translated (runtime/translator.js).
@@ -808,7 +812,8 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
-        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
+        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">{strategyNotice
+            ? uiString("Strategy update unconfirmed") : uiString("Political outcome incomplete")}</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
@@ -837,7 +842,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
 
         {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
-        {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>Some political changes in this report were not recorded. The current Political World records take precedence.</div>}
+        {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>
+            {strategyNotice || uiString("Some political changes in this report were not recorded. The current Political World records take precedence.")}
+        </div>}
         {event.description && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
             {event.description}
@@ -2084,8 +2091,9 @@ const OlderEventsBrowser = ({ events, lookups, focusRequest, mode }) => {
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState("");
     const focusedId = focusRequest?.eventId || "";
-    const [page, setPage] = useState(() => Math.max(0, Math.floor(events.findIndex(event => event.id === focusedId) / OLDER_EVENT_PAGE_SIZE)));
-    const filtered = useMemo(() => filterOlderEvents(events, query, category), [events, query, category]);
+    const readerEvents = useMemo(() => politicalReaderEvents(events, {complete:true,focusId:focusedId}), [events, focusedId]);
+    const [page, setPage] = useState(() => Math.max(0, Math.floor(readerEvents.findIndex(event => event.id === focusedId) / OLDER_EVENT_PAGE_SIZE)));
+    const filtered = useMemo(() => filterOlderEvents(readerEvents, query, category), [readerEvents, query, category]);
     const pageCount = Math.max(1, Math.ceil(filtered.length / OLDER_EVENT_PAGE_SIZE));
     const pageIndex = Math.min(page, pageCount - 1);
     const pageEvents = olderEventPage(filtered, pageIndex);
@@ -2142,7 +2150,7 @@ const TimelineHistoryPanel = ({
     live = false,
     // { label, onCancel, startedAt } while the skip runs.
     progress = null,
-    record,
+    record: ledgerRecord,
     topOffset,
     visibleEventCount,
     // Held here, not in each card, so a card survives being replaced by its
@@ -2168,6 +2176,18 @@ const TimelineHistoryPanel = ({
     // events without tags are always shown. The choice is keyed by the record,
     // so a new turn starts unfiltered without an effect to reset it.
     const [categoryChoice, setCategoryChoice] = useState({ recordId: null, tag: null });
+    // Count the original ledger for reveal and intervention. Chips, search and
+    // cards share one read-only view once the whole turn has been revealed.
+    const totalEvents = ledgerRecord?.events?.length ?? 0;
+    const remainingEvents = Math.max(0, totalEvents - visibleEventCount);
+    const hasMoreEvents = remainingEvents > 0;
+    const record = useMemo(() => {
+        if (!ledgerRecord || live) return ledgerRecord;
+        const events = politicalReaderEvents(ledgerRecord.events, {
+            complete: !hasMoreEvents && !offeredInteractiveId, focusId: focusRequest?.eventId,
+        });
+        return events === ledgerRecord.events ? ledgerRecord : { ...ledgerRecord, events };
+    }, [ledgerRecord, live, hasMoreEvents, offeredInteractiveId, focusRequest?.eventId]);
     const categoryFilter = record && categoryChoice.recordId === record.id ? categoryChoice.tag : null;
     const categoryChips = useMemo(() => {
         const present = new Set();
@@ -2176,9 +2196,6 @@ const TimelineHistoryPanel = ({
         }
         return EVENT_TAG_ENUM.filter((tag) => present.has(tag));
     }, [record?.events, visibleEventCount]);
-    const totalEvents = record?.events?.length ?? 0;
-    const remainingEvents = Math.max(0, totalEvents - visibleEventCount);
-    const hasMoreEvents = remainingEvents > 0;
     const protectedReading = !archiveMode && (live || hasMoreEvents || Boolean(offeredInteractiveId));
     const mode = eventReaderMode(readingMode, protectedReading);
     const canSearch = !protectedReading && !archiveMode;

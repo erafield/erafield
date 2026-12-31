@@ -43,7 +43,7 @@ const fold = (value) => asText(value).toLowerCase();
 // it is not news twice. Told apart by the event's id, never its title alone: a
 // retry is asked to write the same event again and usually keeps the title, and
 // a retried event refused again IS news.
-export const collectPlayerTurnFailures = ({ filedEvents = [], actions = [], settled = true, acknowledged = [] } = {}) => {
+export const collectPlayerTurnFailures = ({ filedEvents = [], actions = [], events: retained = [], world, settled = true, acknowledged = [] } = {}) => {
     const ackIds = new Set(asArray(acknowledged).map((entry) => asText(entry?.eventId)).filter(Boolean));
     const ackTitles = new Set(asArray(acknowledged).filter((entry) => !asText(entry?.eventId)).map((entry) => fold(entry?.title)).filter(Boolean));
     const seen = new Set();
@@ -59,9 +59,28 @@ export const collectPlayerTurnFailures = ({ filedEvents = [], actions = [], sett
         seen.add(eventId || fold(title));
         events.push({ title, reason: asText(entry.note) || "Kept off the timeline by the engine's checks", actionIds, ...(eventId ? { eventId } : {}) });
     }
+    // A held retry adds to events already written. Keep the missing receipt
+    // references only, never repeat an admitted operation or its private payload.
+    const outstanding = new Map(), confirmed = new Set();
+    for (const row of asArray(world?.politicalRecords)) {
+        if (row?.kind === "decision" && row.status !== "confirmed" && row.actionId)
+            outstanding.set(row.id, row);
+    }
+    for (const event of asArray(retained)) {
+        const ids = asArray(event?.impacts?.actionIds);
+        for (const row of asArray(event?.politicalOutcomes)) {
+            if (!row?.id || !row.actionId || !ids.includes(row.actionId)) continue;
+            if (row.status === "confirmed") confirmed.add(row.id);
+            if (row.status === "pending" || row.status === "partial") outstanding.set(row.id, row);
+        }
+    }
     const orders = settled === false ? [] : asArray(actions)
         .filter((action) => asText(action?.status) === "planned" && action?.overdue === true && asText(action?.id))
         .map((action) => ({ id: asText(action.id), title: asText(action.title) || asText(action.text) || asText(action.id), text: asText(action.text) }));
+    for (const order of orders) {
+        const missing = [...outstanding.values()].filter(row => row.actionId === order.id && !confirmed.has(row.id));
+        if (missing.length) order.missing = missing.map(({ id, kind }) => ({ id, kind }));
+    }
     return { events, orders };
 };
 
@@ -100,7 +119,11 @@ export const buildPlayerEventRetryDirective = (failures, { originDate = "", targ
             : `[THE PLAYER'S EVENTS THAT FAILED IN THIS PERIOD${originDate && targetDate ? ` (${originDate} to ${targetDate})` : ""}] The events already written for this period are listed above as history and stand. These did not:`,
     ];
     for (const event of events) lines.push(`- Event "${event.title}" was not recorded: ${event.reason}.`);
-    for (const order of orders) lines.push(`- The player's order ${order.id}, "${order.title}"${order.text && order.text !== order.title ? ` (${order.text})` : ""}, has no outcome.`);
+    for (const order of orders) {
+        if (!wholeSkip && asArray(order.missing).length) {
+            lines.push(`- For order ${order.id}, "${order.title}", supply only the missing consequences ${JSON.stringify(order.missing)}. Preserve all accepted facts and do not replay operations.`);
+        } else lines.push(`- The player's order ${order.id}, "${order.title}"${order.text && order.text !== order.title ? ` (${order.text})` : ""}, has no outcome.`);
+    }
     lines.push(
         wholeSkip
             ? "Write the period again. This time make sure each of these happens, in an event that lists the order's id in actionIds and says plainly that the player's government ordered it."
@@ -114,7 +137,13 @@ export const buildPlayerEventRetryDirective = (failures, { originDate = "", targ
 // order that was not part of the retry.
 export const restrictToRetriedOrders = (events, orderIds) => {
     const allowed = new Set(asArray(orderIds).map(asText).filter(Boolean));
-    return asArray(events).map((event) => {
+    return asArray(events).filter(event => {
+        // Removing the order citation alone would leave an orphaned decision
+        // in history. Refuse that amendment in its entirety.
+        return !asArray(event?.politicalOutcomes).some(row =>
+            row?.kind === "decision" && (!allowed.has(row.actionId) ||
+            !asArray(event?.impacts?.actionIds).includes(row.actionId)));
+    }).map((event) => {
         const ids = asArray(event?.impacts?.actionIds);
         if (!ids.length) return event;
         return { ...event, impacts: { ...event.impacts, actionIds: ids.map(asText).filter((id) => allowed.has(id)) } };

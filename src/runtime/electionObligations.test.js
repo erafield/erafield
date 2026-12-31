@@ -245,3 +245,104 @@ test("A3c applied explicit election resolutions require exact surviving source o
   assert.throws(()=>verifyElectionResolutionSources([source],[tampered]),/lost its canonical source event/);
   assert.doesNotThrow(()=>verifyElectionResolutionSources([],[]));
 });
+
+test("PW-5 scoped windows share the attention cap and recheck accession at the committed date",()=>{
+  const world=electionWorld();
+  const government=world.politicalActors.byPolity.Country.government;
+  government.electionCalendar=[
+    scheduled("2026-02-15","2026-02-15","legislative"),
+    {...scheduled(),scope:"local",contestId:"east"},
+  ];
+  const period={originDate:"2026-02-01",targetDate:"2026-02-20"};
+  const plan=planElectionAttention(world,period);
+  assert.equal(plan.total,3);
+  assert.equal(new Set(plan.selected.map(row=>row.id)).size,3);
+  assert.equal(planElectionAttention(world,{...period,limit:2}).waiting,1);
+  assert.match(describeElectionAttention(plan,{outcomes:true}),/local head-of-state/);
+  const primary=plan.selected.find(row=>row.kind==="head-of-state"&&row.scope==="national");
+  world.politicalElectionCalendar={records:[{
+    id:primary.id,polityKey:"Country",kind:primary.kind,date:"2026-02-15",
+    status:"partial",winnerId:"candidate",results:[{candidateId:"candidate",votes:21}],
+  }]};
+  const due=outstandingElectionObligations(plan.selected,world,period.targetDate);
+  assert.equal(due.length,3);
+  assert.equal(due.find(row=>row.id===primary.id).progress,"certified");
+  assert.doesNotMatch(JSON.stringify(planElectionAttention(world,period)),/candidate/);
+  assert.equal(outstandingElectionObligations(plan.selected,world,"2026-02-14").length,0);
+});
+
+test("PW-8 all eight deadlines precede open windows even for a player or major power",()=>{
+  const due=["Costa Rica","Hungary",...Array.from({length:6},(_,i)=>"Late "+i)];
+  const open=["Player","Power",...Array.from({length:6},(_,i)=>"Window "+i)];
+  const world=worldFor([...due.map((name,i)=>[name,i<2?"2014-04-06":"2014-03-31"]),...open.map(name=>[name,"2014-04"])]);
+  const options={originDate:"2014-04-05",targetDate:"2014-04-06",round:3,people:["Player"]};
+  const plan=planElectionAttention(world,options);
+  assert.equal(plan.total,16);
+  assert.equal(plan.waiting,4);
+  assert.deepEqual(new Set(plan.selected.slice(0,8).map(row=>row.polity)),new Set(due));
+  assert.ok(plan.selected.some(row=>row.player));
+  assert.ok(planElectionAttention(world,{...options,limit:8}).selected.every(row=>!row.player));
+});
+
+test("PW-8 oversubscribed deadlines rotate even at one seat and keep the player when space allows",()=>{
+  const due=["Player",...Array.from({length:16},(_,i)=>"Country "+i)];
+  const world=worldFor([...due.map(name=>[name,"2014-04-06"]),["Power","2014-04"]]);
+  const options={originDate:"2014-04-05",targetDate:"2014-04-06",people:["Player","Power"]};
+  for(const limit of [1,2,3,12]){
+    const seen=new Set();
+    for(let round=0;round<due.length;round++){
+      const {selected}=planElectionAttention(world,{...options,limit,round});
+      assert.equal(new Set(selected.map(row=>row.polity)).size,limit);
+      if(limit>1)assert.ok(selected.some(row=>row.polity==="Player"));
+      for(const row of selected)seen.add(row.polity);
+    }
+    assert.deepEqual(seen,new Set(due));
+  }
+});
+
+test("PW-8 committed coverage includes skipped and newly due contests and drops shifted dates",()=>{
+  const world=electionWorld();
+  const origin="2026-02-01",stop="2026-02-20";
+  const {selected}=planElectionAttention(world,{originDate:origin,targetDate:stop});
+  const government=world.politicalActors.byPolity.Country.government;
+  government.nextElection=scheduled("2026-03-15");
+  government.electionCalendar=["east","west"].map(contestId=>({...scheduled("2026-02-18"),scope:"local",contestId}));
+  const receipt=createApplicationReceipt();
+  refreshElectionCoverageReceipt(receipt,selected,world,stop,origin);
+  assert.equal(receipt.notes.length,2);
+  for(const id of ["east","west"])assert.ok(receipt.notes.some(note=>note.text.includes(id)));
+  refreshElectionCoverageReceipt(receipt,[],world,"2026-02-17",origin);
+  assert.deepEqual(receipt.notes,[]);
+  refreshElectionCoverageReceipt(receipt,[],world,stop,origin);
+  assert.equal(receipt.notes.length,2);
+  refreshElectionCoverageReceipt(receipt,[],world,stop,stop);
+  assert.deepEqual(receipt.notes,[]);
+});
+
+test("PW-8 coverage accounts for every deadline beyond the prompt and receipt budgets",()=>{
+  const world=worldFor(Array.from({length:46},(_,i)=>["Country "+i,"2014-04-06"]));
+  const originDate="2014-04-05",targetDate="2014-04-06";
+  const {selected}=planElectionAttention(world,{originDate,targetDate});
+  const receipt=createApplicationReceipt();
+  noteReceipt(receipt,"adjusted","Other adjustment");
+  for(let i=0;i<2;i++){
+    refreshElectionCoverageReceipt(receipt,selected,world,targetDate,originDate);
+    assert.equal(receipt.notes.length,40);
+    assert.match(receipt.notes.at(-1).text,/8 more unresolved deadlines/);
+    assert.equal(receipt.omitted,0);
+  }
+  refreshElectionCoverageReceipt(receipt,selected,world,originDate,originDate);
+  assert.deepEqual(receipt.notes.map(note=>note.text),["Other adjustment"]);
+});
+
+test("PW-8 unselected deadlines get their own notes even when the prompt contains only a player election",()=>{
+  const world=worldFor([["Player","2014-04-06"],["Costa Rica","2014-04-06"],["Hungary","2014-04-06"],["Open","2014-04"]]);
+  const originDate="2014-04-05",targetDate="2014-04-06";
+  const {selected}=planElectionAttention(world,{originDate,targetDate,people:["Player"],limit:1,round:2});
+  assert.deepEqual(selected.map(row=>row.polity),["Player"]);
+  const receipt=createApplicationReceipt();
+  refreshElectionCoverageReceipt(receipt,selected,world,targetDate,originDate);
+  assert.equal(receipt.notes.length,3);
+  assert.ok(receipt.notes.some(note=>note.text.includes("Costa Rica")));
+  assert.ok(receipt.notes.some(note=>note.text.includes("Hungary")));
+});

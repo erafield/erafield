@@ -9,6 +9,7 @@ import { propagateCanonicalProcessAuthorityRefs } from "./playerAgencyAuthority.
 import { institutionResolutionAuthorityIds } from "../../runtime/institutionalAuthority.js";
 import { resolveInstitutionRecord } from "../../runtime/institutions.js";
 import { compareGameDates, gameDateDayNumber } from "../../runtime/gameDates.js";
+import { domesticConstraint, politicalBehaviorIndex } from "../../runtime/politicalBehavior.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { CRISIS_STORYLINE_KINDS, storylineKindOf } from "../../runtime/storylineKinds.js";
 // Native World Integrity (ported from kernely's Continuum branch).
@@ -694,11 +695,12 @@ const actorPoolForExploration = (
   bundle,
   diplomaticActors = [],
   causalCandidates = [],
+  humanPolities = [],
 ) => {
   const world = bundle?.world || {};
   const gameCountry = normalizeString(bundle?.game?.country);
   const actorResolver = createWorldActorResolver(world, gameCountry);
-  const playerCanonical = actorResolver.canonical(gameCountry);
+  const humans = uniqueStrings([...humanCountriesOf(bundle?.game || {}),...normalizeArray(humanPolities)]);
   const weighted = [];
 
   const add = (actor, weight = 1, reason = "") => {
@@ -711,7 +713,7 @@ const actorPoolForExploration = (
     // policy choices merely to satisfy exploration. Connected NPC actors and the
     // regional/system lanes keep the player's sphere alive without granting that
     // sovereign discretion.
-    if (playerCanonical && actorResolver.equivalent(text, playerCanonical)) return;
+    if (humans.some(person => actorResolver.equivalent(text, person))) return;
 
     weighted.push({
       actor: text,
@@ -891,11 +893,13 @@ export const buildNativeWorldExplorationSlate = ({
   diplomaticActors = [],
   causalCandidates = [],
   crisisCandidates = causalCandidates,
+  humanPolities = [],
 } = {}) => {
   const actorRows = actorPoolForExploration(
     bundle,
     diplomaticActors,
     causalCandidates,
+    humanPolities,
   );
   const actorResolver = createWorldActorResolver(
     bundle?.world || {},
@@ -950,6 +954,29 @@ export const buildNativeWorldExplorationSlate = ({
   const eligibleActorRows = actorRows.filter((row) =>
     !selectedParticipantKeys.has(row.actor.toLowerCase())
   );
+
+  // A dated change can earn initiative time for an already active NPC.
+  // Never create actors from the political catalogue, duplicate a story
+  // slot or replace the independent latent-world sweep.
+  const constraints = new Map();
+  for (const [key,choice] of politicalBehaviorIndex(bundle?.world,originDate)) {
+    const name = actorResolver.knownCanonical(key)?.toLowerCase();
+    if (name && choice.priority) constraints.set(name,choice);
+  }
+  // Severe strain can redirect an existing slot without publishing private
+  // reasoning or turning an unobserved country into a public crisis.
+  const domesticReview = new Set();
+  for (const [key,actor] of Object.entries(bundle?.world?.politicalActors?.byPolity || {})) {
+    if (domesticConstraint(actor,originDate)) domesticReview.add(actorResolver.knownCanonical(key)?.toLowerCase());
+  }
+  const politicalOrder = (a,b) => (constraints.get(b.actor.toLowerCase())?.priority || 0)
+    - (constraints.get(a.actor.toLowerCase())?.priority || 0) || stableRank("political")(a,b);
+  for (const row of eligibleActorRows.filter(row=>constraints.has(row.actor.toLowerCase())).sort(politicalOrder).slice(0,2)) {
+    const choice = constraints.get(row.actor.toLowerCase());
+    row.weight = Math.max(row.weight,choice.priority);
+    row.reasons.unshift(choice.reason);
+    row.politicalInitiative = EXPLORATION_DOMAINS[1];
+  }
 
   const spherePool = eligibleActorRows
     .filter((row) => playerSphereKeys.has(row.actor.toLowerCase()))
@@ -1029,10 +1056,17 @@ export const buildNativeWorldExplorationSlate = ({
   // actor lanes become wider-system lanes. This preserves both selected-storyline
   // isolation and the 5/5 attention contract.
   const rankedActors = [...sphereActors, ...widerActors];
+  // Assign private reviews only after the actual seats in the sweep are
+  // known. Otherwise an unselected actor could consume both review slots.
+  const remaining = Math.max(0,2-rankedActors.filter(row=>row.politicalInitiative).length);
+  for (const row of rankedActors.filter(row=>!row.politicalInitiative && domesticReview.has(row.actor.toLowerCase()))
+    .sort(politicalOrder).slice(0,remaining)) {
+    row.politicalInitiative = EXPLORATION_DOMAINS[3];
+  }
 
   const actorSlots = rankedActors.map((row, index) => {
     const actor = row.actor;
-    const domain =
+    const domain = row.politicalInitiative ||
       EXPLORATION_DOMAINS[(seed + index * 3) % EXPLORATION_DOMAINS.length];
 
     const deferredTopics = deferred
@@ -1064,6 +1098,9 @@ export const buildNativeWorldExplorationSlate = ({
       domain,
       deferredTopics,
       basis: basisParts.join("; "),
+      ...(row.politicalInitiative && {politicalReview:true}),
+      ...(row.politicalInitiative && constraints.has(actor.toLowerCase()) &&
+        {publicConstraint:constraints.get(actor.toLowerCase()).reason}),
       relevance: row.weight,
       scope: row.scope || (playerSphereKeys.has(actor.toLowerCase()) ? "player-sphere" : "wider-world"),
       type: "actor-domain",

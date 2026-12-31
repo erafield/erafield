@@ -2,13 +2,14 @@
 
 import { getPoliticalProfileKey } from "./politicalActors.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { NATIONAL_NATIVE_METRICS } from "./statIndexDefinitions.js";
+import { NATIONAL_NATIVE_METRICS, validNativeReading } from "./statIndexDefinitions.js";
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "./ownerNames.js";
 import { normalizeWarRecords } from "./warRecord.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round1 = (value) => Math.round(Number(value) * 10) / 10;
+const precise = value => Math.round(value * 1e6) / 1e6;
 const asArray = (value) => Array.isArray(value) ? value : [];
 
 const finite = (value) => typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -18,8 +19,7 @@ const nativeReading = (record, metric, history = false) => {
   const definition = NATIONAL_NATIVE_METRICS[metric];
   const path = definition.path;
   const raw = history ? record?.[path.at(-1)] : path.reduce((value, key) => value?.[key], record);
-  const value = finite(raw);
-  return value !== null && value >= definition.minimum && value <= definition.maximum ? value : null;
+  return validNativeReading(metric, raw) ? raw : null;
 };
 
 const exposureMultiplier = (persistence, months) => {
@@ -31,13 +31,14 @@ const exposureMultiplier = (persistence, months) => {
 
 const scaledSignal = ({ issue, salience, strain, lean = 0, persistence, source }, months) => {
   const multiplier = exposureMultiplier(persistence, months);
-  const nextSalience = round1(clamp((Number(salience) || 0) * multiplier, 0, 100));
-  const nextStrain = round1(clamp((Number(strain) || 0) * multiplier, 0, 100));
+  const nextSalience = precise(clamp((Number(salience) || 0) * multiplier, 0, 100));
+  const nextStrain = precise(clamp((Number(strain) || 0) * multiplier, 0, 100));
   if (nextSalience <= 0 && nextStrain <= 0) return null;
   return {
     issue,
     salience: nextSalience,
     strain: nextStrain,
+    exposureMonths: months,
     lean: round1(clamp(Number(lean) || 0, -100, 100)),
     persistence,
     source,
@@ -123,7 +124,11 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
     const previous = priorSheets ? priorSheets.get(polityKey) : previousStatsSample(histories.get(polityKey), fromDate, updatedAt);
     const priorReading = metric => nativeReading(previous, metric, !priorSheets);
 
+    // A threshold first crossed in the closing sheet is evidence for
+    // at most the last month, never a year of prior distress.
+    const exposure = (prior,wasDistressed) => prior != null && !wasDistressed ? Math.min(1,months) : months;
     const gdpGrowth = nativeReading(sheet, "gdpGrowth");
+    const previousGrowth = priorReading("gdpGrowth");
     if (gdpGrowth != null && gdpGrowth < 0) {
       const severity = clamp((-gdpGrowth) / 8, 0, 1);
       append(signalsByPolity, polityKey, scaledSignal({
@@ -133,7 +138,7 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
         lean: 100,
         persistence: 0.8,
         source: source({ id: `stats:${polityKey}:gdp-growth`, date: updatedAt, note: `Negative GDP growth (${gdpGrowth}%).` }),
-      }, months));
+      }, exposure(previousGrowth,previousGrowth < 0)));
     }
 
     const inflation = nativeReading(sheet, "inflation");
@@ -149,7 +154,7 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
         lean: 100,
         persistence: 0.78,
         source: source({ id: `stats:${polityKey}:inflation`, date: updatedAt, note: persistent !== null ? `Elevated inflation (${inflation}%).` : `Inflation rose from ${previousInflation}% to ${inflation}%.` }),
-      }, months, persistent, shock));
+      }, exposure(previousInflation,previousInflation >= 8), persistent, shock));
       append(signalsByPolity, polityKey, economicSignal({
         issue: "economic_stress",
         salience: [2, 5],
@@ -157,7 +162,7 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
         lean: 100,
         persistence: 0.8,
         source: source({ id: `stats:${polityKey}:inflation-stress`, date: updatedAt, note: `Inflation contributes to broader economic stress (${inflation}%).` }),
-      }, months, persistent, shock));
+      }, exposure(previousInflation,previousInflation >= 8), persistent, shock));
     }
 
     const unemployment = nativeReading(sheet, "unemployment");
@@ -173,7 +178,7 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
         lean: 100,
         persistence: 0.82,
         source: source({ id: `stats:${polityKey}:unemployment`, date: updatedAt, note: persistent !== null ? `Elevated unemployment (${unemployment}%).` : `Unemployment rose from ${previousUnemployment}% to ${unemployment}%.` }),
-      }, months, persistent, shock));
+      }, exposure(previousUnemployment,previousUnemployment >= 10), persistent, shock));
       append(signalsByPolity, polityKey, economicSignal({
         issue: "economic_stress",
         salience: [2, 4],
@@ -181,7 +186,7 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
         lean: 100,
         persistence: 0.8,
         source: source({ id: `stats:${polityKey}:unemployment-stress`, date: updatedAt, note: `Labour-market weakness contributes to broader economic stress (${unemployment}% unemployment).` }),
-      }, months, persistent, shock));
+      }, exposure(previousUnemployment,previousUnemployment >= 10), persistent, shock));
     }
 
     const stability = nativeReading(sheet, "nationalStability");
@@ -197,7 +202,7 @@ const statsSignals = ({ world, previousWorld, fromDate, months, updatedAt, signa
         lean: 0,
         persistence: 0.84,
         source: source({ id: `stats:${polityKey}:stability`, date: updatedAt, note: persistent !== null ? `Low national stability (${stability}/100).` : `National stability fell from ${previousStability} to ${stability}/100.` }),
-      }, months, persistent, shock));
+      }, exposure(previousStability,previousStability <= 35), persistent, shock));
     }
   }
 };

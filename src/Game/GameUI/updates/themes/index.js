@@ -64,6 +64,13 @@ const HISTORY_CHROME = Object.freeze({
   dot: { on: "#ffd295", off: "#588176", radius: "50%" },
   skip: { color: "#cee1dc" },
 });
+const POLITICAL_WORLD_CHROME = Object.freeze({
+  button: { background: "#edbc67", color: "#10272b", borderRadius: "3px", fontWeight: 700 },
+  arrow: { background: "#285153", color: "#f3e5bf", border: "1px solid #c3a369", borderRadius: "3px" },
+  dot: { on: "#edbc67", off: "#6caeaa", radius: "2px" },
+  skip: { color: "#f3e5bf" },
+});
+
 const LIVING_ATLAS_CHROME = Object.freeze({
   button: { background: "#f4ce81", color: "#10272c", borderRadius: "3px", fontWeight: 700 },
   arrow: { background: "#10272c", color: "#f4ce81", border: "1px solid #ad966b", borderRadius: "3px" },
@@ -72,6 +79,7 @@ const LIVING_ATLAS_CHROME = Object.freeze({
 });
 
 export const THEMES = Object.freeze({
+  politicalWorld: { Page: lazy(() => import("./PoliticalWorld.jsx")), chrome: POLITICAL_WORLD_CHROME },
   livingAtlas: { Page: lazy(() => import("./LivingAtlas.jsx")), chrome: LIVING_ATLAS_CHROME },
   campaignHistory: { Page: lazy(() => import("./History.jsx")), chrome: HISTORY_CHROME },
   deployment: { Page: lazy(() => import("./Deployment.jsx")), chrome: DEPLOYMENT_CHROME },

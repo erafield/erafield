@@ -1,0 +1,168 @@
+/* Political World follows the country drawer's theme and available width. */
+.ef-pw {
+  --pw-ink: var(--dossier-text, var(--oh-ui-text, #eef3f7));
+  --pw-dim: var(--dossier-muted, var(--oh-ui-muted, #a4b5c5));
+  --pw-rule: var(--dossier-line, var(--oh-ui-line, #3e4c59));
+  --pw-accent: var(--dossier-accent, var(--oh-ui-accent, #8acde6));
+  --pw-paper: var(--dossier-surface, var(--oh-ui-surface, #182332));
+  container-type: inline-size;
+  color: var(--pw-ink);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  margin-top: .8rem;
+  overflow-wrap: anywhere;
+}
+.ef-pw > nav {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  border: 1px solid var(--pw-rule);
+  gap: 1px;
+  background: var(--pw-rule);
+}
+.ef-pw > nav:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.ef-pw > nav:has(> :nth-child(5):last-child) > :last-child { grid-column: span 2; }
+.ef-pw > nav button, .ef-pw-brief button, .ef-pw-more {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: 44px;
+  color: inherit;
+  font: inherit;
+  padding: .5rem;
+  text-align: start;
+}
+.ef-pw > nav button {
+  justify-content: center;
+  background: var(--pw-paper);
+  font-size: .76rem;
+  font-weight: 640;
+}
+.ef-pw > nav button[aria-pressed=true] {
+  box-shadow: inset 0 -2px var(--pw-accent);
+  color: var(--pw-accent);
+  background: var(--dossier-ink, var(--oh-ui-bg, #111924));
+}
+.ef-pw > nav .ef-icon, .ef-pw-brief .ef-icon { width: 1rem; height: 1rem; flex: none; }
+.ef-pw > nav button:hover, .ef-pw-brief button:hover, .ef-pw-more:hover,
+.ef-pw-returns summary:hover { color: var(--pw-accent); text-decoration: underline; }
+.ef-pw :is(button,summary):focus-visible { outline: 2px solid var(--pw-accent); outline-offset: -2px; }
+.ef-pw-panel { display: grid; gap: .9rem; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.ef-pw-panel > .oh-country-executive .oh-country-executive-body,
+.ef-pw-panel > .oh-country-legislature .oh-country-legislature-body {
+  padding: .2rem 0 .45rem;
+  background: none;
+  border: 0;
+}
+.ef-pw .oh-country-executive-offices > div:only-child { grid-column: 1 / -1; }
+.ef-pw .oh-country-executive-offices strong { font-size: 1.07rem; }
+.ef-pw .oh-country-executive-bottom > div:only-child { grid-column: 1 / -1; }
+.ef-pw .ef-pw-panel > .oh-country-landscape,
+.ef-pw .ef-pw-panel > .oh-country-politics-secondary { margin-top: 0 !important; }
+.ef-pw-brief {
+  padding-inline: .75rem;
+  background: var(--pw-paper);
+  border-inline-start: 2px solid var(--pw-accent);
+}
+.ef-pw-brief button { width: 100%; padding: .7rem 0; gap: .65rem; }
+.ef-pw-brief button + button { border-top: 1px solid var(--pw-rule); }
+.ef-pw-brief button > span {
+  width: 24%;
+  color: var(--pw-dim);
+  font-size: .72rem;
+  font-weight: 600;
+  flex: none;
+}
+.ef-pw-brief strong { flex: 1; font-weight: 630; }
+.ef-pw-brief .ef-icon, .ef-pw-meta strong { color: var(--pw-accent); }
+.ef-pw-group h3 {
+  color: var(--pw-accent);
+  letter-spacing: .075em;
+  font-size: .71rem;
+  font-weight: 740;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--pw-rule);
+  margin: 0;
+  padding-bottom: .46rem;
+}
+.ef-pw-panel > p, .ef-pw-brief p, .ef-pw-group p {
+  margin: .25rem 0;
+  font-size: .8rem;
+  line-height: 1.55;
+  color: var(--pw-dim);
+}
+.ef-pw-brief p { padding: .5rem 0; }
+.ef-pw-pairs, .ef-pw-records { margin: 0; list-style: none; padding: 0; }
+.ef-pw-pairs > div, .ef-pw-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .2rem .65rem;
+}
+.ef-pw-pairs > div { padding: .5rem 0; }
+.ef-pw-pairs > div + div, .ef-pw-group article + article { border-top: 1px solid var(--pw-rule); }
+.ef-pw-pairs dt, .ef-pw-group time { color: var(--pw-dim); }
+.ef-pw-pairs dd { margin: 0; font-weight: 660; }
+.ef-pw-group article, .ef-pw-records li { padding: .72rem 0; }
+.ef-pw-records li { padding-inline-start: 1.05rem; position: relative; }
+.ef-pw-records li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: .2rem;
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid var(--pw-rule);
+}
+.ef-pw-records li::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 1rem;
+  width: .43rem;
+  height: .43rem;
+  background: var(--pw-accent);
+  border-radius: 50%;
+}
+.ef-pw-records li:not([data-status=confirmed])::after {
+  background: var(--dossier-ink, var(--oh-ui-bg, #111924));
+  outline: 1px solid var(--pw-dim);
+}
+.ef-pw-records li:last-child::before { bottom: auto; height: 1.2rem; }
+.ef-pw-records li:not([data-status=confirmed]) .ef-pw-meta strong { color: var(--pw-ink); }
+.ef-pw-meta, .ef-pw-group time { font-size: .73rem; }
+.ef-pw-name { font-size: .9rem; font-weight: 680; margin-top: .25rem; }
+.ef-pw-more, .ef-pw-returns summary {
+  padding: .65rem 0;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--pw-accent);
+}
+.ef-pw-explanation[open] { border-block: 1px solid var(--pw-rule); padding-bottom: .6rem; }
+.ef-pw-explanation p { margin: .35rem 0; font-size: .79rem; line-height: 1.55; overflow-wrap: anywhere; }
+.ef-pw-group table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+.ef-pw-group th, .ef-pw-group td {
+  border-bottom: 1px solid var(--pw-rule);
+  font-weight: 550;
+  text-align: end;
+  padding: .5rem .3rem;
+}
+.ef-pw-group th:first-child { text-align: start; padding-inline-start: 0; }
+.ef-pw-group thead th { color: var(--pw-dim); font-size: .73rem; }
+.ef-pw-group thead th:not(:first-child) { min-width: 3.65rem; }
+.ef-pw-brief button.ef-pw-pending { color: var(--pw-accent); font-weight: 600; justify-content: space-between; }
+@container (max-width: 390px) {
+  .ef-pw > nav button { flex-direction: column; gap: .19rem; padding: .45rem .25rem; text-align: center; }
+}
+@container (max-width: 282px) {
+  .ef-pw-group thead th:not(:first-child) { min-width: 0; }
+  .ef-pw > nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ef-pw .oh-country-executive-offices, .ef-pw .oh-country-executive-bottom { grid-template-columns: minmax(0,1fr); }
+}
+@container (min-width: 710px) {
+  .ef-pw > nav { display: flex; }
+  .ef-pw > nav button { flex: 1 1 0; }
+}

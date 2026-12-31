@@ -23,7 +23,19 @@ const norm = (value) => String(value ?? "").trim();
 // but for case and the spaces around them, never a likeness or a word list, so
 // it treats every language alike.
 export const eventContentKey = (event) =>
-  `${norm(event?.date)}\u0000${norm(event?.title).toLowerCase()}\u0000${norm(event?.description).toLowerCase()}`;
+  `${norm(event?.date)}\u0000${norm(event?.title).toLowerCase()}\u0000${norm(event?.description).toLowerCase()}${politicalEvidenceKey(event)}`;
+
+// Several incomplete reports can legitimately share one safe summary. Keep
+// their distinct native outcomes, while still dropping a replay with a new
+// event id. Never use speculative prose or generated proposal ids for this.
+function politicalEvidenceKey(event) {
+  if (!event?.politicalOutcomes?.length || !Array.isArray(event.politicalOutcomes)) return "";
+  return "\u0000" + stableSerialize(event.politicalOutcomes.map(row => ({
+    kind:row.kind, polity:row.polityKey, status:row.status, actionId:row.actionId,
+    subject:row.kind === "election" ? row.id : undefined,
+    evidence:row.result, reason:row.reason,
+  })));
+}
 
 // Explicitly-authored transactions (notably the GM Console) need a stronger
 // identity than visible prose. A correction can intentionally reuse the same

@@ -23,7 +23,7 @@ const publicRow = row => row && !row.historyEvidenceExcluded && (row.visibility 
 export { publicRow as isPublicHistoryRecord };
 
 const narrative = (row, date, campaignId) => {
-  if (!publicRow(row) || row.draft || row.accepted === false || row.trigger || row.outcomes
+  if (!publicRow(row) || row.politicalOutcomeIncomplete || row.draft || row.accepted === false || row.trigger || row.outcomes
     || ["draft", "proposed", "rejected"].includes(clean(row.status).toLowerCase())
     || (row.campaignId != null && row.campaignId !== campaignId)
     || !isGameDate(row.date) || compareGameDates(row.date, date) >= 0) return null;

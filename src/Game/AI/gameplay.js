@@ -150,6 +150,9 @@ import {
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 import {POLITICAL_CLAIM_WIRE_EFFECTS} from "./politicalClaimWire.js";
+import { advancePoliticalTurn, bindPoliticalProof, finalizePoliticalReports, settlePoliticalTurnEvent, verifyPoliticalProof } from "./politicalTurn.js";
+import { executeElectionRequest, refreshElectionSummary, runElectionResolutionPass } from "./electionResolutionPass.js";
+import { POLITICAL_PROPOSAL_GUIDANCE, politicalQuestions } from "./politicalOutcomeWire.js";
 import {annotateOrderClaim,orderDiagnostics} from "./orderOutcomes.js";
 import {buildTimelineConsequencePlan,runTimelineConsequenceCorrection,timelineConsequenceCorrectionTool,recoverPoliticalEventConcerns,resetPoliticalOutcomeAnnotations} from "./timelineConsequenceCorrection.js";
 import {recoverExactScriptedSlots,buildScriptedSlotBindingPlan,deduplicateAuthoredSlotEffects} from "./scriptedEventSlots.js";
@@ -682,12 +685,14 @@ import {
   territorialControlRows,
 } from "./standingContext.js";
 import { buildBoundedPoliticalDecisionContextSet } from "./politicalDecisionContext.js";
+import { politicalFeedContext } from "./politicalFollowThrough.js";
 import { buildPoliticalReferenceContext } from "./politicalReferences.js";
 import { withPoliticalWorldLookups, selectPoliticalLookupSet, politicalLookupInstruction } from "./politicalWorldLookups.js";
 import {
   getPoliticalProfile,
   getPoliticalProfileKey,
 } from "../../runtime/politicalActors.js";
+import { publicElectionGovernment } from "../../runtime/electionReference.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { buildPublicPoliticalView, normalizePoliticalIntelligenceAssessment } from "../../runtime/politicalKnowledge.js";
 import { placeFeedReadingLanguage, placeFeedPlace, normalizePlaceFeedPosts, normalizePlaceFeedTrends } from "../../runtime/placeFeed.js";
@@ -1824,13 +1829,14 @@ const JUMP_LEVERS = [
   "[Levers]",
   // Said where each change goes because models put them anywhere else (2026-11-03: Gemma, beam and an unheld
   // Gemini wrote client states, wars and relations into an event's impacts, and the check cut them out).
-  "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
+  "Every change to the map, the units, the structures or a country rides in an event's impacts object or politicalProposals, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
   "• polityChanges: after a rename the country IS the new name everywhere, so address the change to its current name, never the new one; stats carry only the fields that changed, tags the complete new list. A government overthrown across the whole country (a coup, a revolution or a movement that takes power, a new republic or regime proclaimed in its place) leaves the same country under a new regime: rename it to the name the event gives and replace its government, never create a second country beside it that holds no land. A country founded with land gets that land in the same event, as transfer or control entries to it; one that replaces another country outright takes all of it, with dissolve for the old one. A better intelligence service is built over time: open it as a project, never as an instant rating.",
-  "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
-  "• On an event completing a national Political World change, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Use ONLY these effect names, comma-separated: " + POLITICAL_CLAIM_WIRE_EFFECTS.join(", ") + ". No arguments or descriptions in claims; empty if none. legislative-election-result means final legislative results; executive results use the office effect. government-formation means formation, replacement or a structural government change, not administrative activity. For an announced or changed vote date, use election-schedule and write nextElection/electionResolution only in politicalActorOps. Explicit party/bloc policy changes use party-policy and their own policy patch. Durable national strategic realignment uses strategy and set-strategy on changed goals, fears or ambitions; faction policy changes only if established separately. Government formation is separate from results; no claim for ordinary campaigning, routine policy, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
+  POLITICAL_PROPOSAL_GUIDANCE,
+  "• For changes outside those proposal kinds use politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. These are legacy operations for remaining effects only. stats.leader and stats.government never carry it.",
+  "• Declare each completed political act in politicalProposals on its own event. For legacy writes, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Headlines, articles, quotes and concerns never declare changes. Use ONLY these effect names, comma-separated: " + POLITICAL_CLAIM_WIRE_EFFECTS.join(", ") + ". No arguments or descriptions in claims; empty if none. Scheduled national elections belong to the game. Never use a claim, seat write or office change to announce their results. For other ballots report the exact contest in politicalProposals. For an independent legacy office change declare the specific office. government-formation means formation, replacement or a structural government change, not administrative activity. For a justified change of schedule, follow the election proposal instructions. Explicit party/bloc policy changes use party-policy and their own policy patch. Durable national strategic realignment uses strategy and set-strategy on changed goals, fears or ambitions; faction policy changes only if established separately. Government formation is separate from results; no claim for ordinary campaigning, routine policy, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   `Political pressure evidence: on a new public event that establishes a material public or political constituency reaction, use impacts.politicalPressureSignals: each line polity~issue~direction~intensity~contentious, one per polity/issue, polity also in concerns. Direction negative/neutral/positive follows these axes: ${eventPressurePrompt()}. Neutral means mixed or unknown direction; intensity minor/moderate/major; contentious true/false, true only for evidenced conflict/strain. Do not duplicate structural economic, security, war or territory pressures, infer reactions from policy alone, or write percentages. Omit when unsupported.`,
-  `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
+  `When a new government is the first settled politics of a young polity, establish its parties, governing force, system, goals and traits. Leave scheduled ballots and their result stories to the game. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
   "• institutionLifecycleOps: [] for no formal act. When orders, scenario rules, scripted or spontaneous events lead to a formal institution action, put it on that same event. Use found (new body only, name, purpose, invitees), invite (formal offer of membership, targetPolity), apply, respond, withdraw, expel, suspend, reinstate, reform (eligible sponsor proposes name, shortName or replacement purpose for a charter vote) or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. A summit visit is not an accession offer. Never report acceptance for a player, or membership or renaming ahead of consent and required votes. An unspecified rule grants no approval. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
   "• markerOps: build (a specific name, a short kind such as city, military base, port, embassy or airfield, the owner's full name, `at`, a note), remove, rename (to newName) and population (the new total), each naming its place exactly. rename and population work on every city on the map.",
   "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike | bombing run | orbital beam (an ion cannon, a laser or any other beam from orbit). from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles, aircraft or beams; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
@@ -7912,6 +7918,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   politicalWorld = world,
   holdPoliticalFailures = false,
   gracefulTimeline = false,
+  nativeScheduledElections = false,
   preflightPoliticalRefusals = null,
   scriptedBeats = [],
   scriptedNativeOutcomes = [],
@@ -7935,6 +7942,10 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
 } = {}) => {
   const strict = strictTransfers;
   strictOps = typeof strictOps === "boolean" ? strictOps : strict;
+  if (gracefulTimeline) for (const event of normalizeArray(candidate?.events)) {
+    // A bare headline can claim an outcome even when the response omitted impacts.
+    if (event && typeof event === "object" && !Array.isArray(event) && event.impacts == null) event.impacts = {};
+  }
   const containers = Array.isArray(candidate?.events)
     ? candidate.events.map((event, index) => ({ event, impacts: event?.impacts, path: `$.events[${index}].impacts` }))
     : [{
@@ -8203,7 +8214,10 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
 
     if(gracefulTimeline){
       const authored=scriptedBeats.find(beat=>beatIsWritten(beat,[event]));
-      const settled=settleGeneratedPoliticalEvent(politicalValidationWorld,event,{
+      const settled=settlePoliticalTurnEvent(politicalValidationWorld,event,{
+        actions, playerCountry, players, claimContext:politicalClaimContext,
+        nativeScheduledElections,
+        admit:(politicalValidationWorld,event,options)=>settleGeneratedPoliticalEvent(politicalValidationWorld,event,options),
         authoredChanges:authored?scriptedImpactsOf(authored).polityChanges:[],
         scriptedNativeOutcomes,
       });
@@ -8215,7 +8229,9 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       for(const refusal of settled.refused)
         drop(path,"Political Actor operation "+(refusal.op||"(unknown)")+" was left out: "+refusal.reason,"politicalRefused");
       for(const adjustment of settled.adjusted)
-        noteReceipt(receipt,"adjusted",titleAt(path)+": normalized "+adjustment.op+" for "+adjustment.polityKey+".");
+        noteReceipt(receipt,"adjusted",titleAt(path)+(adjustment.duplicateStat
+          ? ": ignored a duplicate country statistic in set-strategy for "
+          : ": normalized "+adjustment.op+" for ")+adjustment.polityKey+".");
     }else{
     const keptPoliticalOps = [];
     for (let index = 0; index < normalizeArray(impacts.politicalActorOps).length; index += 1) {
@@ -8282,6 +8298,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
       if(event)event.politicalOutcomeIncomplete=true;
       noteReceipt(receipt,"withheld",issue.message,receiptPlayerNote(event?.orderClaimEvidence?"governmentClaimOnly":"politicalRefused",{},issue.title));
     }
+    finalizePoliticalReports(candidate, politicalIssues, politicalClaimContext);
   }else{
     if (politicalIssues.length && strict) return politicalIssues[0].message;
     if (politicalIssues.length) throw politicalClaimRepairHoldError(politicalIssues[0].message);
@@ -9616,6 +9633,8 @@ const applySimulationResult = async ({
     round: (baseGame.round || 1) + 1,
   });
   const freshEvents = canonicalEventIdentity.events;
+  if (["jump","auto"].includes(result.mode)) bindPoliticalProof(freshEvents, normalizeActions(baseActions), baseGame, baseWorld);
+  else for (const event of freshEvents) delete event.politicalOutcomes;
   assertActorActionReferences(normalizeActions(baseActions),freshEvents,baseGame,baseWorld);
   const authoredNativeOutcomes = remapNativeScriptedOutcomes(result.scriptedNativeOutcomes, canonicalEventIdentity.idMap);
   const resolvedSceneEventId = result.sceneArchive
@@ -9643,7 +9662,7 @@ const applySimulationResult = async ({
   // vanished. Only when the skip resolved the queue at all: a scene or a check
   // that leaves the orders planned has not answered them.
   let nextActions = result.clearActions
-    ? settleActorActions(normalizeActions(baseActions), freshEvents, baseGame, baseWorld, { round: nextGame.round })
+    ? settleActorActions(normalizeActions(baseActions), freshEvents, baseGame, baseWorld, { round: nextGame.round, game: baseGame, world: baseWorld })
     : normalizeActions(baseActions);
   // An order the skip narrated but never CITED stays queued, because nothing in
   // the answer says it was carried out. The model is told at the top of its next
@@ -9670,6 +9689,7 @@ const applySimulationResult = async ({
   // nothing has been written — and before the board, so a hold costs it nothing.
   if (result.holdOnPlayerFailures) {
     const playerFailures = collectPlayerTurnFailures({
+      events: freshEvents, world: baseWorld,
       filedEvents,
       actions: playerActionsFor(nextActions,baseGame,baseWorld),
       settled: result.clearActions,
@@ -9904,6 +9924,11 @@ const applySimulationResult = async ({
   let nextColors = impactMerge.colors;
   let impactedWorld = applyNativeCapitalOutcomes(authoredNativeOutcomes, impactMerge.world);
   impactedWorld = applyScriptedMilitaryModifiers(authoredNativeOutcomes, impactedWorld, baseGame.startDate, impactMerge.renamedPolities);
+  if (["jump","auto"].includes(result.mode)) {
+    impactedWorld = advancePoliticalTurn(impactedWorld, freshEvents, {
+      originWorld: baseWorld, originDate: baseGame.gameDate, targetDate: nextGame.gameDate,
+    });
+  }
   // A polity renamed this turn — by an event's polityChanges, or a record whose
   // display name still differed from its key — is re-keyed everywhere the world
   // state does not carry: the game's own polity, the queued orders, the chats
@@ -10824,6 +10849,7 @@ const applySimulationResult = async ({
   try {
     const primedPoliticalCatalog = getPrimedScenarioRegionCatalog();
     const political = await advancePoliticalBackgroundSimulation({
+      host: projectsHost(baseGame),
       world: nextWorld,
       previousWorld: baseWorld,
       events: dedupeEventLog(nextEvents),
@@ -10962,8 +10988,9 @@ const applySimulationResult = async ({
     appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
   });
   verifyElectionResolutionSources(freshEvents, dedupeEventLog(normalizeEvents(nextEvents)));
+  verifyPoliticalProof(freshEvents, canonicalNextEvents);
   if (receipt && ["jump", "auto"].includes(result.mode)) {
-    refreshElectionCoverageReceipt(receipt, result.electionAttention, nextWorld, nextGame.gameDate);
+    refreshElectionCoverageReceipt(receipt, result.electionAttention, nextWorld, nextGame.gameDate, baseGame.gameDate || baseGame.startDate);
     // The impact normalizer cloned the earlier receipt; publish the final one.
     if (nextWorld.simulationHistory?.length) nextWorld = { ...nextWorld, simulationHistory: [
       { ...nextWorld.simulationHistory[0], receipt }, ...nextWorld.simulationHistory.slice(1),
@@ -11353,6 +11380,7 @@ const getWorldDirectorWorker = () => {
     );
 
     worker.onmessage = (event) => {
+      if (worker !== worldDirectorWorker) return;
       const id = Number(event?.data?.id);
       const pending = worldDirectorPending.get(id);
       if (!pending) return;
@@ -11362,7 +11390,8 @@ const getWorldDirectorWorker = () => {
       else pending.resolve(event?.data?.result);
     };
 
-    worker.onerror = (event) => {
+    worker.onmessageerror = worker.onerror = (event) => {
+      if (worker !== worldDirectorWorker) return;
       worldDirectorWorkerBroken = true;
       for (const pending of worldDirectorPending.values()) {
         pending.reject(new Error(event?.message || "Native World Director worker failed."));
@@ -11396,6 +11425,10 @@ const collectWorldInitiativePoliticalActors = (analysis, playerPolity = "", maxA
   // separate from authority to invent a sovereign player choice. Every
   // person's, where several play (worldTaskPeople.js politicalCapsulePeople).
   for (const person of Array.isArray(playerPolity) ? playerPolity : [playerPolity]) push(person);
+  // A crowded storyline list used to push every political follow-up out
+  // of the request. Keep human priority and at most two urgent NPCs.
+  for (const slot of normalizeArray(analysis?.explorationSlate)
+    .filter(slot => slot?.type === "actor-domain" && slot.politicalReview).slice(0,2)) push(slot.actor);
 
   for (const storyline of normalizeArray(analysis?.attentionStorylines)) {
     for (const participant of normalizeArray(storyline?.participants)) push(participant);
@@ -11411,13 +11444,14 @@ const collectWorldInitiativePoliticalActors = (analysis, playerPolity = "", maxA
 
 // `people`: every polity people play (a shared game's skip); each is one of
 // the HUMAN-controlled polities, its capsule asked for before the others'.
-const buildWorldInitiativePoliticalDecisionContext = ({ world, analysis, playerPolity, people = [] }) => {
+const buildWorldInitiativePoliticalDecisionContext = ({ world, asOf, analysis, playerPolity, people = [] }) => {
   const persons = politicalCapsulePeople(playerPolity, people);
   const bound = politicalCapsuleBound(persons);
   const actorPolities = collectWorldInitiativePoliticalActors(analysis, persons, bound);
   if (!actorPolities.length) return "";
 
   const set = buildBoundedPoliticalDecisionContextSet(world, {
+    asOf,
     actorPolities,
     maxActors: bound,
     perActorMaxChars: 1900,
@@ -11441,6 +11475,8 @@ const buildWorldInitiativePoliticalDecisionContext = ({ world, analysis, playerP
 
 const buildWorldInitiativeContextBackground = async (bundle, options = {}, signal) => {
   throwIfAborted(signal);
+  // Worker modules do not inherit the host window's multiplayer state.
+  options = {...options, humanPolities:humanCountriesOf(bundle?.game || {})};
   const worker = getWorldDirectorWorker();
 
   if (!worker) {
@@ -11452,7 +11488,12 @@ const buildWorldInitiativeContextBackground = async (bundle, options = {}, signa
 
   try {
     return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (worldDirectorPending.has(id) && worldDirectorWorker === worker)
+          worker.onerror({message:"Native World Director worker timed out."});
+      },30000);
       const abort = () => {
+        clearTimeout(timer);
         worldDirectorPending.delete(id);
         reject(
           signal?.reason instanceof Error
@@ -11466,25 +11507,27 @@ const buildWorldInitiativeContextBackground = async (bundle, options = {}, signa
         return;
       }
 
+      const settle = (done,value) => {
+        clearTimeout(timer);
+        worldDirectorPending.delete(id);
+        signal?.removeEventListener?.("abort", abort);
+        done(value);
+      };
       worldDirectorPending.set(id, {
-        resolve: (value) => {
-          signal?.removeEventListener?.("abort", abort);
-          resolve(value);
-        },
-        reject: (error) => {
-          signal?.removeEventListener?.("abort", abort);
-          reject(error);
-        },
+        resolve: value => value?.analysis ? settle(resolve,value) : settle(reject,new Error("Invalid world director reply.")),
+        reject: error => settle(reject,error),
       });
       signal?.addEventListener?.("abort", abort, { once: true });
-      worker.postMessage({ id, bundle, options });
+      try {
+        worker.postMessage({ id, bundle, options });
+      } catch (error) {
+        settle(reject,error);
+      }
     });
   } catch (error) {
     if (signal?.aborted) throw error;
 
-    worldDirectorWorkerBroken = true;
-    worldDirectorWorker?.terminate?.();
-    worldDirectorWorker = null;
+    if (worldDirectorWorker === worker) worker.onerror({message:"World director failed."});
     console.warn(
       "[OH PERF] Native World Director worker unavailable; using main-thread fallback.",
       error,
@@ -12355,7 +12398,7 @@ const runWorldBreadthRepair = async ({
     const worldChangeError = await validateGeneratedWorldChanges(
       parsed,
       bundle?.world,
-      { strictTransfers: false, playerCountry: bundle?.game?.country || "", players: humanCountriesOf(bundle?.game), loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, allowEventPressure: true },
+      { strictTransfers: false, playerCountry: bundle?.game?.country || "", players: humanCountriesOf(bundle?.game), loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, gracefulTimeline:true, actions:[], allowEventPressure: true },
     );
     if (worldChangeError) throw new Error(worldChangeError);
     clearPoliticalClaimBindings(parsed);
@@ -13482,7 +13525,7 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   });
   const { payload } = await runJsonTask("placeFeed", {
     signal,
-    userMessage: placeFeedRequest(shown),
+    userMessage: placeFeedRequest(shown) + politicalFeedContext(world,bundle.game?.gameDate,polityKey,{host:projectsHost(bundle.game)}),
     variables: compactFeedVariables({
       ...variables,
       placeFeedPlace: placeFeedPlaceLabel(shown),
@@ -13539,8 +13582,8 @@ const refreshRostra = async (campaign, signal) => {
   const read = (posts, feed, latest) => readSkipPosts(posts, { feed, from: "", to: gameDate, round, knownNames: knownPolityNames(latest) });
   const { payload } = await runJsonTask("rostraFeed", {
     signal,
-    userMessage: recent.length ? "Write new posts about today's developments. Avoid repeating recent posts."
-      : "Write the first posts for today.",
+    userMessage: (recent.length ? "Write new posts about today's developments. Avoid repeating recent posts."
+      : "Write the first posts for today.") + politicalFeedContext(world,gameDate,bundle.game?.country,{host:projectsHost(bundle.game)}),
     variables: compactFeedVariables({
       ...variables,
       hasExistingPosts: recent.length > 0,
@@ -15515,7 +15558,7 @@ const customStatEvidenceOf = ({ bundle, world, statCode, previous, currentDate }
     .map(([key, value]) => ({ key, name: value?.name, note: value?.note, tags: value?.tags, aliases: value?.aliases }));
   const sourceState = {
     polity,
-    government: political?.government ?? null,
+    government: publicElectionGovernment(political?.government) ?? null,
     politicalSystem: political?.politicalSystem ?? null,
     stability: political?.stability ?? null,
     domesticPressures: political?.domesticPressures ?? null,
@@ -16911,6 +16954,7 @@ export const runChatActionBatch = async ({
     ? Object.values(focusInstitution?.proposals || {}).find((proposal) => regionKey(proposal?.id) === regionKey(institutionProposalId)) || null
     : null;
   const politicalContextOptions = {
+    asOf: bundle.game?.gameDate,
     // Keep the normal one-request group-diplomacy projection byte-for-byte on
     // the established participant order.
     actorPolities: aiParticipants,
@@ -17298,6 +17342,7 @@ export const runPostTurnInstitutionBallots = async ({
     try {
       const actors = [...new Set(work.flatMap((item) => item.actors))];
       const politicalDecisionSet = buildBoundedPoliticalDecisionContextSet(bundle.world, {
+      asOf: bundle.game?.gameDate,
         actorPolities: actors,
         // Each voter's politics read against the person whose institution it
         // votes in (the work item's), not the host in every institution.
@@ -18620,6 +18665,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
   // all the NPC Council speakers, particularly in an NPC-only institution.
   const councilDecisionPolitics = institutionAgendaOpportunity
     ? buildBoundedPoliticalDecisionContextSet(bundle.world, {
+        asOf: bundle.game?.gameDate,
       actorPolities: institutionAgendaOpportunity.eligibleActors,
       counterpartByActor: Object.fromEntries(institutionAgendaOpportunity.eligibleActors.map((name) => [
         name, institutionAgendaOpportunity.sourceLastSpeaker
@@ -18912,6 +18958,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         `exploration slots ${worldInitiative.analysis?.explorationSlotCount || 0}.`,
       );
       const politicalDecisionContext = buildWorldInitiativePoliticalDecisionContext({
+        asOf: state.segmentOrigin,
         world: ledgerWorld,
         analysis: worldInitiative.analysis,
         playerPolity: normalizeString(bundle.game?.country),
@@ -18942,6 +18989,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         round: bundle.game.round,
         segmentIndex,
       });
+      electionAttention.outcomes = true;
       const politicalReferenceContext = buildPoliticalReferenceContext(ledgerWorld, [
         ...influencePeople,
         ...electionAttention.selected.map(row => row.polity),
@@ -19135,6 +19183,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // stalled one (and a segmented jump gets that window per segment, since it
         // is per request). Cancel works either way.
         userMessage: [lastTurnReceipt, gmChangeNarration, politicalDecisionContext, statInfluenceContext, politicalReferenceContext, politicalLookupInstruction(segmentLookups),
+          politicalQuestions(ledgerWorld, { originDate:state.segmentOrigin, targetDate:segmentTarget, selected:electionAttention.selected, focus:influencePeople, round:bundle.game.round + segmentIndex }),
           // What failed for the player, on a retry from a turn held on it
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
@@ -19304,7 +19353,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             const bindingPlan=buildScriptedSlotBindingPlan(candidate.events,due);
             const plan=buildTimelineConsequencePlan(candidate,ledgerWorld,politicalClaimContext,{
               bindingPlan,playerPolity:bundle.game.country,playerPolities:humanCountriesOf(bundle.game),
-              allowStandaloneReview:isFinalSegment,
+              allowStandaloneReview:isFinalSegment,nativeFirst:true,
             });
             const correctionTool=timelineConsequenceCorrectionTool(plan);
             const correction=await runTimelineConsequenceCorrection({
@@ -19393,6 +19442,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             politicalWorld: ledgerWorld,
             gracefulTimeline: true,
             preflightPoliticalRefusals,
+            nativeScheduledElections: ["jump","auto"].includes(mode),
             scriptedBeats: acceptedDue,
             scriptedNativeOutcomes: boundNativeOutcomes,
             allowEventPressure: true,
@@ -19618,6 +19668,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         eventCeiling: maxEvents,
         generationSource: segmentGeneration?.source || "ai",
       });
+      bindPoliticalProof(payload.events, playerActionsFor(bundle.actions,bundle.game,bundle.world), bundle.game, ledgerWorld);
 
       if (context.amend) {
         // Added to the period, not a period of its own: no search for more
@@ -19655,13 +19706,38 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         }, { problem: captured.status !== "answered" });
       }
       if (payload && typeof payload === "object") delete payload.institutionAgenda;
+      const politicalStop = normalizeString(payload.stopDate) || segmentTarget;
+      const stopEarly = historical && mode === "auto" && segmentTarget !== originDate && autoReachedStop(payload, segmentTarget);
+      // The model's event ceiling and request budget cannot suppress a ballot.
+      // Insert proven reports before projecting this segment for the next one.
+      if (!context.amend && ["jump","auto"].includes(mode)) {
+        const resolution = await runElectionResolutionPass({
+          world: ledgerWorld, originDate: state.segmentOrigin, targetDate: politicalStop,
+          people: humanCountriesOf(bundle.game), round: bundle.game.round,
+          seed: bundle.game.startDate, segmentIndex, finalSegment: isFinalSegment || stopEarly,
+          priorEvents: segmentBundle.events, payload, state, signal,
+          budget: segmentGeneration?.source === "fallback" ? null : state.requests?.budget,
+          execute: input => executeElectionRequest(input, {
+            callRepairAI, signal, onRequest: jumpTaskOptions(state.requests,"jumpRetry").onRequest,
+          }),
+        });
+        if (resolution.generated.length || resolution.unresolved.length) {
+          payload.events = resolution.events;
+          sortTimelineEventsChronologically(payload);
+          refreshElectionSummary(payload);
+          logDebugEvent("turn","Native election resolution",{
+            confirmed: resolution.generated.filter(e=>e.politicalOutcomes[0].status==="confirmed").length,
+            outstanding: resolution.unresolved.length, questions: resolution.requested,
+            failure: resolution.failure || "",
+          }, {problem:Boolean(resolution.failure)});
+        }
+      }
       const nextLedgerWorld = advanceLedgerWorld(ledgerWorld, payload, {
         playerCountry: bundle.game.country, people: humanCountriesOf(bundle.game),
         stopDate: normalizeString(payload?.stopDate) || segmentTarget,
         round: (bundle.game.round || 1) + 1,
       });
       let projected = nextLedgerWorld;
-      const stopEarly = historical && mode === "auto" && segmentTarget !== originDate && autoReachedStop(payload, segmentTarget);
       if (historical && !isFinalSegment && !stopEarly) {
         const territory = payload.events.some(event =>
           ["regionTransfers", "regionControlOps", "regionClaims"].some(key => event.impacts?.[key]?.length));
@@ -19672,6 +19748,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // Retain a queued military order from segment one for the full native run.
         await refreshHistoryOrders(context, sliceForecast.frontsForecast.given, signal);
       }
+      projected = advancePoliticalTurn(projected, payload.events, {
+        originWorld: ledgerWorld, originDate: state.segmentOrigin, targetDate: politicalStop,
+      });
       if (historical) {
         const bindings = scriptedCommit.fired.filter(isHistoryEvent).map(beat => {
           const matching = payload.events.filter(event => event.scriptedBeat === beat.id);

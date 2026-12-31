@@ -7,6 +7,8 @@ import {
   normalizePoliticalActors,
 } from "../../runtime/politicalActors.js";
 import { derivePoliticalDispositionForActor } from "../../runtime/politicalDisposition.js";
+import { activeElectionOptions, archivedElectionOptions } from "../../runtime/electionSettings.js";
+import { politicalRulesError } from "../../runtime/politicalConstitution.js";
 import { electionScheduleLabel, normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
 import { reconcilePoliticalAuthoringProvenance, samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
 import {
@@ -134,6 +136,12 @@ export const politicalActorToEditorState = (actor) => {
     nextElection: electionScheduleLabel(government.nextElection),
     nextElectionSchedule: typeof government.nextElection === "object" && government.nextElection !== null ? clone(government.nextElection) : null,
     nextElectionKind: clean(government.nextElectionKind),
+    constitution: clone(government.constitution ?? null),
+    electionRules: clone(government.electionRules ?? null),
+    electionCalendar: clone(government.electionCalendar ?? []),
+    electionSettings: clone((Array.isArray(government.electionSettings) ? government.electionSettings : [])
+      .filter(item=>!archivedElectionOptions(item)).map(activeElectionOptions)),
+    confidenceRules: clone(government.confidenceRules ?? null),
     headOfState: officeholderName(government.headOfState),
     headOfGovernment: officeholderName(government.headOfGovernment),
     politicalLeader: officeholderName(source.leader),
@@ -261,6 +269,35 @@ const preserveOfficeholder = (base, value) => {
   if (base && typeof base === "object" && !Array.isArray(base) && officeholderName(base) === name) return clone(base);
   return name;
 };
+
+// Use the same election identities and seat counts in the preview and on save.
+export function electionEditorActor(draft) {
+  const parties = (draft.parties || []).filter(p=>clean(p?.name)).map(p=>({id:clean(p.id),name:clean(p.name)}));
+  return {parties,powerBlocs:draft.powerBlocs,politicalSystem:{type:draft.politicalSystemType},government:{
+    constitution:draft.constitution, headOfState:draft.headOfState, headOfGovernment:draft.headOfGovernment,
+    confidenceRules:draft.confidenceRules, legislatureSeats:Number(draft.legislatureSeats),
+    legislatureVacancies:Number(draft.legislatureVacancies || 0),
+    legislatureIndependentSeats:Number(draft.legislatureIndependentSeats || 0),
+    nextElection:draft.nextElectionSchedule || draft.nextElection, nextElectionKind:draft.nextElectionKind,
+    electionCalendar:draft.electionCalendar, electionRules:draft.electionRules, electionSettings:draft.electionSettings,
+  }};
+}
+
+// Old scenario evidence stays on its original ID, outside the editable
+// draft. A reset removes active options without losing saved legacy data.
+function mergeElectionOptions(value, previous) {
+  const options = value ?? [];
+  if (!Array.isArray(options) || options.some(item=>!item || item.mode==="historical" || Object.hasOwn(item,"reference"))) {
+    throw new Error("Choose valid options for an existing national election.");
+  }
+  for (const prior of Array.isArray(previous) ? previous : []) {
+    if (!prior || !Object.hasOwn(prior,"reference")) continue;
+    const updated = options.find(item=>item.electionId===prior.electionId);
+    if (updated) updated.reference = clone(prior.reference);
+    else options.push({electionId:prior.electionId,mode:"dynamic",reference:clone(prior.reference)});
+  }
+  return options;
+}
 
 const applyPartyEditor = (draft, base = {}) => {
   const next = clone(base) || {};
@@ -441,6 +478,24 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
     parties,
     powerBlocs,
   };
+  // The standard panel and the full scenario designer share this transaction.
+  // Leave previously stored rule extensions alone on unrelated legacy edits.
+  const baseline = politicalActorToEditorState(existingActor);
+  let changed = false;
+  for (const field of ["constitution", "electionRules", "confidenceRules", "electionCalendar", "electionSettings"]) {
+    if (!Object.hasOwn(editor ?? {}, field) || samePoliticalAuthoringValue(editor[field], baseline[field])) continue;
+    changed = true;
+    const value = field === "electionSettings"
+      ? mergeElectionOptions(clone(editor[field]),existing.government?.electionSettings) : clone(editor[field]);
+    if (value == null || ["electionCalendar","electionSettings"].includes(field) && Array.isArray(value) && !value.length) delete government[field];
+    else government[field] = value;
+  }
+  const dependencies = ["nextElection", "nextElectionSchedule", "legislatureSeats", "legislatureVacancies", "legislatureIndependentSeats", "politicalSystemType", "headOfState", "headOfGovernment", "parties", "powerBlocs"];
+  if (changed || dependencies.some(field => Object.hasOwn(editor ?? {}, field)
+    && !samePoliticalAuthoringValue(editor[field], baseline[field]))) {
+    const error = politicalRulesError(draftActor);
+    if (error && (changed || error !== politicalRulesError(existing))) throw new Error(error);
+  }
   const politicalLeader = preserveOfficeholder(existing?.leader, editor?.politicalLeader);
   if (politicalLeader) draftActor.leader = politicalLeader; else delete draftActor.leader;
   replaceList(draftActor, "goals", editor?.goalsText);

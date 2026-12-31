@@ -357,6 +357,18 @@ test("repair request targets only the event that actually failed Political World
   assert.match(request.userMessage, /EVENT 2\n/);
 });
 
+test("repair evidence omits private election settings without modifying the actor", () => {
+  const world = latviaWorld();
+  const government = world.politicalActors.byPolity.Latvia.government;
+  government.electionSettings = {reference:"PRIVATE-REFERENCE"};
+  const candidate = {events:[event("Cabinet","Government")],politicalClaims:"1~Latvia~government"};
+  const claimContext = preparePoliticalClaimContext(candidate);
+  const request = buildPoliticalClaimRepairRequest({candidate,world,claimContext,validationError:"missing politicalActorOps"});
+  assert.match(request.userMessage,/Parliamentary Republic/);
+  assert.doesNotMatch(request.userMessage,/electionSettings|PRIVATE-REFERENCE/);
+  assert.equal(government.electionSettings.reference,"PRIVATE-REFERENCE");
+});
+
 test("repair request carries bounded current Political World evidence and exact stable entity registry", () => {
   const world = latviaWorld();
   const transition = event("Latvia Forms Permanent Cabinet", "A coalition government takes office under a new prime minister.");

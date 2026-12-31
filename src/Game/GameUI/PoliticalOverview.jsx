@@ -7,11 +7,12 @@
 // 2026-11-03). A country whose parties lack them can have them filled in on
 // the player's asking (onCompile: Game/AI/gameplay.js assessPoliticalLandscape).
 import React, { useEffect, useMemo, useState, useRef, useId } from "react";
+import PoliticalWorldDashboard from "./PoliticalWorldDashboard.jsx";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { countryParliament, countrySupportSegments } from "./countryParliament.js";
 import { buildExecutiveOfficePresentation, buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { formatGameDateReadable, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
@@ -364,8 +365,10 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => 
   const form = clean(government.form || fallbackGovernment);
   const {headOfState,headOfGovernment,leader} = buildExecutiveOfficePresentation(profile,fallbackLeader);
   const governmentParties = buildGovernmentPartyPresentation(profile);
-  const nextElection = electionScheduleLabel(government.nextElection);
-  if(!form&&!headOfState&&!headOfGovernment&&!leader&&!governmentParties.names.length&&!nextElection)return null;
+  const scheduled = electionScheduleLabel(government.nextElection);
+  const nextElection = isCanonicalGameDate(scheduled) ? formatGameDateReadable(scheduled, "D MMM YYYY") : scheduled;
+  if(!form&&!headOfState&&!headOfGovernment&&!leader&&!governmentParties.names.length&&!nextElection)
+    return <p>No officeholders have been recorded.</p>;
   return <section className="oh-country-executive">
     <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Government</span><span>{form}</span></div>
     <div className="oh-country-executive-body">
@@ -516,9 +519,9 @@ const IntelligenceAssessment = ({ intelligence }) => {
   );
 };
 
-export default function PoliticalOverview({ profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
+export default function PoliticalOverview({ world, polityKey: targetKey, viewerPolity, date, children, profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
   const views = useMemo(() => buildPoliticalLandscapeViews(profile), [profile]);
-  const polityKey = clean(profile?.polityKey || profile?.name);
+  const polityKey = clean(profile?.polityKey || targetKey || profile?.name);
   const [viewChoice, setViewChoice] = useState({ polityKey: "", value: "" });
   const activeView = views.canSwitch && viewChoice.polityKey === polityKey && views[viewChoice.value]
     ? viewChoice.value : views.defaultView;
@@ -539,12 +542,7 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
 
   const goals = list(profile?.goals).slice(0, 5);
 
-  return (
-    <div className="oh-country-politics-page" style={{ marginTop: "0.85rem" }}>
-      <GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />
-      <LegislatureOverview key={polityKey} profile={profile}/>
-      <PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />
-
+  const actors = <>
       {landscape?.entries.length > 0 && (
         <section className="oh-country-landscape" style={{ ...card, marginTop: "1.05rem", padding: "0.72rem 0.78rem" }}>
           <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between" }}>
@@ -598,7 +596,8 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
 
         </section>
       )}
-
+  </>;
+  const priorities = <>
       {goals.length > 0 && (
         <div className="oh-country-politics-secondary" style={{ ...card, marginTop: "0.85rem", padding: "0.72rem 0.78rem" }}>
           <div style={sectionLabel}>National priorities</div>
@@ -609,9 +608,16 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
           </div>
         </div>
       )}
-
-      <InstitutionPortfolio rows={institutions} />
-      <IntelligenceAssessment intelligence={intelligence} />
-    </div>
+  </>;
+  return (
+    <PoliticalWorldDashboard key={polityKey} world={world} profile={profile} polityKey={polityKey}
+      date={date} viewerPolity={viewerPolity} actors={actors} priorities={priorities}
+      government={<GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />}
+      parliament={<LegislatureOverview key={polityKey} profile={profile}/>}
+      compile={<PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />}
+      institutions={<InstitutionPortfolio rows={institutions} />}
+      intelligence={<IntelligenceAssessment intelligence={intelligence} />}>
+      {children}
+    </PoliticalWorldDashboard>
   );
 }

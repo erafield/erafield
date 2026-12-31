@@ -11,15 +11,17 @@ const DEFAULT_PERSISTENCE = 0.72;
 const DROP_EPSILON = 0.15;
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
-const round1 = (value) => Math.round(Number(value) * 10) / 10;
+// Keep fractional daily decay through save / reload. Rounding to display
+// precision here can completely cancel a small daily signal.
+const precise = value => Math.round(Number(value) * 1e6) / 1e6;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const clampPercent = (value, fallback = 0) => {
   const number = Number(value);
-  return Number.isFinite(number) ? round1(clamp(number, 0, 100)) : fallback;
+  return Number.isFinite(number) ? precise(clamp(number, 0, 100)) : fallback;
 };
 const clampLean = (value, fallback = 0) => {
   const number = Number(value);
-  return Number.isFinite(number) ? round1(clamp(number, -100, 100)) : fallback;
+  return Number.isFinite(number) ? precise(clamp(number, -100, 100)) : fallback;
 };
 const clampPersistence = (value, fallback = DEFAULT_PERSISTENCE) => {
   const number = Number(value);
@@ -129,15 +131,15 @@ const decayIssue = (issue, months) => {
   const current = normalizePoliticalPressureIssue(issue);
   if (months <= 0) return current;
   const factor = decayFactorForMonths(current.persistence, months);
-  const salience = round1(current.salience * factor);
-  const strain = round1(current.strain * factor);
-  const lean = salience > DROP_EPSILON ? round1(current.lean * factor) : 0;
+  const salience = precise(current.salience * factor);
+  const strain = precise(current.strain * factor);
+  const lean = salience > DROP_EPSILON ? precise(current.lean * factor) : 0;
   return {
     ...current,
     salience,
     strain,
     lean,
-    momentum: round1(salience - current.salience),
+    momentum: precise(salience - current.salience),
   };
 };
 
@@ -166,7 +168,7 @@ const applySignalToIssue = (issue, signal) => {
     lean: clampLean(weightedLean),
     strain: nextStrain,
     persistence: Math.max(current.persistence, clampPersistence(signal.persistence)),
-    momentum: round1(nextSalience - current.salience),
+    momentum: precise(nextSalience - current.salience),
     ...(mergeRecentSource(current.recentSources, signal.source).length
       ? { recentSources: mergeRecentSource(current.recentSources, signal.source) }
       : {}),

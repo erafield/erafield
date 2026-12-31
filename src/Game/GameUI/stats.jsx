@@ -2751,10 +2751,13 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     compileOnce={sharedGame}
                     compiling={partiesCompile.busy}
                     compileError={partiesCompile.error}
-                />
-            )}
-            {statsView === "politics" && (
-                <GroupsOnTerritory world={worldSnapshot} targetCountry={targetCountry} isPlayer={Boolean(player.code) && targetCountry === player.code} mapRef={mapRef} viewer={player.code} />
+                    world={worldSnapshot}
+                    polityKey={politicalKey}
+                    viewerPolity={player.code}
+                    date={player.date}
+                >
+                    <GroupsOnTerritory world={worldSnapshot} targetCountry={targetCountry} isPlayer={Boolean(player.code) && targetCountry === player.code} mapRef={mapRef} viewer={player.code} />
+                </PoliticalOverview>
             )}
 
             {statsView === "economy" && statSheetDefinitionError && (

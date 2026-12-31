@@ -60,7 +60,7 @@ export const GOVERNMENT_APPROVAL_BOUNDARY_OPS = new Set([
 // A conservative window for the current government. The political clock may
 // catch up old pressure history; without historical cabinets/assessments we
 // cannot apply that entire interval to the closing approval reading.
-export const governmentApprovalWindows = ({ world, previousWorld, events = [], fromDate, toDate, round }) => {
+export const governmentApprovalWindows = ({ world, previousWorld, events = [], fromDate, toDate, round, includeUnrated = false }) => {
   if (!isCanonicalGameDate(fromDate) || !isCanonicalGameDate(toDate) || compareGameDates(fromDate,toDate) >= 0) return {};
   const duration = diffGameDays(fromDate,toDate) / (365.2425 / 12);
   const assessed = new Set();
@@ -95,7 +95,7 @@ export const governmentApprovalWindows = ({ world, previousWorld, events = [], f
   }
   const eligible = [];
   for (const [key, actor] of Object.entries(world?.politicalActors?.byPolity || {})) {
-    if (!known(actor?.government?.approval) || assessed.has(key)
+    if (!actor?.government || (!includeUnrated && !known(actor.government.approval)) || assessed.has(key)
       || clean(world?.polityOverrides?.[key]?.status).toLowerCase() === "dissolved") continue;
     if (previousWorld) {
       // Only exact continuous canonical identity qualifies. A rename/new

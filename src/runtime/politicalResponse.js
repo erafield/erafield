@@ -4,8 +4,10 @@ import {
   normalizePoliticalActorRecord,
   politicalLandscapeChannels,
 } from "./politicalActors.js";
+import { visiblePoliticalObservation } from "./politicalVisibility.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { politicalIssueEntries } from "./politicalIssueRegistry.js";
+import { accountabilityDeltas } from "./politicalAccountability.js";
 import { governmentApprovalChange } from "./governmentApproval.js";
 import { POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 
@@ -162,9 +164,14 @@ const rebalanceCompetitivePercentages = (entries) => {
   return next.map(({ units, gain: _gain, ...entry }, index) => ({ ...entry, after: (units + allocations[index].units) / 10 }));
 };
 
-const partyResponseForActor = ({ actor, polityKey, pressures, updatedAt }) => {
+const partyResponseForActor = ({ actor, polityKey, pressures, updatedAt, approvalEligible }) => {
+  const transfers = approvalEligible ? accountabilityDeltas(actor,pressures,updatedAt.split("|")[0]) : new Map();
   const entries = [];
   for (const party of asArray(actor.parties)) {
+    // A ledger-backed poll is an observation. Neither it nor an unverified
+    // change can become a native estimate through a monthly rebalance.
+    if (party?.support && !visiblePoliticalObservation(party.support, updatedAt.split("|")[0])) continue;
+    const fixed = party?.role === "banned" || party?.support?.basis === "campaign-derived";
     const before = numericPercent(party?.support?.percent);
     // Government membership does not imply a percentage. Parties without a
     // canonical numeric support snapshot remain unquantified rather than
@@ -173,19 +180,20 @@ const partyResponseForActor = ({ actor, polityKey, pressures, updatedAt }) => {
     entries.push({
       id: clean(party.id),
       before,
-      directDelta: responseDeltaForEntity({
+      directDelta: fixed ? 0 : clamp((transfers.get(party.id) || 0) + responseDeltaForEntity({
         polityKey,
         entityKind: "party",
         entity: party,
         pressures,
         updatedAt,
-      }),
+      }),-MAX_ENTITY_MOVE_PER_TICK,MAX_ENTITY_MOVE_PER_TICK),
+      fixed,
     });
   }
 
   if (!entries.some((entry) => Math.abs(entry.directDelta) >= EPSILON)) return [];
   return rebalanceCompetitivePercentages(entries)
-    .filter((entry) => Math.abs(entry.after - entry.before) >= EPSILON)
+    .filter((entry) => !entry.fixed && Math.abs(entry.after - entry.before) >= EPSILON)
     .map((entry) => ({
       kind: "party",
       id: entry.id,
@@ -272,7 +280,7 @@ export const advancePoliticalResponseForActor = (
   if (!Object.keys(pressures.issues).length) return { polityKey: key, changes: [], operations: [] };
 
   const tickId = clean(updatedAt || pressures.updatedAt);
-  const args = { actor, polityKey: key, pressures, updatedAt: tickId };
+  const args = { actor, polityKey: key, pressures, updatedAt: tickId, approvalEligible };
   const changes = politicalLandscapeChannels(actor).flatMap(channel =>
     channel.collection === "powerBlocs" ? powerBlocResponseForActor(args)
       : channel.metric === "support" ? partyResponseForActor(args) : partyInfluenceResponseForActor(args));

@@ -107,7 +107,9 @@ const averageNamedPerception = (perceptions, aliases, { invert = false } = {}) =
   return round1(invert ? 100 - average : average);
 };
 
-const governingSupport = (actor) => {
+import { visiblePoliticalObservation } from "./politicalVisibility.js";
+
+const governingSupport = (actor, updatedAt) => {
   if (actor?.politicalSystem?.representation !== POLITICAL_REPRESENTATIONS.ELECTORAL) return null;
   const government = actor?.government && typeof actor.government === "object" ? actor.government : {};
   const ids = new Set([
@@ -116,7 +118,8 @@ const governingSupport = (actor) => {
   ]);
   if (!ids.size) return null;
   const values = (Array.isArray(actor?.parties) ? actor.parties : [])
-    .filter((party) => ids.has(party?.id))
+    .filter((party) => ids.has(party?.id) && visiblePoliticalObservation(party,updatedAt)
+      && visiblePoliticalObservation(party.support,updatedAt))
     .map((party) => finite(party?.support?.percent))
     .filter((value) => value != null);
   if (values.length !== ids.size) return null;
@@ -219,7 +222,7 @@ export const derivePoliticalDispositionForActor = (inputActor, { polityKey = "",
   add(buckets.regimeVulnerability, costOfLiving, 0.3);
   add(buckets.regimeVulnerability, unemployment, 0.25);
 
-  const govSupport = governingSupport(actor);
+  const govSupport = governingSupport(actor, updatedAt);
   if (govSupport != null) {
     // Electoral support is only a weak structural clue, not a government
     // confidence vote. Healthy pluralist governments can govern well below 50%.

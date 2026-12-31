@@ -527,6 +527,25 @@ test("STATS9 live: split terminal submissions remain bounded and conflicting eve
  assert.equal(JSON.stringify(w),worldBefore);
 });
 
+test("native ballot correction never uses chamber mentions to classify or complete an election",async()=>{
+ const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
+ for(const description of ["The election returned a majority in the National Assembly.","Sin resultados.","\u6295\u7968"]){
+   const w=fixture(),g=getPoliticalProfile(w,R).government;
+   g.legislature="National Assembly";g.nextElection="31st January 2026";
+   const prior=pack("set-government",R,{patch:{form:"Republic",ideology:"Existing policy"}});
+   const e=ev("held",[prior],{date:"2026-01-31",description});
+   const {candidate,claimContext}=prepare([e],"1~"+R+"~legislative-election-result,government");
+   const plan=buildTimelineConsequencePlan(candidate,w,claimContext,{nativeFirst:true});
+   assert.deepEqual(plan.targets,[]);
+   assert.equal(plan.rows[0].target,null);
+   const answer=applyTimelineConsequenceResponse(candidate,plan,{summary:"Result",eventRepairs:[
+     {eventId:e.id,eventNumber:1,reason:"Result",politicalActorOps:[pack("update-party",R,{partyId:id,patch:{seats:60}})]},
+   ]});
+   assert.equal(answer.applied,0);
+   assert.deepEqual(e.impacts.politicalActorOps,[prior]);
+ }
+});
+
 test("STATS9 omitted legislative resolution uses an exact existing government anchor without replacing its fields",async()=>{
  const {buildTimelineConsequencePlan,applyTimelineConsequenceResponse}=await import("./timelineConsequenceCorrection.js");
  const w=fixture(),g=getPoliticalProfile(w,R).government;

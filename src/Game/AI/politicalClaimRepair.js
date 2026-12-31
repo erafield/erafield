@@ -16,6 +16,7 @@ import {
   politicalPartyMatches,
   politicalPowerBlocMatches,
 } from "../../runtime/politicalActors.js";
+import { publicElectionGovernment } from "../../runtime/electionReference.js";
 import {
   applyPoliticalActorOperation,
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
@@ -31,13 +32,14 @@ import { decodePoliticalClaimRepairEnvelope } from "./jsonSalvage.js";
 import { buildPoliticalDecisionContext } from "./politicalDecisionContext.js";
 import { allowsPoliticalContinuityOperation, PUBLIC_POLICY_FIELDS, sourceNamesEntity } from "./politicalContinuityReview.js";
 import { POLITICAL_STRATEGY_CLAIM_FIELDS } from "./politicalClaimWire.js";
+import { duplicatesCountryStat, recoverGeneratedStrategy } from "./strategyRecovery.js";
 import {
   politicalCompletenessRowsForEvent,
   declaredPoliticalClaimRows,
   scriptedPoliticalClaimRowsForEvent,
   leadershipContinuityIssue,
   politicalImpactCompletenessIssues,
-  missingLegislativeElectionResult,
+  missingLegislativeElectionResult, certifiedSlate,
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 
@@ -272,7 +274,7 @@ const actorRepairContext = (world, polityKey, policy = false) => {
     polityKey,
     decisionText: clean(decision?.text) || "No mature Political Decision Context exists for this polity yet.",
     registry: actor ? {
-      government: clone(actor.government || {}),
+      government: clone(publicElectionGovernment(actor.government) || {}),
       ...(policy ? {electionObligation:electionObligationOf(actor.government)} : {}),
       politicalSystem: clone(actor.politicalSystem || {}),
       parties: list(actor.parties).slice(0, 24).map(party=>compactParty(party,policy)),
@@ -525,6 +527,18 @@ const settleGeneratedPoliticalEventPass = (world,event,{authoredChanges=[],scrip
   const isAuthored=packed=>nativeRequirements.some(req=>matchesScriptedPoliticalOperation(packed,req));
   const attempt=(input,authored=false)=>{
     let packed=completeGeneratedElectionReason(input);
+    if (clean(packed?.op)==="set-strategy" && !authored && !event.scriptedBeat && !isAuthored(input)) {
+      if (duplicatesCountryStat(packed,event)) {
+        adjusted.push({op:packed.op,polityKey:packed.polityKey,duplicateStat:true});
+        return;
+      }
+      const checked=recoverGeneratedStrategy(packed);
+      if (checked.error) {
+        refused.push({op:"set-strategy",polityKey:packed.polityKey,source:input,reason:checked.error});
+        return;
+      }
+      packed=checked.packed;
+    }
     let parsed=parseArgs(packed);
     if(parsed.error){refused.push({op:packed?.op,source:input,reason:parsed.error});return;}
     // A common wire mistake: a trait patch is put under the generic patch key.
@@ -814,6 +828,7 @@ export const settleGeneratedPoliticalEvent = (world,event,options={}) => {
       const args=parseArgs(entry.packed).args;
       return entry.packed.op==="set-government"&&args?.electionResolution?.outcome==="held"&&
         args.electionResolution.kind==="legislative"&&
+        !certifiedSlate(entry.source,result.before.get(entry.key))&&
         missingLegislativeElectionResult(result.before.get(entry.key),
           result.accepted.filter(peer=>peer.key===entry.key).map(peer=>peer.packed));
     });

@@ -126,6 +126,8 @@ import {
   normalizePoliticalActors,
   POLITICAL_ACTORS_SCHEMA_VERSION,
 } from "./politicalActors.js";
+import { normalizePoliticalRecords, normalizePoliticalOutcomes } from "./politicalDecisionRecords.js";
+import { normalizeElectionCalendar } from "./politicalElectionCalendar.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
 import { validateExplicitLegislativeEvent } from "./politicalLegislature.js";
@@ -3936,6 +3938,7 @@ export const normalizeEventEntry = (entry, index = 0) => {
     impacts: normalizeEventImpacts(entry.impacts, entry),
     // Native admission evidence, not an AI-writable political record.
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
+      ...(Array.isArray(entry.politicalOutcomes) ? { politicalOutcomes:normalizePoliticalOutcomes(entry.politicalOutcomes) } : {}),
     ...(entry.politicalOutcomeIncomplete === true && typeof entry.orderClaimEvidence?.polityKey === "string" &&
       Array.isArray(entry.orderClaimEvidence.actionIds) ? {orderClaimEvidence:{
         polityKey:entry.orderClaimEvidence.polityKey,
@@ -4688,6 +4691,8 @@ export const normalizeWorldState = (world) => {
       ? foldPoliticsIntoActors(nextWorld.politicalActors, formerPolitics)
       : normalizePoliticalActors(nextWorld.politicalActors),
     politicalSimulation: normalizePoliticalSimulationClock(nextWorld.politicalSimulation),
+    ...(Array.isArray(nextWorld.politicalRecords) ? { politicalRecords:normalizePoliticalRecords(nextWorld.politicalRecords) } : {}),
+    ...(nextWorld.politicalElectionCalendar ? { politicalElectionCalendar:normalizeElectionCalendar(nextWorld.politicalElectionCalendar) } : {}),
     institutions: normalizeInstitutions(nextWorld.institutions, normalizationContext.identityWorld, normalizationContext.identityIndex),
     powerStatus: normalizePowerStatus(nextWorld.powerStatus, normalizationContext.identityWorld, normalizationContext.identityIndex),
     actionSuggestions: normalizeActionSuggestions(nextWorld.actionSuggestions),

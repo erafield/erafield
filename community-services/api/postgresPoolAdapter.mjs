@@ -1,16 +1,23 @@
 // Trusted server-side adapter for a node-postgres-compatible Pool.
 // No credentials, pool creation, network configuration or public SQL surface.
 // Each callback owns one checkout; uncertain commits are never retried.
-export function createPostgresPoolAdapter(pool){
+export function createPostgresPoolAdapter(pool,mode='default'){
+ // Only fixed statements go over the simple-query protocol. Bind the
+ // role guard and the actual operation separately, on this same checkout.
+ if(!['default','reader','bridge','dependency'].includes(mode))throw Error('INVALID_TRANSACTION_MODE');
+ const begin=mode==='dependency'?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY':
+  'BEGIN ISOLATION LEVEL READ COMMITTED'+(mode==='reader'?' READ ONLY':'');
+ const setup=begin+"; SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s'; SET LOCAL idle_in_transaction_session_timeout = '20s'"+
+  (mode==='default'?'':'; SET LOCAL search_path = pg_catalog, pg_temp');
  if(!pool||typeof pool.connect!=='function')throw Error('INVALID_POSTGRES_POOL');
  async function transaction(run){
   if(typeof run!=='function')throw Error('INVALID_TRANSACTION_CALLBACK');
   const client=await pool.connect();
   let began=false, committing=false, destroy=false, active=false, failure=null, pending=null;
   try{
-   await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+   // A partial setup failure discards the connection before any callback.
+   await client.query(setup);
    began=true;
-   await client.query("SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s'; SET LOCAL idle_in_transaction_session_timeout = '20s'");
    active=true;
    const tx=Object.freeze({
     query(sql,args=[]){

@@ -162,6 +162,12 @@ test("event kinds route to redacted embeds, only stable case UUIDs and no mentio
     assert.deepEqual(body.allowed_mentions,{parse:[]});
     assert.deepEqual(body.embeds[0].fields.map(f=>f.name),["Subject","Creator","Staff","Version"]);
     assert.doesNotMatch(JSON.stringify(body),/private|everyone|redacted|@/);
+    const named=renderEvent({...row,scenarioTitle:"Fault Lines",scenarioOrdinal:1});
+    assert.deepEqual(named.embeds[0].fields.map(f=>[f.name,f.value]),[
+      ["Scenario","`Fault Lines`"],["Creator","`PlayerQA`"],["Staff","`StaffQA`"],["Version","1"]]);
+    const escaped=renderEvent({...row,scenarioTitle:"`\n<@123> @everyone \u202e**demo**",scenarioOrdinal:2});
+    assert.deepEqual(escaped.allowed_mentions,{parse:[]});
+    assert.doesNotMatch(escaped.embeds[0].fields[0].value,/[\n@<>\u202e]/);
     assert.throws(()=>renderEvent({...row,category:"account"}),/BAD_EVENT/);
   }
   for(const bad of [{category:"@everyone"},{channel:"log"},{caseId:"no"},{type:"unknown"}])

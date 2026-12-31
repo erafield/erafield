@@ -104,3 +104,58 @@ test('configuration is explicit and server never binds by construction',()=>{
  assert.throws(()=>createAlphaNodeReadServer({origin,handle(){}}),/INVALID_ALPHA_TLS_CONFIGURATION/);
  assert.throws(()=>createAlphaNodeReadServer({origin,handle(){},tls:{key:'fixture',cert:'fixture',rejectUnauthorized:false}}),/INVALID_ALPHA_TLS_CONFIGURATION/);
 });
+
+function productionExchange(url,index=1,extra={}){
+ const x=exchange({url,headers:['Host','alpha.invalid'],...extra});
+ x.req.socket.remoteAddress='192.0.2.'+index;
+ return x;
+}
+test('five simultaneous Community openings share public lists but isolate all five session checks',async()=>{
+ const urls=['/v1/workshop?q=&sort=new&limit=24&editorial=1','/v1/workshop/featured?editorial=1','/v1/flags?limit=12&v=2&page=0'];
+ let active=0,peak=0,calls=0;
+ const ingress=createAlphaNodeReadIngress({origin,production:true,async handle(r){
+  calls++;peak=Math.max(peak,++active);
+  await new Promise(resolve=>setTimeout(resolve,12));
+  active--;
+  return json({path:r.url,auth:r.headers.get('authorization')});
+ }});
+ const results=await Promise.all(Array.from({length:5},async(_,i)=>{
+  const reads=urls.map(url=>productionExchange(url,i+1));
+  const bearer='Bearer test.user.'+i;
+  reads.push(productionExchange('/v1/me/session',i+1,{headers:['Host','alpha.invalid','Authorization',bearer]}));
+  const responses=await Promise.all(reads.map(x=>x.call(ingress)));
+  for(const [j,res] of responses.entries()){
+   assert.equal(res.status,200);
+   assert.deepEqual(JSON.parse(res.body),{path:origin+(urls[j]??'/v1/me/session'),auth:j===3?bearer:null});
+  }
+  return responses.length;
+ }));
+ assert.equal(results.reduce((a,b)=>a+b),20);
+ assert.equal(peak,2);assert.equal(calls,8);
+ await productionExchange(urls[0]).call(ingress);
+ assert.equal(calls,9,'no completed server response retained');
+});
+test('a Workshop action waits for a flag transfer and runs only once',async()=>{
+ const hold=deferred(),calls=[];
+ const ingress=createAlphaNodeReadIngress({origin,production:true,contentRead:true,async handle(r){
+  calls.push(r.method);
+  if(r.method==='GET'){await hold.promise;return json({error:{code:'NOT_FOUND'}},404);}
+  return json({ok:true});
+ }});
+ const flag=productionExchange('/v1/flags/'+randomUUID()+'/image').call(ingress);
+ const click=productionExchange('/v1/workshop/actions',2,{method:'POST',headers:['Host','alpha.invalid','Authorization','Bearer '+token,'Content-Length','2','Content-Type','application/json']}).call(ingress);
+ assert.deepEqual(calls,['GET']);hold.resolve();
+ assert.equal((await flag).status,404);assert.equal((await click).status,200);
+ assert.deepEqual(calls,['GET','POST']);
+});
+test('queued disconnects, deadlines and capacity limits cannot dispatch extra work',async()=>{
+ const hold=deferred();let count=0;
+ const ingress=createAlphaNodeReadIngress({origin,production:true,deadlineMs:100,async handle(){count++;await hold.promise;return json({});}});
+ const players=Array.from({length:19},(_,i)=>productionExchange('/v1/me/session',i+1));
+ const all=players.map(x=>x.call(ingress));
+ assert.equal((await all.at(-1)).status,503);
+ players[3].req.aborted=true;players[3].req.emit('aborted');
+ await all[3];assert.equal(players[3].res.headersSent,false);
+ assert.equal((await all[2]).status,503);assert.equal(count,2);
+ await Promise.all(all.slice(2));hold.resolve();await Promise.all(all);assert.equal(count,2);
+});

@@ -89,3 +89,15 @@ test("a cached thumbnail cannot authorize a new copy after moderation",async()=>
  await assert.rejects(store.originalBase64(row(1)));
  assert.equal(calls,3);
 });
+
+test("a page of twelve cached flags opens with one disk read and no downloads",async()=>{
+ const saved=new Map(),reads=[];
+ const disk={read:async keys=>{reads.push(keys.length);return keys.map(k=>saved.get(k));},save:async entries=>{for(const entry of entries)saved.set(entry.key,entry);}};
+ const page=store=>Promise.all(Array.from({length:12},(_,i)=>get(store,i+1)));
+ await page(setup(async()=>image(),{disk}));assert.equal(saved.size,12);reads.length=0;
+ let downloads=0;
+ const store=setup(async()=>{downloads++;return image();},{disk});
+ assert.deepEqual(await page(store),Array(12).fill(url));
+ assert.deepEqual(reads,[12]);assert.equal(downloads,0);
+ await page(store);assert.deepEqual(reads,[12]);assert.equal(downloads,0);
+});

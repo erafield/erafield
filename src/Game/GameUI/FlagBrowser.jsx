@@ -3,6 +3,7 @@ import PublishFlag from "./PublishFlag.jsx";
 import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useEffect,useRef,useState} from "react";
 import {parsePublicCatalogueTarget,readPublicCatalogueResponse} from "../../../server/erafieldPublicCatalogueContract.js";
+import {communityBrowseCache} from "../../runtime/communityBrowseCache.js";
 import {communityFlagImages} from "../../runtime/communityFlagImages.js";
 
 import {flagQuery,uses,ideologies,governments,classifications,label} from "./flagCountries.js";
@@ -27,7 +28,7 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
   const [applied,apply]=useState({}),[rating,rate]=useState(false);
   const controller=useRef(null);
   const input=k=>({value:filters[k]||"",onChange:e=>set({...filters,[k]:e.target.value})});
-  async function search(criteria,n=0){
+  async function search(criteria,n=0,refresh=true){
     setFailedSearch(false);show(null);turn(n);set(criteria);apply(criteria);
     const {polity,...rest}=criteria;
     const params={...rest,country:polity?.key,q:rest.q?.trim(),tag:rest.tag?.trim().toLowerCase()};
@@ -35,26 +36,32 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     const current=controller.current=new AbortController();
     setRows([]);message("Searching community flags...");
     try {
-      let raw=flagQuery(params,n);
-      let target=parsePublicCatalogueTarget(raw);
-      let response=await read(raw,"application/json",current.signal);
-      if([400,404,422].includes(response.status)){
-        if(current.signal.aborted)return;
-        legacy(true);
-        if(n||Object.keys(params).some(k=>k!=="q"&&params[k])){
-          message("These filters need a newer catalogue. Reset filters to use basic search.");return;
+      const path=flagQuery(params,n);
+      const load=async signal=>{
+        let raw=path,target=parsePublicCatalogueTarget(raw);
+        let response=await read(raw,"application/json",signal);
+        const basic=[400,404,422].includes(response.status);
+        if(basic){
+          signal.throwIfAborted();
+          if(n||Object.keys(params).some(k=>k!=="q"&&params[k]))return {basic};
+          raw="/v1/flags?limit=12"+(params.q?"&q="+encodeURIComponent(params.q):"");
+          target=parsePublicCatalogueTarget(raw);response=await read(raw,"application/json",signal);
         }
-        raw="/v1/flags?limit=12"+(params.q?"&q="+encodeURIComponent(params.q):"");
-        target=parsePublicCatalogueTarget(raw);response=await read(raw,"application/json",current.signal);
-      }else if(!current.signal.aborted)legacy(false);
-      const {items}=await readPublicCatalogueResponse(response,location.origin+raw,target);
+        const {items}=await readPublicCatalogueResponse(response,location.origin+raw,target);
+        return {items,basic};
+      };
+      const {items,basic}=path===flagQuery({},0)
+        ?await communityBrowseCache.read(location.origin+path,current.signal,load,{refresh})
+        :await load(current.signal);
       if(current.signal.aborted)return;
+      legacy(basic);
+      if(!items){message("These filters need a newer catalogue. Reset filters to use basic search.");return;}
       message(items.length?"":"No matching community flags.");
       setRows(items);
 
     }catch{if(!current.signal.aborted){setFailedSearch(true);message("Community flags are unavailable. My flags and the designer work offline.");}}
   }
-  useEffect(()=>{search({});return()=>controller.current?.abort();},[]);
+  useEffect(()=>{search({},0,false);return()=>controller.current?.abort();},[]);
   const activity=verified&&!basic&&flagActions()?.activity;
   async function vote(row,stars){
     if(rating)return;
@@ -63,6 +70,7 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     try{
       const result=await activity(row.flagId,"rate",stars);
       if(result?.phase!=="committed")throw Error();
+      communityBrowseCache.clear();
       if(request===controller.current)message("Rating saved. Search again to refresh the average.");
     }catch{if(request===controller.current)message("Unable to rate this flag. You cannot rate your own work.");}
     finally{rate(false);}
@@ -91,7 +99,7 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     }catch{if(!signal.aborted)message("Could not verify this flag. Refresh the catalogue.");}
     finally{using.current=false;setChecking(false);}
   }
-  const refresh=()=>search(applied,page);
+  const refresh=()=>{communityBrowseCache.clear();return search(applied,page);};
   const refine=(key,value)=>search({...applied,[key]:value});
   return <>
     <form className="fs-tools fs-search" onSubmit={e=>{e.preventDefault();search(filters);}}>

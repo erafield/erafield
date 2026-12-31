@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-community-access", kind: "minor", channel: "beta", date: "2026-12-31",
+    banners: [{
+      title: "Community and Staff",
+      items: [
+        "Reopening Featured, Browse or Flags reuses recent listings for a minute. Use Search to get the latest results.",
+        "Staff can review a moderation decision while Community checks their access. Confirm waits for the check to finish.",
+        "If your account tools fail to load, choose Retry Community access without leaving the tab.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-living-atlas",
     kind: "major",
     date: "2026-12-31",

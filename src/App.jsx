@@ -1,6 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
+import { FirstDestination } from "./Game/GameUI/livingAtlas/journey.js";
 import { CONNECTED_WEB, PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
 import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
@@ -38,6 +39,7 @@ const WorldMap = lazy(() => import("./Game/Map/World.jsx"));
 // What the update brings, behind the vault door (Game/GameUI/updates/): loaded only when there is one to show.
 const UpdateNotice = lazy(() => import("./Game/GameUI/updates/UpdateNotice.jsx"));
 // The first-time setup (language, then theme), before the door: once a device.
+const SETUP_IN_PROGRESS = Object.freeze({ settingUp: true });
 const FirstSetup = lazy(() => import("./Game/GameUI/FirstSetup.jsx"));
 import LivingMosaicStartup from "./runtime/LivingMosaicStartup.jsx";
 import StartupScreen from "./runtime/StartupScreen.jsx";
@@ -293,7 +295,11 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
   // computer's own server in the desktop app (at most a second and a half).
   const menuReady = isReady && introComplete && door !== "deciding";
   const setupShown = menuReady && setupDue;
-  const setupDone = useCallback(() => setSetupDue(false), []);
+  const [firstDestination, setFirstDestination] = useState(null);
+  const setupDone = useCallback(target => {
+    if (PRIVATE_BUILD) setFirstDestination({ target, consume: () => setFirstDestination(null) });
+    setSetupDue(false);
+  }, []);
   // What the update brings is shown once the menu is ready and the door is open or opening; it is kept as shown the
   // moment it is shown, not when it is closed, so a page closed on it does not show it again.
   const noticeShown = menuReady && notice.updates.length > 0 && (door === "open" || parting);
@@ -327,6 +333,7 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
     )}
     </div>
     {menuReady && (
+      <FirstDestination.Provider value={setupShown ? SETUP_IN_PROGRESS : firstDestination}>
       <UI
       key={`ui-${activeGameId || "default"}`}
       isGlobeEnabled={isGlobeEnabled}
@@ -336,6 +343,7 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
       setIsTerrainEnabled={setIsTerrainEnabled}
       qaCommunityController={qaCommunityController} accountController={accountController}
       />
+      </FirstDestination.Provider>
     )}
     {noticeShown && !setupShown && (
       <Suspense fallback={null}>

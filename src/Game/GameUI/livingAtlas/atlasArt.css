@@ -1,0 +1,128 @@
+.ef-path-art {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 500 / 280;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ef-atlas-globe {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  border-radius: 50%;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.ef-atlas-globe:active { cursor: grabbing; }
+.ef-atlas-globe:focus-visible { outline: 2px solid var(--ef-accent, #dfc27e); }
+
+.ef-atlas-sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+  --ef-ink: .37;
+  --ef-rose: .38;
+  --ef-sparks: .46;
+  --ef-track: .48;
+}
+
+.ef-atlas-sky[data-variant="home"] {
+  --ef-ink: .42;
+  --ef-rose: .51;
+  --ef-sparks: .54;
+  --ef-track: .55;
+}
+
+.ef-atlas-sky[data-variant="wide"] {
+  --ef-ink: .77;
+  --ef-rose: .72;
+  --ef-sparks: .81;
+  --ef-track: .95;
+}
+
+.ef-atlas-sky > * {
+  position: absolute;
+  left: -8.5%;
+  top: -10%;
+  width: 117%;
+  height: 120%;
+  max-width: none;
+}
+
+.ef-atlas-coast {
+  opacity: var(--ef-ink);
+  animation: ef-atlas-coast 34s ease-in-out infinite alternate;
+}
+
+.ef-atlas-lines {
+  opacity: var(--ef-rose);
+  animation: ef-atlas-lines 44s ease-in-out infinite alternate;
+}
+
+.ef-atlas-stars {
+  opacity: var(--ef-sparks);
+  animation: ef-atlas-stars 32s linear infinite alternate;
+}
+
+.ef-atlas-routes, .ef-atlas-chart { opacity: var(--ef-track); }
+.ef-atlas-sky[data-still="true"] > * { animation-play-state: paused; }
+
+.ef-atlas-chart > i {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  left: -6px;
+  top: -6px;
+  border: 1px solid #d9ac6890;
+  border-radius: 50%;
+  outline: 1px solid #e6c58e38;
+  outline-offset: 5px;
+  color: #ffe1a3;
+}
+
+.ef-atlas-chart > i::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  clip-path: polygon(0 50%, 40% 40%, 50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%);
+  background: currentColor;
+}
+
+.ef-atlas-chart > i::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 50%;
+  width: 35px;
+  height: 2px;
+  background: #ebbc74ba;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+@keyframes ef-atlas-coast {
+  from { transform: translate(4%, 2%) rotate(2deg); }
+  to { transform: translate(-3%, -2%) rotate(-1.5deg); }
+}
+@keyframes ef-atlas-lines {
+  from { transform: translate(-2.2%, -.8%) rotate(-2.5deg); }
+  to { transform: translate(2%, 1%) rotate(3deg); }
+}
+@keyframes ef-atlas-stars {
+  from { transform: translate(4.5%, -3%); }
+  to { transform: translate(-4.5%, 3%); }
+}
+
+@media (max-width: 720px) {
+  .ef-atlas-sky { opacity: .7; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-atlas-sky > * { animation-play-state: paused; }
+}

@@ -1,0 +1,94 @@
+dialog.ef-practice {
+  --p-gap: clamp(.8rem,1.3vw,2rem);
+  --p-height: clamp(3.2rem,4.35vw,4.1rem);
+  --p-clear: calc(var(--p-gap) * 2 + var(--p-height));
+  width: 100%; max-width: none; height: 100%; max-height: none; margin: 0;
+  padding: 0; border: 0; background: var(--ef-bg);
+}
+.ef-practice::backdrop { background: var(--ef-bg); }
+.ef-practice h2:focus, .ef-practice h1:focus { outline: none; }
+.ef-practice-country, .ef-practice-time, .ef-practice-left, .ef-practice-right,
+.ef-practice-guide, .ef-practice-zoom, .ef-practice button.ef-practice-show {
+  position: absolute; display: flex; align-items: center;
+  background: var(--ef-bg); border: 1px solid var(--journey-line);
+  border-radius: 6px; box-shadow: 0 3px 18px #131c1c44;
+}
+.ef-practice-country, .ef-practice-time { top: var(--p-gap); min-height: var(--p-height); }
+.ef-practice-left, .ef-practice-right { bottom: var(--p-gap); min-height: var(--p-height); }
+.ef-practice-country, .ef-practice-left { inset-inline-start: var(--p-gap); }
+.ef-practice-time, .ef-practice-right { inset-inline-end: var(--p-gap); }
+.ef-practice-country { gap: .9rem; font: 600 1.4rem var(--journey-serif); padding-inline: 1rem .6rem; }
+.ef-practice .ef-first-tag { font-size: clamp(.66rem,.67vw,.88rem); letter-spacing: .12em; }
+.ef-practice-country .ef-first-tag { border-inline-start: 1px solid var(--ef-border); padding-inline-start: 1rem; }
+.ef-practice-time span, .ef-practice :is(.ef-practice-left,.ef-practice-time,.ef-practice-right) button {
+  display: inline-flex; gap: .6rem; align-items: center; padding-inline: 1.1rem; font-size: clamp(.84rem,.9vw,1.1rem);
+  min-height: var(--p-height); color: var(--ef-text);
+}
+.ef-practice-time span svg { color: var(--ef-accent); }
+.ef-practice button[data-next], .ef-practice button[data-next]:enabled:hover { background: var(--ef-accent); color: var(--ef-accent-ink); }
+.ef-practice button:not([data-next]):not(.ef-first-cta):enabled:hover { background: var(--ef-selection); }
+.ef-practice button:disabled { pointer-events: none; }
+.ef-practice button:focus-visible { outline-offset: -3px; }
+.ef-practice-zoom { bottom: var(--p-clear); inset-inline-start: var(--p-gap); flex-direction: column; }
+.ef-practice-zoom button, .ef-practice-country button, .ef-practice-title button { width: 2.45rem; height: 2.45rem; }
+.ef-practice button.ef-practice-show { top: var(--p-clear); inset-inline-end: var(--p-gap); padding: .6rem 1rem; }
+.ef-practice-guide {
+  top: var(--p-clear); inset-inline-end: var(--p-gap); max-height: calc(100% - var(--p-clear) * 2);
+  width: min(100% - 2 * var(--p-gap),clamp(24rem,31vw,36rem)); padding: clamp(1.1rem,1.5vw,2rem);
+  overflow-y: auto; overscroll-behavior: contain; flex-direction: column; align-items: stretch;
+  gap: clamp(.7rem,1.8vh,1.25rem); font-size: clamp(.92rem,1vw,1.15rem);
+}
+.ef-practice-guide > * { flex: 0 0 auto; }
+.ef-practice-guide[data-panel="1"], .ef-practice-guide[data-panel="2"] {
+  top: auto; bottom: var(--p-clear); inset-inline-end: auto; inset-inline-start: var(--p-gap);
+}
+.ef-practice-title, .ef-practice-who { display: flex; align-items: center; gap: .75rem; }
+.ef-practice-title button { margin-inline-start: auto; }
+.ef-practice-guide[data-panel] .ef-practice-title { padding-bottom: .65rem; border-bottom: 1px solid var(--ef-border); }
+.ef-practice-guide h2 { font-size: clamp(2rem,2.4vw,2.85rem); }
+.ef-practice-guide h3 { font-size: 1.9rem; }
+.ef-practice-guide p { color: var(--ef-text); line-height: 1.46; overflow-wrap: anywhere; }
+.ef-practice-guide small { font-size: .85em; line-height: 1.45; color: var(--journey-muted); }
+.ef-practice-guide .ef-practice-option {
+  background: var(--ef-surface); border: 1px solid var(--journey-line); justify-content: flex-start;
+  padding: 1em; gap: .8rem; color: var(--ef-text); text-align: start; font-size: 1em;
+}
+.ef-practice-option svg:last-child { margin-inline-start: auto; }
+.ef-practice-guide textarea {
+  width: 100%; border: 1px solid var(--journey-line); border-radius: 4px; background: var(--ef-surface);
+  color: var(--ef-text); padding: .8em; resize: vertical; font: inherit; user-select: text;
+}
+.ef-practice-guide textarea::placeholder { color: var(--ef-text-muted); }
+.ef-practice-memo { background: var(--ef-surface); padding: .85rem 1rem; border-inline-start: 2px solid var(--ef-accent); border-radius: 4px; }
+.ef-practice-memo p { margin-top: .5em; white-space: pre-wrap; user-select: text; }
+.ef-practice-memo button { color: var(--ef-accent); margin-block-start: .45rem; }
+.ef-practice-meter { display: flex; gap: 5px; }
+.ef-practice-meter i { flex: 1; background: var(--ef-border); height: 3px; }
+.ef-practice-meter i[data-lit] { background: var(--ef-accent); }
+.ef-practice-end {
+  display: flex; position: relative; align-items: center; justify-content: safe center; flex-direction: column;
+  text-align: center; height: 100%; padding: 2rem; overflow-y: auto; gap: 1.3rem;
+}
+.ef-practice-end p { max-width: 33em; font-size: clamp(1rem,1.15vw,1.4rem); }
+.ef-practice-end > div { display: flex; align-items: center; justify-content: center; gap: 1rem; flex-wrap: wrap; }
+.ef-practice-end > div > button:first-child { border: 1px solid var(--ef-border); background: var(--ef-surface); padding: .95rem 1.4rem; }
+@media (max-width: 850px) {
+  dialog.ef-practice { --p-gap: .55rem; --p-height: 2.85rem; --p-clear: calc(var(--p-gap) * 3 + var(--p-height) * 2); }
+  .ef-practice-country { inset-inline: var(--p-gap); justify-content: flex-start; }
+  .ef-practice-country button { margin-inline-start: auto; }
+  .ef-practice-time { top: calc(var(--p-height) + 2 * var(--p-gap)); inset-inline: var(--p-gap); justify-content: space-around; }
+  .ef-practice-guide { max-height: calc(100% - var(--p-clear) - var(--p-height) - var(--p-gap) * 2); }
+  .ef-practice-guide[data-panel="1"], .ef-practice-guide[data-panel="2"], .ef-practice-zoom { bottom: calc(var(--p-height) + 2 * var(--p-gap)); }
+  .ef-practice-time span, .ef-practice :is(.ef-practice-left,.ef-practice-time,.ef-practice-right) button { font-size: .76rem; gap: .28rem; padding-inline: .55rem; }
+  .ef-practice-time span svg, .ef-practice button svg:not(:first-child) { display: none; }
+}
+@media (max-width: 480px) {
+  .ef-practice-zoom { display: none; }
+  .ef-practice :is(.ef-practice-time,.ef-practice-left,.ef-practice-right) button svg { display: none; }
+  .ef-practice-left { max-width: 62%; }
+  .ef-practice-right { max-width: 34%; }
+  .ef-practice button { overflow-wrap: anywhere; }
+  .ef-practice-guide { padding: .9rem; }
+  .ef-practice-guide h2 { font-size: 1.8rem; }
+  .ef-practice-end { padding: 1.25rem; }
+}

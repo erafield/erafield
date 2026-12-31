@@ -418,6 +418,11 @@ import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild
 import AtlasIcon from "./AtlasIcon.jsx";
 import { AtlasCollection, AtlasLibraryDossier } from "./AtlasLibrary.jsx";
 import AtlasCover from "./AtlasCover.jsx";
+import { FirstDestination, readStill, storeStill } from "./livingAtlas/journey.js";
+import { AtlasSky } from "./livingAtlas/AtlasArt.jsx";
+import { AtlasHeader, AtlasHome, AtlasDesigner } from "./livingAtlas/AtlasMenu.jsx";
+const ReplaySetup = lazy(() => import("./FirstSetup.jsx"));
+const PracticeTurn = lazy(() => import("./livingAtlas/PracticeTurn.jsx"));
 import AtlasMandate from "./AtlasMandate.jsx";
 import { filterScenarioEra } from "./atlasLibraryModel.js";
 import "./atlasLibrary.css";
@@ -435,20 +440,26 @@ const MENU_RAIL_ICON = 17;
 const MENU_TILE_ICON = 24;
 
 // Compact utility rows at the foot of the rail.
-export function DesktopUpdateCheck() {
+export function DesktopUpdateCheck({ home = false }) {
   const [unavailable, setUnavailable] = useState(false);
   const api = globalThis.window?.erafieldDesktopUpdates;
-  if (typeof api?.check !== "function") return null;
+  const supported = typeof api?.check === "function";
+  if (!supported && !home) return null;
+  const previewHint = "Open the installed desktop app to check for updates.";
   const check = async () => {
+    if (!supported) { setUnavailable(true); return; }
     setUnavailable(false);
     try { if (!await api.check()) setUnavailable(true); }
     catch { setUnavailable(true); }
   };
   return <div className="ef-update-check">
-    <button className="oh-tap-row" data-oh-theme-nav="" style={railButtonStyle(false)} type="button" onClick={check} aria-keyshortcuts="Control+Shift+U">
+    <button className={home ? "la-update" : "oh-tap-row"} data-oh-theme-nav={home ? undefined : ""}
+      style={home ? undefined : railButtonStyle(false)} type="button" onClick={check}
+      onBlur={() => setUnavailable(false)} title={supported ? undefined : previewHint}
+      aria-keyshortcuts={supported ? "Control+Shift+U" : undefined}>
       <ButtonIcon kind="refresh" size={MENU_RAIL_ICON} /><span>Check for updates</span>
     </button>
-    {unavailable && <span role="alert">Update check unavailable. Try again.</span>}
+    {unavailable && <span role="status">{supported ? "Update check unavailable. Try again." : previewHint}</span>}
   </div>;
 }
 
@@ -2100,14 +2111,41 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     scenarios,
     selectedScenarioId,
   } = useLibraryState();
-  const [activeTab, setActiveTab] = useState("games");
+  const [activeTab, setActiveTab] = useState(PRIVATE_BUILD ? "home" : "games");
+  const firstDestination = React.useContext(FirstDestination);
+  const [journey, setJourney] = useState("");
+  const [paused,setPaused] = useState(readStill);
+  const setupOpen = firstDestination?.settingUp || journey === "replay";
+  const [gameInspectId,setGameInspectId] = useState(null);
+  const [scenarioInspectId,setScenarioInspectId] = useState(null);
+  const menuScroll = useRef(null);
+  const [worldIntent, setWorldIntent] = useState("");
   // Explicit disposable preview composition only. No ambient service, token or fetch.
   const [cabinetCloud,setCabinetCloud] = useState(null);
   const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
   const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!(globalThis.erafieldBackups || browserFor(accountController)?.backups)&&isErafieldAccountController(accountController);
   const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
   const backToLocalCampaigns=()=>setCabinetCloud(null);
-  const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
+  const selectLibraryTab = React.useCallback(tab => {
+    setGameInspectId(null); setScenarioInspectId(null); setWorldIntent("");
+    if (tab === "games") setCabinetCloud(null);
+    setActiveTab(tab);
+    if (menuScroll.current) menuScroll.current.scrollTop = 0;
+  }, []);
+  const followPath = React.useCallback(target => {
+    setPaused(readStill());
+    setJourney(target === "replay" || target === "practice" ? target : "");
+    if (target === "replay" || target === "practice") return;
+    if (target === "create" || target === "play") {
+      selectLibraryTab("scenarios"); setWorldIntent(target);
+    } else selectLibraryTab(target === "explore" ? "community" : "home");
+  }, [selectLibraryTab]);
+  useEffect(() => {
+    if (firstDestination?.target) { followPath(firstDestination.target); firstDestination.consume(); }
+  }, [firstDestination, followPath]);
+  useEffect(() => {
+    if (menuScroll.current) menuScroll.current.scrollTop = 0;
+  }, [activeTab, gameInspectId, scenarioInspectId, cabinetCloud]);
   useEffect(()=>cloudController?observeCommunityLocalImports(cloudController,()=>refreshLibraryCatalog({force:true})):undefined,[cloudController]);
   // The history of the game's updates, opened from the menu's mark (updates/UpdateHistory.jsx).
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -2123,8 +2161,6 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const [scenarioSort, setScenarioSort] = useState("recent");
   const [scenarioView, setScenarioView] = useState("all");
   const [scenarioEraFilter,setScenarioEraFilter] = useState("all");
-  const [gameInspectId,setGameInspectId] = useState(null);
-  const [scenarioInspectId,setScenarioInspectId] = useState(null);
   // The Lobbies tab's host settings, opened by its "Host a lobby" action.
   const [lobbyHosting, setLobbyHosting] = useState(false);
   const [menuOpen, setMenuOpenState] = useState(menuOpenDefault);
@@ -4334,7 +4370,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       setScenarioInspectId(id=>id===record.id?null:id);
     }
   };
-  const tabActions = activeTab === "games" && (cloudController || portableCloud) && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const showDesigner = PRIVATE_BUILD && worldIntent === "create" && activeTab === "scenarios" && !inspectedScenario;
+  const tabActions = activeTab === "home" ? [] : activeTab === "games" && (cloudController || portableCloud) && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     ...(PRIVATE_BUILD && ["games","scenarios"].includes(activeTab) ? [{
@@ -4342,10 +4379,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       run:()=>setSelection({kind:activeTab,records:activeTab==="games"?browsedGames:browsedScenarios})
     }] : []),
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
-    activeTab === "scenarios"
+    ...(!showDesigner ? [activeTab === "scenarios"
       ? { icon: "import", label: PRIVATE_BUILD ? "Import World" : "Import Scenario", phoneLabel: PRIVATE_BUILD ? "Import World" : "Import Scenario", run: () => importScenarioInputRef.current?.click() }
-      : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
-    ...(activeTab === "scenarios" ? [{ icon: "create", label: PRIVATE_BUILD ? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
+      : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() }] : []),
+    ...(activeTab === "scenarios" && !showDesigner ? [{ icon: "create", label: PRIVATE_BUILD ? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
     ...(activeTab === "games" && (cloudController || portableCloud) ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
     ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New game", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
   ];
@@ -5010,9 +5047,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           phone the pages are a row across the top, and the actions head the
           page by name. */}
       <Presence open={menuOpen}>
-        <div inert={debugOpen||undefined}
+        <div inert={debugOpen || setupOpen || undefined}
           className="oh-main-menu"
           data-atlas={PRIVATE_BUILD || undefined}
+          data-living={PRIVATE_BUILD ? activeTab : undefined}
           style={{
             background:
               "var(--oh-ui-bg, #0f0f11)",
@@ -5025,7 +5063,19 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             zIndex: 10046,
           }}
         >
-          {isMobile ? (
+          {PRIVATE_BUILD ? <>
+            <AtlasSky variant={activeTab === "home" ? "home" : "inner"} paused={paused || setupOpen || !!journey || !!editorDetails || settingsOpen || debugOpen || historyOpen || isMapEditorOpen}/>
+            <AtlasHeader tabs={MENU_TABS} current={activeTab} onTab={selectLibraryTab} onHistory={()=>setHistoryOpen(true)}
+              onSettings={onOpenSettings} onDebug={onOpenDebugConsole} onReplay={()=>followPath("replay")} onTour={()=>followPath("practice")}
+              paused={paused} onMotion={()=>{storeStill(!paused);setPaused(!paused);}} account={isMobile ? null : landingAccount}>
+              <ErafieldVersionStamp placement="rail"/>
+              {!isMobile && !PRIVATE_DESKTOP_BUILD && <BrowserSource placement="rail"/>}
+            </AtlasHeader>
+            {isMobile && <div className="ef-landing-identity">
+              {!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="mobile"/>}
+              {landingAccount}
+            </div>}
+          </> : isMobile ? (
             <div style={{ background: "var(--oh-ui-overlay-strong, rgba(15,15,17,0.92))", backdropFilter: "blur(14px)", borderBottom: "1px solid rgba(255,255,255,0.08)", flexShrink: 0 }}>
               <div
                 style={{
@@ -5073,8 +5123,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={selectLibraryTab} />
           )}
 
-          <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
-          {!isMobile && (
+          <div className={PRIVATE_BUILD ? "la-page" : undefined} style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
+          {activeTab !== "home" && (PRIVATE_BUILD || !isMobile) && (
             <div className="oh-menu-header" style={{ borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", flexShrink: 0 }}>
               <div
                 style={{
@@ -5091,7 +5141,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 }}
               >
                 <div className="oh-menu-heading"><h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
-                  {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
+                  {worldIntent === "play" && activeTab === "scenarios" && !scenarioInspectId ? "Choose a world" : MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
                 </h1>{activeTab==="games"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Resume your campaigns and revisit the histories you have shaped.":"Your campaigns, in one place"}</div>:activeTab==="scenarios"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Explore historical starting points, manage your scenarios, and begin a new campaign.":"Build worlds. Start new campaigns."}</div>:PRIVATE_BUILD&&activeTab==="community"?<div className="oh-menu-meta">Discover new histories, made by the community.</div>:null}</div>
                 <div className="oh-menu-header-actions" style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
                   {tabActions.map(({ icon, label, run, disabled, primary }) => (
@@ -5099,21 +5149,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <ButtonIcon kind={icon} /> {label}
                     </button>
                   ))}
-                  {landingAccount}
+                  {!PRIVATE_BUILD && landingAccount}
                 </div>
               </div>
             </div>
           )}
 
-          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity">
-            <span className="ef-landing-signature">A living world across time.</span>
-            {!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="mobile"/>}
-            {landingAccount}
-          </div>}
-          <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
+          <div className="oh-main-menu-scroll" ref={menuScroll} style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
-            {isMobile && (typeof onOpenSettings === "function" || typeof onOpenDebugConsole === "function" || tabActions.length > 0) && (
+            {!PRIVATE_BUILD && isMobile && (typeof onOpenSettings === "function" || typeof onOpenDebugConsole === "function" || tabActions.length > 0) && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(8.5rem, 1fr))", gap: "0.55rem", marginBottom: "1.25rem" }}>
                 {typeof onOpenSettings === "function" && (
                   <button className="oh-tap-row" onClick={onOpenSettings} style={touchFit({ ...themeButtonStyle, justifyContent: "center", minHeight: "2.5rem" }, touch)} type="button">
@@ -5134,18 +5179,24 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 ))}
               </div>
             )}
-            {activeTab !== "community" && activeTab !== "lobbies" && (
+            {activeTab !== "home" && activeTab !== "community" && activeTab !== "lobbies" && (
               <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id,{initialTab:"sharing"})} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
+            {showDesigner &&
+              <AtlasDesigner busy={isBusy} onDismiss={()=>setWorldIntent("")} onCreate={handleCreateScenario} onImport={()=>importScenarioInputRef.current?.click()} />}
+            {PRIVATE_BUILD && activeTab==="home" ? (
+              <AtlasHome game={continueGames[0]} loaded={loaded} busy={isBusy} paused={paused || setupOpen || !!journey || settingsOpen || debugOpen || historyOpen}
+                onDetails={id=>{selectLibraryTab("games"); setGameInspectId(id);}} onPath={followPath} onContinue={handleGameActivate}
+                updateCheck={PRIVATE_DESKTOP_BUILD && <DesktopUpdateCheck home/>}/>
+            ) : PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
             ) : activeTab === "community" ? (PRIVATE_BUILD ? (
-              <ErafieldCommunityPanel qaController={cloudController} localScenarios={scenarios} localGames={games} shellHosted headingProvided={!isMobile} accountController={PRIVATE_BUILD&&!qaCommunityController?accountController:null} onOpenScenarios={()=>selectLibraryTab("scenarios")} onOpenGames={()=>selectLibraryTab("games")} onCreateScenario={handleCreateScenario} createDisabled={isBusy} />
+              <ErafieldCommunityPanel qaController={cloudController} localScenarios={scenarios} localGames={games} shellHosted headingProvided={PRIVATE_BUILD || !isMobile} accountController={PRIVATE_BUILD&&!qaCommunityController?accountController:null} onOpenScenarios={()=>selectLibraryTab("scenarios")} onOpenGames={()=>selectLibraryTab("games")} onCreateScenario={handleCreateScenario} createDisabled={isBusy} />
             ) : (
               // The Community tab's browse grid has the library's template
               // (communityHub.jsx COMMUNITY_GRID_TEMPLATE), which cannot be
@@ -5176,7 +5227,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 </div>
               ) : (
                 <>
-                  {continueGames.length > 0 && (
+                  {!PRIVATE_BUILD && continueGames.length > 0 && (
                     <MenuRow description="Pick up exactly where you left off." icon="▶" title="Continue Playing" layout="continue">
                       {continueGames.map((game, index) => (
                         <GameCard resume={index === 0} onInspect={PRIVATE_BUILD ? setGameInspectId : undefined} inspected={game.id===gameInspectId} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
@@ -5305,6 +5356,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           </div>
         </div>
       </Presence>
+      {menuOpen && journey && <Suspense fallback={null}>
+        {journey === "replay" ? <ReplaySetup onDone={followPath}/> :
+          <PracticeTurn onExit={()=>followPath("home")} onPlay={()=>followPath("play")}/>}
+      </Suspense>}
       {menuOpen && historyOpen && (
         <Suspense fallback={null}>
           <UpdateHistory onClose={() => setHistoryOpen(false)} />

@@ -265,20 +265,44 @@ test("STATS8 desktop menu uses balanced themed page tiles and compact utilities"
   assert.doesNotMatch(rail, /#2bc1f3|rgba\(43, ?193, ?243/i);
 });
 
-test("each page has a header of its own on a wide screen: its name and its actions; a phone keeps the row of pages", () => {
+test("Living Atlas uses the current library and hands every path back to a real menu", () => {
+  const shell = fs.readFileSync(new URL("./livingAtlas/AtlasMenu.jsx", import.meta.url), "utf8");
+  assert.match(shell, /<nav className="la-tabs" aria-label="Main menu">/);
+  assert.match(shell, /aria-current=\{current===tab.id\?"page":undefined\} onClick=\{\(\)=>onTab\(tab.id\)\}/);
+  assert.match(source, /<AtlasHeader tabs=\{MENU_TABS\} current=\{activeTab\} onTab=\{selectLibraryTab\}/);
+  assert.match(source, /<AtlasHome game=\{continueGames\[0\]\}[^>]*\s+onDetails=\{id=>\{selectLibraryTab\("games"\); setGameInspectId\(id\);\}\} onPath=\{followPath\} onContinue=\{handleGameActivate\}/);
+  assert.match(shell, /onContinue\(game.id\)/);
+  assert.match(shell, /loaded \? <button[^>]+=>onPath\("practice"\)/);
+  assert.match(source, /if \(target === "create" \|\| target === "play"\) \{\s+selectLibraryTab\("scenarios"\); setWorldIntent\(target\);\s+\} else selectLibraryTab\(target === "explore" \? "community" : "home"\)/);
+  assert.match(source, /<AtlasDesigner .*onCreate=\{handleCreateScenario\} onImport=\{\(\)=>importScenarioInputRef.current\?\.click\(\)\}/);
+  assert.match(source, /<PracticeTurn onExit=\{\(\)=>followPath\("home"\)\} onPlay=\{\(\)=>followPath\("play"\)\}/);
+});
+
+test("desktop Home pairs Check for updates with the version and leaves More options free of duplicates", () => {
+  const shell = fs.readFileSync(new URL("./livingAtlas/AtlasMenu.jsx", import.meta.url), "utf8");
+  const header = source.slice(source.indexOf("<AtlasHeader "), source.indexOf("</AtlasHeader>"));
+  const home = source.slice(source.indexOf("<AtlasHome "), source.indexOf(") : PRIVATE_BUILD", source.indexOf("<AtlasHome ")));
+  assert.doesNotMatch(header, /DesktopUpdateCheck/);
+  assert.match(home, /updateCheck=\{PRIVATE_DESKTOP_BUILD && <DesktopUpdateCheck home\/>\}/);
+  assert.match(shell, /className="la-build">\s*<span [^>]+>[^<]*GAME_BUILD\.gameVersion[^<]*<\/span>\s*\{updateCheck\}/);
+  assert.match(source, /if \(!supported\) \{ setUnavailable\(true\); return; \}/);
+  assert.match(source, /await api\.check\(\)/);
+});
+
+test("the desktop and mobile menus keep page actions, navigation and shared resets", () => {
   const menu = source.slice(source.indexOf("{/* The Main Menu: a full page over everything in-game."), source.indexOf("<EditorDrawer"));
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
   assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onOpenDebugConsole=\{onOpenDebugConsole\} onTab=\{selectLibraryTab\} \/>/);
   assert.match(menu, /onClick=\{\(\) => selectLibraryTab\(tab\.id\)\}/);
-  assert.match(source, /const selectLibraryTab=tab=>\{setGameInspectId\(null\);setScenarioInspectId\(null\);if\(tab==="games"\)setCabinetCloud\(null\);setActiveTab\(tab\);\};/);
+  assert.match(source.replace(/\s/g,""), /constselectLibraryTab=React\.useCallback\(tab=>\{setGameInspectId\(null\);setScenarioInspectId\(null\);setWorldIntent\(""\);if\(tab==="games"\)setCabinetCloud\(null\);setActiveTab\(tab\);if\(menuScroll\.current\)menuScroll\.current\.scrollTop=0;/);
   assert.match(source, /observeCommunityLocalImports\(cloudController,\(\)=>refreshLibraryCatalog\(\{force:true\}\)\)/);
-  assert.match(menu, /<ErafieldCommunityPanel qaController=\{cloudController\} localScenarios=\{scenarios\} localGames=\{games\} shellHosted headingProvided=\{!isMobile\} accountController=\{PRIVATE_BUILD&&!qaCommunityController\?accountController:null\}/);
-  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
+  assert.match(menu, /<ErafieldCommunityPanel qaController=\{cloudController\} localScenarios=\{scenarios\} localGames=\{games\} shellHosted headingProvided=\{PRIVATE_BUILD \|\| !isMobile\} accountController=\{PRIVATE_BUILD&&!qaCommunityController\?accountController:null\}/);
+  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{worldIntent === "play" && activeTab === "scenarios" && !scenarioInspectId \? "Choose a world" : MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
   assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run, disabled, primary \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.
-  assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", flexShrink: 0 \}\}>/);
-  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| typeof onOpenDebugConsole === "function" \|\| tabActions\.length > 0\) && \(/);
+  assert.match(menu, /<\/> : isMobile \? \(\s+<div style=\{\{ background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", flexShrink: 0 \}\}>/);
+  assert.match(menu, /\{!PRIVATE_BUILD && isMobile && \(typeof onOpenSettings === "function" \|\| typeof onOpenDebugConsole === "function" \|\| tabActions\.length > 0\) && \(/);
   // The Lobbies page reads from the left edge like the others; the Community
   // page's controls stay together on the right of its help.
   const lobbies = fs.readFileSync(new URL("../../multiplayer/ui/LobbiesTab.jsx", import.meta.url), "utf8");

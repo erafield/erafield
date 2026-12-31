@@ -1,6 +1,7 @@
 // Renderer presentation only. The native IPC and service remain authoritative.
 // A pending write is never silently repeated with a new request identity.
 import {isErafieldAccountController} from './erafieldAccountController.js';
+import {communityBrowseCache} from './communityBrowseCache.js';
 import {browserPublishedCoverStore} from './erafieldPublishedCoverStore.js';
 const controllers=new WeakMap(),scopes=new WeakMap();
 // Presentation scope only. Native authority remains independently checked.
@@ -79,8 +80,27 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   view=Object.freeze({busy:busy||transfer,pending:pending?Object.freeze({operation:pending.input?.operation??'previous session',requestId:requestId(pending.input)??null,canReplay:!!requestId(pending.input)&&pending.checked,canCheck:!!pending.input}):null,notice,revision});
   for(const f of [...listeners])try{f();}catch{/* Notify remaining activity subscribers. */}
  };
+ // Short-lived presentation data only, scoped to this controller and
+ // authority. Never serve a command, Staff read or reconciliation from it.
+ const details=new Map();
+ let detailEpoch=0;
+ function clearDetails(){detailEpoch++;details.clear();}
+ async function detail(kind,input,initial){
+  const key=JSON.stringify([kind,input]),scope=getWorkshopAccountScope(controller);
+  if(disposed||scope!==prior||pending||busy||transfer||!valid(scope))return call(kind,input);
+  const known=details.get(key);
+  if(initial&&known&&performance.now()<known.until)return structuredClone(known.reply);
+  details.delete(key);
+  const epoch=detailEpoch;
+  const reply=await call(kind,input);
+  if(!disposed&&epoch===detailEpoch&&scope===getWorkshopAccountScope(controller)&&reply.phase==='accepted'){
+   details.set(key,{reply:structuredClone(reply),until:performance.now()+30000});
+   while(details.size>36)details.delete(details.keys().next().value);
+  }
+  return reply;
+ }
  const unsubscribe=controller.subscribe(()=>{
-  const next=getWorkshopAccountScope(controller);if(next===prior)return;prior=next;generation++;invalidatePublications();
+  const next=getWorkshopAccountScope(controller);if(next===prior)return;prior=next;generation++;clearDetails();invalidatePublications();
   if(pending){pending={input:null,kind:null,checked:false,snapshot:null};notice='An operation from the previous session remains unconfirmed. Verify the current account and load its current state before submitting a new change.';}
   emit();
  });
@@ -107,6 +127,7 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
    else if(!r||typeof r.phase!=='string')r=result(mut?'outcome_unknown':'unavailable');
   }catch{r=result(mut?'outcome_unknown':'unavailable');}
   finally{busy=false;readDone=null;release?.();}
+  if(mut&&['accepted','outcome_unknown'].includes(r.phase)){clearDetails();communityBrowseCache.clear();}
   if(!disposed){
    if(mut&&['withdraw','editListing'].includes(input.operation)&&['accepted','outcome_unknown'].includes(r.phase)){
     // Metadata edits and withdrawal can change public artwork without changing the version.
@@ -154,6 +175,10 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   let input;
   try{input=structuredClone({operation:'community',payload});}catch{return Promise.resolve({ok:false,code:'invalid_input'});}
   const run=async()=>{
+   // A passive detail read may take longer than the old five-second
+   // deadline. Its own transport already has a deadline. Let the next
+   // Community operation run before another automatic detail read starts.
+   if(readDone&&!transfer)await readDone;
    if(busy||transfer)await new Promise(resolve=>{
     const finish=()=>{clearTimeout(timer);listeners.delete(check);resolve();};
     const check=()=>{if(!busy&&!transfer||mine!==generation)finish();};
@@ -171,10 +196,11 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
  const api=Object.freeze({
   community,
   withTransfer,savedScenariosEnabled,staffEnabled:!!staff,getSnapshot:()=>view,subscribe(f){if(disposed||typeof f!=='function')return ()=>{};listeners.add(f);return()=>listeners.delete(f);},
-  getPublicationSnapshot:()=>getWorkshopAccountScope(controller)===prior?publications:emptyPublications,subscribePublications(f){if(disposed||typeof f!=='function')return ()=>{};publicationListeners.add(f);return()=>publicationListeners.delete(f);},readOwnPublications,invalidatePublications,
-  action:v=>call('action',v),reviews:v=>call('reviews',v),staff:v=>call('staff',v),recheck,
+  getPublicationSnapshot:()=>getWorkshopAccountScope(controller)===prior?publications:emptyPublications,subscribePublications(f){if(disposed||typeof f!=='function')return ()=>{};publicationListeners.add(f);return()=>publicationListeners.delete(f);},readOwnPublications,invalidatePublications(){communityBrowseCache.clear();invalidatePublications();},
+  action:(v,initial=false)=>['state','ownReview'].includes(v?.operation)?detail('action',v,initial):call('action',v),
+  reviews:(v,initial=false)=>detail('reviews',v,initial),staff:v=>call('staff',v),recheck,
   replay(){const p=pending;return requestId(p?.input)&&p.checked&&p.snapshot===getWorkshopAccountScope(controller)?call(p.kind,p.input,{replay:true}):Promise.resolve(result('unavailable'));},
-  dispose(){if(disposed)return;disposed=true;generation++;pending=null;notice=null;unsubscribe();listeners.clear();invalidatePublications();publicationListeners.clear();controllers.delete(controller);}
+  dispose(){if(disposed)return;disposed=true;generation++;pending=null;notice=null;unsubscribe();clearDetails();listeners.clear();invalidatePublications();publicationListeners.clear();controllers.delete(controller);}
  });
  controllers.set(controller,api);return api;
 }

@@ -81,8 +81,19 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
  try{
   await guard.check();
   for(const k of selected){
-   const p=new Pool({host,port:5432,database:'postgres',user:roles[k]+'.'+project,password:config.passwords[k],ssl:{ca:config.ca,rejectUnauthorized:true,servername:host},max:1,connectionTimeoutMillis:10000,idleTimeoutMillis:1000,query_timeout:25000,application_name:'erafield_production_'+k});
-   pools.set(k,p);p.on('error',()=>{unhealthy=true;});
+   // Keep the existing single connection per role across menu navigation.
+   const idleTimeoutMillis=['catalogue','session','social','community','delivery','dependency','profile'].includes(k)?30000:1000;
+   const p=new Pool({host,port:5432,database:'postgres',user:roles[k]+'.'+project,password:config.passwords[k],ssl:{ca:config.ca,rejectUnauthorized:true,servername:host},max:1,connectionTimeoutMillis:10000,idleTimeoutMillis,query_timeout:25000,application_name:'erafield_production_'+k});
+   pools.set(k,p);
+   p.on('error',(error,client)=>{
+    // pg-pool removes a disconnected idle client before emitting. The
+    // next checkout still runs its role guard. Never replay a transaction.
+    if(client&&error?.client===client){
+     console.warn('Community database idle connection was discarded.');
+     return;
+    }
+    unhealthy=true;
+   });
   }
   const authFetch=(input,init)=>{
    const r=new Request(input,init),u=new URL(r.url);

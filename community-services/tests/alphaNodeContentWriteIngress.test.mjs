@@ -100,3 +100,18 @@ test('reserve and attempt routes are fixed; nonwriter reads still strip public b
  assert.throws(()=>createAlphaNodeReadIngress({origin,handle(){},contentWriter:true}),/INVALID_ALPHA_INGRESS/);
  assert.throws(()=>createAlphaNodeReadIngress({origin,handle(){},contentWriter(){},writeDeadlineMs:55001}),/INVALID_ALPHA_INGRESS/);
 });
+
+test('one publication can wait behind a flag without reading its body or dispatching twice',async()=>{
+ const gate=deferred();let writes=0;
+ const ingress=createAlphaNodeReadIngress({origin,production:true,ordinaryWorkshop:true,contentRead:true,
+  handle:async()=>{await gate.promise;return json({},404);},
+  contentWriter:async r=>{writes++;assert.equal(await r.text(),'test');return json({ok:true});}});
+ const send=x=>{x.req.socket.remoteAddress='192.0.2.1';return x.call(ingress);};
+ const image=send(exchange({url:'/v1/flags/'+randomUUID()+'/image',method:'GET',headers:['Host','alpha.invalid'],body:[]}));
+ const url='/v1/workshop/publications/'+id+'/package',first=exchange({url}),other=exchange({url});
+ const queued=send(first);
+ assert.equal((await send(other)).status,503);
+ assert.equal(first.pulls(),0);assert.equal(other.pulls(),0);assert.equal(writes,0);
+ gate.resolve();await image;
+ assert.equal((await queued).status,200);assert.equal(writes,1);
+});

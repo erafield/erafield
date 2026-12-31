@@ -42,7 +42,7 @@ function fakePool(){
  const instances=[];let completed=false;
  class Pool{
   constructor(options){this.options=options;this.closed=false;instances.push(this);}
-  on(){}
+  on(name,listener){if(name==='error')this.idleError=listener;}
   async end(){this.closed=true;}
   async connect(){return {release(){},async query(sql,args=[]){
    if(sql.trimStart().startsWith('WITH r AS'))return {rows:[{ok:true}]};
@@ -71,12 +71,17 @@ test('ordinary accounts runtime opens only 3 exact pools, canonical profile and 
  try{
   assert.equal(r.contentRead,false);assert.equal(r.contentWriter,null);
   assert.equal(f.instances.length,3);assert.ok(f.instances.every(p=>p.options.max===1&&p.options.ssl.rejectUnauthorized&&p.options.user.endsWith('.dojiwnpjggufhpimpzmz')));
+  const client={};
+  assert.ok(f.instances.every(p=>p.options.idleTimeoutMillis===30000));
+  f.instances[0].idleError(Object.assign(Error('idle transport'),{client}),client);
   assert.equal((await r.handle(req('/v1/me/session'))).status,401);
   assert.deepEqual(await (await r.handle(req('/v1/me/profile'))).json(),{schemaVersion:1,phase:'profile_required'});
   assert.equal((await r.handle(req('/v1/me/profile','POST',{username:'New_Player'}))).status,200);
   assert.equal((await (await r.handle(req('/v1/me/session'))).json()).accountId,accountId);
   assert.equal((await r.handle(req('/v1/workshop'))).status,200);
   assert.equal((await r.handle(req('/v1/workshop/rating','PUT',{}))).status,404);
+  f.instances[0].idleError(Error('unattributed failure'));
+  assert.equal((await r.handle(req('/v1/workshop'))).status,503);
  }finally{await r.close();}
  assert.ok(f.instances.every(p=>p.closed));
  assert.equal((await r.handle(req('/v1/me/profile'))).status,503);

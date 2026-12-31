@@ -102,3 +102,41 @@ test('production ingress representative byte sizes, burst admission and rate cei
  for(let i=0;i<40;i++)assert.equal(await hit('192.0.2.9'),200);assert.equal(await hit('192.0.2.9'),429);
  for(let i=1;i<=5;i++)for(let j=0;j<40;j++)assert.equal(await hit('198.51.100.'+i),200);assert.equal(await hit('203.0.113.1'),429);
 });
+
+function preview(flush=true){
+ const x=exchange(flag,{headers:['Host','alpha.invalid'],flush});
+ x.req.socket.remoteAddress='192.0.2.1';
+ return x;
+}
+test('concurrent players share one verified flag read, flush in order and recheck later',async()=>{
+ let calls=0;
+ const ingress=createAlphaNodeReadIngress({origin,production:true,contentRead:true,async handle(){
+  calls++;return calls===1?binary('image/png'):json({error:{code:'NOT_FOUND'}},404);
+ }});
+ const first=preview(false),second=preview(false),third=preview();
+ const pending=[first,second,third].map(x=>x.call(ingress));
+ await first.completed;
+ assert.equal(calls,1);assert.equal(second.res.headersSent,false);
+ first.res.finish();await second.completed;assert.equal(third.res.headersSent,false);
+ second.res.finish();
+ for(const r of await Promise.all(pending)){
+  assert.equal(r.status,200);assert.deepEqual(r.body,bytes);
+  assert.equal(r.headers['X-Content-SHA256'],sha256);assert.equal(r.headers['Set-Cookie'],undefined);
+ }
+ assert.equal((await preview().call(ingress)).status,404);assert.equal(calls,2);
+});
+test('a failed flag integrity check never sends the bytes to a waiting viewer',async()=>{
+ let calls=0;
+ const ingress=createAlphaNodeReadIngress({origin,production:true,contentRead:true,async handle(){
+  calls++;return binary('image/png',{'X-Content-SHA256':'b'.repeat(64)});
+ }});
+ const responses=await Promise.all([preview().call(ingress),preview().call(ingress)]);
+ assert.deepEqual(responses.map(r=>r.status),[503,503]);assert.equal(calls,1);
+});
+test('a stalled second flag socket releases its reservation on the original deadline',async()=>{
+ const ingress=createAlphaNodeReadIngress({origin,production:true,deadlineMs:100,contentRead:true,async handle(){return binary('image/png');}});
+ const second=preview(false);
+ const responses=await Promise.all([preview().call(ingress),second.call(ingress),preview().call(ingress)]);
+ assert.equal(second.res.destroyed,true);assert.equal(responses[2].status,503);
+ assert.equal((await preview().call(ingress)).status,200);
+});

@@ -20,23 +20,29 @@ export async function readCatalogueWithRetry({origin,request,raw,signal,timeoutM
  const once=async()=>{if(deadline.aborted)throw deadline.reason;const response=await request(new Request(url,{method:"GET",headers:{Accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:deadline}));return readPublicCatalogueResponse(response,url,target);};
  try{return await once();}catch(e){if(e?.code!==unavailable||deadline.aborted)throw e;await retryDelay(deadline);return once();}
 }
-export function createPublicCatalogueController({origin,desktop=false,web=false,request,coverStore=null,editorial=false,showFeatured=true}={}){
+export function createPublicCatalogueController({origin,desktop=false,web=false,request,coverStore=null,editorial=false,showFeatured=true,browseCache=null}={}){
  if(!publicCatalogueOriginAllowed({origin,desktop,web})||typeof request!=="function"||coverStore!==null&&typeof coverStore?.prime!=="function")throw Error("INVALID_PUBLIC_CATALOGUE_CONFIGURATION");
  let state=initial(),generation=0,abort=null,disposed=false;
  const listeners=new Set();
  const emit=patch=>{state=Object.freeze({...state,...patch});for(const l of [...listeners])try{l();}catch{/* Isolate a failing subscriber from catalogue state. */}return state;};
  const begin=()=>{generation++;abort?.abort();abort=new AbortController();return {mine:generation,signal:abort.signal};};
  const current=mine=>!disposed&&mine===generation;
- async function call(raw,signal){
+ async function call(raw,signal,refresh=true){
+  // Only the three fixed public landing requests may outlive their views.
+  const read=path=>{
+   const load=s=>readCatalogueWithRetry({origin,request,raw:path,signal:s});
+   const landing=raw==="/v1/workshop?q=&sort=new&limit=24"||raw==="/v1/workshop/featured";
+   return browseCache&&landing?browseCache.read(origin+path,signal,load,{refresh}):load(signal);
+  };
   // Only a validated unsupported-query response can negotiate an older gateway.
   if(editorial){
    const path=raw+(raw.includes("?")?"&":"?")+"editorial=1";
-   try{return await readCatalogueWithRetry({origin,request,raw:path,signal});}
+   try{return await read(path);}
    catch(e){if(signal.aborted||e.code!=="INVALID_QUERY")throw e;editorial=false;}
   }
-  return readCatalogueWithRetry({origin,request,raw,signal});
+  return read(raw);
  }
- async function search(input=defaults){
+ async function search(input=defaults,{refresh=true}={}){
   if(disposed)return state;
   const {mine,signal}=begin();
   let q,raw;
@@ -49,7 +55,7 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
   }catch{return emit({phase:"unavailable",busy:null,workshop:null,featured:Object.freeze([]),creatorProfile:null,workshopError:"INVALID_CATALOGUE_QUERY"});}
   emit({phase:"loading",busy:"workshop",workshop:null,featured:Object.freeze([]),workshopQuery:q,workshopError:null,featuredError:false,featuredPending:showFeatured&&!q.q&&!q.category,creatorProfile:null,socialError:null});
   let results;
-  try{results=await call(raw,signal);}catch{if(!current(mine))return state;return emit({phase:"unavailable",busy:null,workshopError:unavailable,featuredPending:false,featured:Object.freeze([])});}
+  try{results=await call(raw,signal,refresh);}catch{if(!current(mine))return state;return emit({phase:"unavailable",busy:null,workshopError:unavailable,featuredPending:false,featured:Object.freeze([])});}
   if(!current(mine))return state;
   // Only validated listings gate interaction. Visible covers join the first
   // batch in the shared store. Keep the optional shelf off the critical path.
@@ -61,7 +67,7 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
   if(!showFeatured||!current(mine)||q.q||q.category)return state;
   // Prioritize the curated covers over the gallery without blocking search results.
   try{
-   const {items}=await call("/v1/workshop/featured",signal);
+   const {items}=await call("/v1/workshop/featured",signal,refresh);
    if(!current(mine))return state;
    emit({featured:items,featuredPending:false});
   }catch{if(current(mine))emit({featuredError:true,featuredPending:false});}

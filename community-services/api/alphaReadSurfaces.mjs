@@ -54,11 +54,9 @@ SELECT coalesce((
 ),false) AS ok
 `;
 function guardedReader(pool,role){
- const db=createPostgresPoolAdapter(pool);
+ const db=createPostgresPoolAdapter(pool,'reader');
  return Object.freeze({query(sql,args=[]){
   return db.transaction(async tx=>{
-   await tx.query('SET TRANSACTION READ ONLY');
-   await tx.query("SET LOCAL search_path = pg_catalog, pg_temp");
    const check=await tx.query(guard,[role.login,role.group,role.catalogue]);
    if(check.rows.length!==1||check.rows[0]?.ok!==true)throw Error('UNSAFE_RUNTIME_DATABASE_ROLE');
    return tx.query(sql,args);

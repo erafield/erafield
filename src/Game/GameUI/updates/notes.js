@@ -57,6 +57,46 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-living-atlas",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    edition: { label: "Beta" },
+    banners: [{
+      theme: "livingAtlas",
+      title: "The Living Atlas",
+      lead: "It's January 2016. You've invited Estonia to Riga for talks. What should your foreign ministry put on the agenda?",
+      sections: [
+        {
+          heading: "Your first week", icon: "people", symbol: "people",
+          summary: "Lead Latvia through an optional guided turn with scripted replies, entirely offline.",
+          items: [
+            "Consult your advisor, invite Estonia to Riga and queue a government action.",
+            "Advance one week to see how the talks unfold.",
+            "To revisit the introduction, open More options and choose Replay setup.",
+          ],
+        },
+        {
+          heading: "Back to your campaign", icon: "map", symbol: "charter",
+          summary: "Resume your campaign from Home or open Games to choose another save.",
+          items: [
+            "Drag the globe on Home to turn it, or use the arrow keys while the globe is selected.",
+            "Choose New campaign to open Worlds, then pick a starting point for your next game.",
+            "On desktop, choose Check for updates next to the version number at the bottom of Home.",
+          ],
+        },
+        {
+          heading: "Make a world", icon: "flag", symbol: "letter",
+          summary: "Create a world of your own or discover one in Community.",
+          items: [
+            "Open World Designer to create a world, import one or edit one you own.",
+            "Visit Featured in Community for staff picks, or open Flags to find a design for your country.",
+          ],
+        },
+      ],
+    }],
+  },
+  {
     id: "2026-12-armistices", kind: "minor", channel: "beta", date: "2026-12-31",
     banners: [{
       title: "Armistices and scenario tools",

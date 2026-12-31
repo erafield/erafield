@@ -1,185 +1,189 @@
 /*! Open Historia — the first-time setup © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Shown once a device, before the vault door: on a new install, and the first
-// time a device runs a build that has it (the owner, 2026-11-05: "a first time
-// setup where you pick your language and it says the words Hello Welcome
-// cycling through different languages and then once you select your language
-// the next page is for you to select your theme and then after that it goes
-// away and shows you the vault door"). App.jsx mounts it;
-// runtime/firstSetupDue.js says whether it is owed.
-//
-// The language is applied where it is picked (runtime/translator.js
-// switchLanguage): one with a translation model asks to download it first, and
-// the theme page is then already in that language. Each theme is applied as it
-// is picked (runtime/uiTheme.js), and the setup itself is drawn in the theme's
-// colours, so the choice is seen at once.
-//
-// The website's demo picks no theme (runtime/websiteBuild.js): its setup is the
-// language page alone, and gives onto the menu.
-
-import React, { useEffect, useMemo, useRef, useState } from "react";
+// The app owns the startup gate. A destination is sent just once, after the
+// language/model consent flow, so an imported profile remains authoritative.
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { rememberFirstSetup } from "../../runtime/firstSetupDue.js";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { GREETINGS } from "../../runtime/greetings.js";
 import { DEFAULT_LANGUAGE, getStoredLanguage, getUiLanguageOptions, isRtlLanguage } from "../../runtime/i18n.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { switchLanguage } from "../../runtime/translator.js";
 import { uiThemeChoices, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
-import "./firstSetup.css";
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import OpenHistoriaImport from "./OpenHistoriaImport.jsx";
+import "./firstSetup.css";
+import { AtlasSky, AtlasGlobe } from "./livingAtlas/AtlasArt.jsx";
+import { JourneyIcon, PathPage, ThemePreview, useAtlasMotion } from "./livingAtlas/FirstJourney.jsx";
 
-const GREETING_MS = 4400;
-
-// What the Default (Original) card shows: the interface's own greys.
 const ORIGINAL_COLORS = { background: "#131315", surface: "#232327", accent: "#D4D4D8" };
+const SetupState = React.createContext(null);
 
-const stillWanted = () => {
-  let system = false;
-  try {
-    system = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
-  } catch {
-    system = false;
-  }
-  return reduceMotionEnabled() || system;
-};
-
-const Greeting = ({ still }) => {
+function Greeting({ still }) {
   const [at, setAt] = useState(0);
   useEffect(() => {
     if (still) return undefined;
-    const timer = setInterval(() => setAt((value) => (value + 1) % GREETINGS.length), GREETING_MS);
+    const timer = setInterval(() => setAt(i => (i + 1) % GREETINGS.length), 4400);
     return () => clearInterval(timer);
   }, [still]);
   const shown = GREETINGS[at];
   return (
     <div className="oh-setup-greeting" data-no-translate aria-hidden="true">
-      <div key={shown.code} className="oh-setup-greeting-words" dir={isRtlLanguage(shown.code) ? "rtl" : "ltr"} lang={shown.code}>
-        <span className="oh-setup-hello">{shown.hello}</span>
-        <span className="oh-setup-welcome">{shown.welcome}</span>
-      </div>
+      <span key={shown.code} lang={shown.code} dir={isRtlLanguage(shown.code) ? "rtl" : "ltr"}>
+        {shown.hello} · {shown.welcome}
+      </span>
     </div>
   );
-};
+}
 
-const Steps = ({ step }) => (
-  <div className="oh-setup-steps" aria-hidden="true">
-    <span data-on={step === 0 || undefined} />
-    <span data-on={step === 1 || undefined} />
-  </div>
-);
+function Steps({ step }) {
+  return (
+    <ol className="ef-first-steps" aria-label="Setup progress">
+      {["Welcome", "Appearance", "Your path"].map((name, i) =>
+        <li key={name} aria-current={i === step ? "step" : undefined}><i>0{i + 1}</i>{name}</li>)}
+    </ol>
+  );
+}
 
-const LanguagePage = ({ onChosen }) => {
-  const [current, setCurrent] = useState(getStoredLanguage);
-  const [busy, setBusy] = useState("");
-  const still = useMemo(() => stillWanted(), []);
+function LanguagePage({ onChosen }) {
+  const { still, busy, setBusy } = useContext(SetupState);
   const options = useMemo(() => getUiLanguageOptions(), []);
-
-  const choose = async (code) => {
+  const [current, setCurrent] = useState(() => getStoredLanguage() || DEFAULT_LANGUAGE);
+  const [failed, setFailed] = useState(false);
+  const choose = async code => {
     if (busy) return;
-    setBusy(code);
+    setBusy(true);
+    setFailed(false);
     try {
       const shown = await switchLanguage(code);
-      setCurrent(getStoredLanguage());
+      setCurrent(getStoredLanguage() || DEFAULT_LANGUAGE);
       if (shown === code) onChosen();
+    } catch {
+      setFailed(true);
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   };
 
   return (
-    <div className="oh-setup-page">
-      <Greeting still={still} />
-      <h1 className="oh-setup-title">Choose your language</h1>
-      <OpenHistoriaImport onboarding onDone={hasLanguage => {
-        if (hasLanguage) onChosen();
-        else setCurrent(getStoredLanguage());
-      }} />
-      <div className="oh-setup-languages" role="group" aria-label="Language">
-        {options.map((option) => (
-          <button
-            key={option.code}
-            type="button"
-            className="oh-setup-language"
-            aria-pressed={current === option.code || (option.code === DEFAULT_LANGUAGE && !current)}
-            aria-busy={busy === option.code || undefined}
-            disabled={Boolean(busy) && busy !== option.code}
-            onClick={() => choose(option.code)}
-            lang={option.code}
-            data-no-translate
-          >
-            <span className="oh-setup-language-native" dir={isRtlLanguage(option.code) ? "rtl" : "ltr"}>{option.native}</span>
-            {option.native !== option.name && <span className="oh-setup-language-name">{option.name}</span>}
-          </button>
-        ))}
+    <div className="ef-first-welcome">
+      <div className="ef-first-copy">
+        <Greeting still={still} />
+        <h1>A living world<br /><em>across time.</em></h1>
+        <p>Lead a country, design a scenario or discover a world someone else imagined.</p>
+        <div className="ef-first-lang">
+          <label htmlFor="ef-first-language">Choose your language</label>
+          <div className="ef-first-select">
+            <JourneyIcon name="globe" />
+            <select id="ef-first-language" value={current} data-no-translate disabled={busy}
+              onChange={event => setCurrent(event.target.value)}>
+              {options.map(o => (
+                <option key={o.code} value={o.code} lang={o.code} dir={isRtlLanguage(o.code) ? "rtl" : "ltr"}>
+                  {o.native || o.name}
+                </option>
+              ))}
+            </select>
+            <JourneyIcon name="down" />
+          </div>
+          <button type="button" className="ef-first-cta" disabled={busy} aria-busy={busy}
+            onClick={() => choose(current)}>Begin <JourneyIcon name="arrow" /></button>
+        </div>
+        {failed && <p role="alert">Could not apply that language. Please try again.</p>}
+        <OpenHistoriaImport onboarding onDone={hasLanguage => {
+          if (hasLanguage) onChosen();
+          else setCurrent(getStoredLanguage() || DEFAULT_LANGUAGE);
+        }} />
       </div>
+      <div className="ef-first-orbit"><AtlasGlobe paused={still} longitude={21} latitude={25} /></div>
     </div>
   );
-};
+}
 
-const ThemeSample = ({ colors }) => (
-  <div className="oh-setup-sample" style={{ "--s-bg": colors.background, "--s-surface": colors.surface, "--s-accent": colors.accent }} aria-hidden="true">
-    <div className="oh-setup-sample-rail"><span /><span /><span /></div>
-    <div className="oh-setup-sample-main">
-      <div className="oh-setup-sample-bar" />
-      <div className="oh-setup-sample-cards"><span /><span /></div>
-      <div className="oh-setup-sample-button" />
-    </div>
-  </div>
-);
-
-const ThemePage = ({ onBack, onDone }) => {
+function ThemePage({ onAdvance }) {
   const theme = useUiTheme();
   const choices = uiThemeChoices(ORIGINAL_COLORS);
+  const { still, toggleMotion } = useContext(SetupState);
   return (
-    <div className="oh-setup-page">
-      <h1 className="oh-setup-title oh-setup-title-large">Choose your theme</h1>
-      <div className="oh-setup-themes" role="group" aria-label="Interface theme">
-        {choices.map((choice) => (
-          <button
-            key={choice.id}
-            type="button"
-            className="oh-setup-theme"
-            aria-pressed={theme.preset === choice.id}
-            onClick={() => selectUiTheme(choice.id)}
-          >
-            <ThemeSample colors={choice.colors} />
-            <span className="oh-setup-theme-name">{choice.name}</span>
-          </button>
-        ))}
+    <section className="ef-first-style">
+      <span className="ef-first-tag">Appearance</span>
+      <h1>Make it yours.</h1>
+      <p>You can change these settings at any time.</p>
+      <div className="ef-first-split">
+        <div>
+          <div className="ef-first-themes" role="group" aria-label="Interface theme">
+            {choices.map(choice => (
+              <button type="button" key={choice.id} aria-pressed={theme.preset === choice.id}
+                onClick={() => selectUiTheme(choice.id)}>
+                <span aria-hidden="true">
+                  <i style={{ backgroundColor: choice.colors.background }} />
+                  <i style={{ backgroundColor: choice.colors.surface }} />
+                  <i style={{ backgroundColor: choice.colors.accent }} />
+                </span>
+                {choice.name}
+                {theme.preset === choice.id && <JourneyIcon name="check" />}
+              </button>
+            ))}
+          </div>
+          <button className="ef-first-toggle" type="button" role="switch" aria-checked={still}
+            onClick={toggleMotion}>Reduce menu motion<i aria-hidden="true" /></button>
+        </div>
+        <ThemePreview />
       </div>
-      <div className="oh-setup-actions">
-        <button type="button" className="oh-setup-back" onClick={onBack}>Back</button>
-        <button type="button" className="oh-setup-continue" onClick={onDone}>Continue</button>
-      </div>
-    </div>
+      <button type="button" className="ef-first-cta" onClick={onAdvance}>
+        Continue <JourneyIcon name="arrow" />
+      </button>
+    </section>
   );
-};
+}
 
 export default function FirstSetup({ onDone, withTheme = !isWebsiteBuild(import.meta.env) }) {
   const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [still, toggleMotion] = useAtlasMotion();
   const [leaving, setLeaving] = useState(false);
-  const still = useMemo(() => stillWanted(), []);
   const doneRef = useRef(false);
-  const timerRef = useRef(0);
-  useEffect(() => () => clearTimeout(timerRef.current), []);
-  const finish = () => {
+  const timer = useRef(0);
+  const body = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const node = body.current;
+    const title = node?.querySelector("h1");
+    title?.setAttribute("tabindex", "-1");
+    title?.focus({ preventScroll: true });
+    if (node) node.scrollTop = 0;
+  }, [step]);
+  const finish = (target = "home") => {
     if (doneRef.current) return;
     doneRef.current = true;
     rememberFirstSetup();
-    if (still) {
-      onDone?.();
-      return;
-    }
     setLeaving(true);
-    timerRef.current = setTimeout(() => onDone?.(), 320);
+    if (still) onDone?.(target);
+    else timer.current = setTimeout(() => onDone?.(target), 280);
   };
   return (
-    <div className="oh-setup" data-leaving={leaving || undefined} data-still={still || undefined} role="region" aria-label="First-time setup">
-      <div className="oh-setup-body" key={step}>
-        {step === 0
-          ? <LanguagePage onChosen={withTheme ? () => setStep(1) : finish} />
-          : <ThemePage onBack={() => setStep(0)} onDone={finish} />}
+    <SetupState.Provider value={{ still, busy, setBusy, toggleMotion }}>
+      <div className="oh-setup ef-first" data-leaving={leaving || undefined}
+        data-still={still || undefined} role="region" aria-label="First-time setup">
+        <AtlasSky paused={still} variant={step ? "inner" : "home"} />
+        <div className="ef-first-scroll" ref={body}>
+          <div className="ef-first-top">
+            <div className="ef-first-brand" data-no-translate>
+              <img src={GAME_BRAND.logoUrl} alt="" />erafield
+            </div>
+            <button type="button" disabled={busy} onClick={() => finish()}>Skip setup <JourneyIcon name="skip" /></button>
+          </div>
+          <div className="ef-first-main" key={step}>
+            {step === 0 ? <LanguagePage onChosen={withTheme ? () => setStep(1) : finish} />
+              : step === 1 ? <ThemePage onAdvance={() => setStep(2)} />
+                : <PathPage onChoose={finish} />}
+          </div>
+          <div className="ef-first-foot">
+            {step > 0 && <button type="button" onClick={() => setStep(step - 1)}><JourneyIcon name="back" /> Back</button>}
+            {withTheme && <Steps step={step} />}
+            <button type="button" onClick={toggleMotion}>
+              <JourneyIcon name={still ? "play" : "pause"} />{still ? "Resume motion" : "Pause motion"}
+            </button>
+          </div>
+        </div>
       </div>
-      {withTheme && <Steps step={step} />}
-    </div>
+    </SetupState.Provider>
   );
 }

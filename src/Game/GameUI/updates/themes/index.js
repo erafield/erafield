@@ -64,7 +64,15 @@ const HISTORY_CHROME = Object.freeze({
   dot: { on: "#ffd295", off: "#588176", radius: "50%" },
   skip: { color: "#cee1dc" },
 });
+const LIVING_ATLAS_CHROME = Object.freeze({
+  button: { background: "#f4ce81", color: "#10272c", borderRadius: "3px", fontWeight: 700 },
+  arrow: { background: "#10272c", color: "#f4ce81", border: "1px solid #ad966b", borderRadius: "3px" },
+  dot: { on: "#f4ce81", off: "#54817f", radius: "50%" },
+  skip: { color: "#ebddc1" },
+});
+
 export const THEMES = Object.freeze({
+  livingAtlas: { Page: lazy(() => import("./LivingAtlas.jsx")), chrome: LIVING_ATLAS_CHROME },
   campaignHistory: { Page: lazy(() => import("./History.jsx")), chrome: HISTORY_CHROME },
   deployment: { Page: lazy(() => import("./Deployment.jsx")), chrome: DEPLOYMENT_CHROME },
   warDispatch: { Page: lazy(() => import("./WarDispatch.jsx")), chrome: DISPATCH_CHROME },

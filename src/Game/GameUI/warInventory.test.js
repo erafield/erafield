@@ -141,3 +141,26 @@ test("daily view orders actual movements by player side, with cumulative availab
   assert.match(render(FrontTotals, { ...props, date: end }), /Front totals.*?Replacements.*?>16<.*?>6</s);
   assert.equal(render(FrontTotals, { ...props, date: start }), "");
 });
+
+test("Military shows the player's last-turn and wartime attrition separately and keeps losses private", () => {
+  const world = {
+    wars: [war],
+    attrition: [
+      { country: "Borduria", lastMen: 321, lastFormations: 0.1, warMen: 533 },
+      { country: "Aland", lastMen: 1000, lastFormations: 0.5, warMen: 7400 },
+    ],
+  };
+  const view = { world, date: end, startDate: start, round: 2, viewer: "Aland", country: "Aland" };
+  const html = render(mod.exports.Military, view);
+  const section = html.match(/<dl\b[^>]*data-oh-attrition[^>]*>(.*?)<\/dl>/s)?.[1];
+  assert.ok(section, "Expected the selected country's attrition record");
+  const figures = [...section.matchAll(/<dt>([^<]+)<\/dt><dd><span[^>]*>([^<]+)<\/span><\/dd>/g)];
+  assert.deepEqual(figures.map(([, label, value]) => [label, value]), [
+    ["Attrition last turn", (1000).toLocaleString()],
+    ["Attrition this war", (7400).toLocaleString()],
+  ]);
+  const hidden = /data-oh-attrition|Attrition last turn|Attrition this war/;
+  assert.doesNotMatch(render(mod.exports.Military, { ...view, viewer: "Borduria" }), hidden);
+  const disabled = { ...world, warSettings: { mechanics: { attrition: false } } };
+  assert.doesNotMatch(render(mod.exports.Military, { ...view, world: disabled }), hidden);
+});

@@ -106,7 +106,8 @@ test("each country's attrition is kept while it is at war, told on its Military 
   assert.equal(off.attrition, undefined);
   // The card and the advisor.
   const stats = fs.readFileSync(new URL("../Game/GameUI/stats.jsx", import.meta.url), "utf8");
-  assert.match(stats, /Lost to attrition, the weather and being cut off: \$\{worn\.lastMen\.toLocaleString\(\)\} men last turn/);
+  // The actual figures and their visibility are exercised in warInventory.test.js.
+  assert.match(stats, /<CountryMilitary\s+world=\{world\}[^>]*country=\{targetCountry\}[^>]*viewer=\{playerCode\}/);
   const advised = describeWeatherForAdvisor({ world: { climateZones: [], battlefields: [{ name: "The Front", status: "active", sides: [["Aland"], ["Borduria"]], brief: { weather: { season: "winter", now: "blizzard", days: { blizzard: 5 } } } }], attrition: first }, player: "Aland", date: "1940-01-31", seed: "s" });
   assert.match(advised, /Attrition \(the weather and being cut off, besides the fighting\): 6,400 men lost last turn, 6,400 in this war\./);
 });

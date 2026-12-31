@@ -28,24 +28,76 @@ function OrdinaryWorkshopStudioView({controller,account,localScenarios=[]}){
  async function refreshPending(seq){const list=await api.pending();if(!current(seq))return;if(list.phase==="available"){setPending(list.operations[0]??null);setLoaded(true);if(list.resolved==="committed"){setSource(null);setEditor(null);setMessage(labels.committed);}else if(list.resolved)setMessage(labels[list.resolved]??labels.unavailable);}else{setLoaded(false);setMessage(list.phase==="busy"?"Could not check unfinished uploads. Refresh to try again.":labels[list.phase]??labels.unavailable);return;}
   return list;
  }
- // Listing reads do not hold local pending discovery or disable confirmed recovery.
- // Stop pagination as soon as foreground work starts; the worker arbitrates an already active read.
- async function loadListings(seq,force=false){
+ // The manager owns library reads. Only an explicit refresh in the editor
+ // needs to recheck the selected version while the manager is unmounted.
+ async function refreshEditorListings(seq){
   if(!lifecycle||!current(seq))return;
   let afterId=null;
   for(let i=0;i<5;i++){
    if(!current(seq)||guard.current.busy)return;
-   const r=await lifecycle.readOwnPublications(afterId,force&&i===0);
+   const r=await lifecycle.readOwnPublications(afterId,i===0);
    if(!current(seq)||r.phase!=="accepted"||!r.value.next)return;
    afterId=r.value.next;
   }
  }
- useEffect(()=>{const seq=++guard.current.seq;guard.current.busy=false;setSource(null);setEditor(null);setPending(null);setMessage("");setDiagnostic(null);setBusy(false);setLoaded(false);if(api&&verified&&epoch!==null){setBusy(true);guard.current.busy=true;void refreshPending(seq).then(list=>{if(current(seq)){guard.current.busy=false;setBusy(false);if(list?.phase==="available")void loadListings(seq).catch(()=>{});}}).catch(()=>{if(current(seq)){guard.current.busy=false;setBusy(false);setMessage(labels.unavailable);}});}return()=>{guard.current.seq++;};},[controller,account,epoch,verified,api,lifecycle]);
- async function run(fn,kind){if(!verified||guard.current.busy)return {phase:"busy"};const seq=guard.current.seq;let reloadListings=false;guard.current.busy=true;setBusy(true);setMessage("");setDiagnostic(null);try{const r=await fn();if(!current(seq))return {phase:"session_changed"};if(r.phase==="selected")setSource(r);else if(kind==="publish"||kind==="retry"||kind==="check"){if(kind==="check")setDiagnostic(r.trace??[]);setMessage(labels[r.phase]??labels.unavailable);if(r.phase==="committed"){setSource(null);setEditor(null);}setLoaded(false);const list=await refreshPending(seq);reloadListings=r.phase==="committed"||list?.resolved==="committed";if(reloadListings)lifecycle?.invalidatePublications();}else if(r.phase!=="cancelled"){if(kind==="choose")setSource(null);setMessage(kind==="choose"&&r.phase==="unavailable"?"Could not open this world. Choose the file again.":labels[r.phase]??labels.unavailable);}return r;}catch{if(current(seq)){setLoaded(false);setMessage(labels.unavailable);}return {phase:"unavailable"};}finally{if(current(seq)){guard.current.busy=false;setBusy(false);if(reloadListings)void loadListings(seq).catch(()=>{});}}}
+ // Discover unfinished uploads independently of the Community account check.
+ useEffect(()=>{
+  const seq=++guard.current.seq;
+  guard.current.busy=false;
+  setSource(null);setEditor(null);setPending(null);setMessage("");setDiagnostic(null);setBusy(false);setLoaded(false);
+  if(api&&verified&&epoch!==null){
+   setBusy(true);guard.current.busy=true;
+   void refreshPending(seq).then(list=>{
+    if(current(seq)&&list?.resolved==="committed")lifecycle?.invalidatePublications();
+   }).catch(()=>{if(current(seq))setMessage(labels.unavailable);}).finally(()=>{
+    if(current(seq)){guard.current.busy=false;setBusy(false);}
+   });
+  }
+  return()=>{guard.current.seq++;};
+ },[controller,account,epoch,verified,api,lifecycle]);
+ async function run(fn,kind){
+  if(!verified||guard.current.busy)return {phase:"busy"};
+  const seq=guard.current.seq;
+  guard.current.busy=true;setBusy(true);setMessage("");setDiagnostic(null);
+  try{
+   const r=await fn();
+   if(!current(seq))return {phase:"session_changed"};
+   if(r.phase==="selected")setSource(r);
+   else if(kind==="publish"||kind==="retry"||kind==="check"){
+    if(kind==="check")setDiagnostic(r.trace??[]);
+    setMessage(labels[r.phase]??labels.unavailable);
+    if(r.phase==="committed"){setSource(null);setEditor(null);}
+    setLoaded(false);
+    const list=await refreshPending(seq);
+    if(current(seq)&&(r.phase==="committed"||list?.resolved==="committed"))lifecycle?.invalidatePublications();
+   }else if(r.phase!=="cancelled"){
+    if(kind==="choose")setSource(null);
+    setMessage(kind==="choose"&&r.phase==="unavailable"?"Could not open this world. Choose the file again.":labels[r.phase]??labels.unavailable);
+   }
+   return r;
+  }catch{
+   if(current(seq)){setLoaded(false);setMessage(labels.unavailable);}
+   return {phase:"unavailable"};
+  }finally{
+   if(current(seq)){guard.current.busy=false;setBusy(false);}
+  }
+ }
+ async function refresh(){
+  const seq=guard.current.seq;
+  let resolved;
+  const r=await run(async()=>{
+   const list=await refreshPending(seq);
+   resolved=list?.resolved;
+   return {phase:list?.phase==="available"?"cancelled":list?.phase??"unavailable"};
+  },"refresh");
+  if(r.phase!=="cancelled"||!current(seq))return;
+  if(editor?.target&&resolved!=="committed")await refreshEditorListings(seq).catch(()=>{});
+  else lifecycle?.invalidatePublications();
+ }
  if(!api)return null;
- const model={source,creations,pending,message:message||(publications.error?"Could not load your published worlds. Refresh to try again.":""),diagnostic,busy:busy||verified&&!loaded,canRefresh:!busy,privateBlocked:!verified};
- const actions={refresh:()=>{const seq=guard.current.seq;void run(async()=>{const list=await refreshPending(seq);return {phase:list?.phase==="available"?"cancelled":list?.phase??"unavailable"};},"refresh").then(r=>{if(r.phase==="cancelled"&&current(seq))void loadListings(seq,true).catch(()=>{});});},chooseFile:()=>run(api.chooseFile,"choose"),chooseScenario:id=>run(()=>api.chooseScenario(id),"choose"),publish:v=>run(()=>api.publish(v),"publish"),retry:()=>run(()=>api.retry(pending.requestId),"retry"),check:()=>run(()=>api.check(pending.requestId),"check")};
- return editor?.metadata&&!pending?<ListingEditor controller={controller} row={editor.target} onBack={closeEditor} onSaved={()=>{closeEditor();setMessage("Listing saved.");void loadListings(guard.current.seq);}}/>:editor||pending?<OrdinaryWorkshopPublication key={editor?.target?.scenarioId??"new"} model={model} actions={actions} localScenarios={localScenarios} target={editor?.target??null} onBack={closeEditor} recoveryOnly={!editor}/>:<div className="ef-workshop-library">
+ const model={source,creations,pending,message:message||((editor||pending)&&publications.error?"Could not load your published worlds. Refresh to try again.":""),diagnostic,busy:busy||verified&&!loaded,canRefresh:!busy,privateBlocked:!verified};
+ const actions={refresh,chooseFile:()=>run(api.chooseFile,"choose"),chooseScenario:id=>run(()=>api.chooseScenario(id),"choose"),publish:v=>run(()=>api.publish(v),"publish"),retry:()=>run(()=>api.retry(pending.requestId),"retry"),check:()=>run(()=>api.check(pending.requestId),"check")};
+ return editor?.metadata&&!pending?<ListingEditor controller={controller} row={editor.target} onBack={closeEditor} onSaved={()=>{closeEditor();setMessage("Listing saved.");}}/>:editor||pending?<OrdinaryWorkshopPublication key={editor?.target?.scenarioId??"new"} model={model} actions={actions} localScenarios={localScenarios} target={editor?.target??null} onBack={closeEditor} recoveryOnly={!editor}/>:<div className="ef-workshop-library">
   <CreatorPublicationManager controller={controller} onUpdate={row=>openEditor(row)} onEdit={row=>{if(!verified||!loaded||guard.current.busy||pending)return;setEditor({target:row,metadata:true});setMessage("");}} onCreate={()=>openEditor(null)} creatorLocked={model.busy||model.privateBlocked}/>
   {model.message&&<p className="ef-workshop-feedback" role="status">{model.message}</p>}
   {verified&&!loaded&&<button type="button" className="ef-button" disabled={busy} onClick={actions.refresh}>Check unfinished uploads</button>}

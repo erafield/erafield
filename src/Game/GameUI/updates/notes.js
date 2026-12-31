@@ -92,6 +92,7 @@ const NEW_UPDATES = [
             "Open World Designer to create a world, import one or edit one you own.",
             "Visit Featured in Community for staff picks, or open Flags to find a design for your country.",
             "After a crash, choosing Reload lets you sign in and install worlds from Community again.",
+            "Opening My Workshop while Community checks your account no longer shows a false error about your published worlds.",
           ],
         },
       ],

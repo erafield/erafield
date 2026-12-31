@@ -119,14 +119,20 @@ function CreatorPublicationView({controller,publications,onCreate,onUpdate,onEdi
  const {api,account,activity,verified,canWrite}=useAccess(controller),{run,feedback}=useView(controller,account);
  const [cursor,setCursor]=useState(null),[selected,setSelected]=useState(null),[versions,setVersions]=useState(null),[confirm,setConfirm]=useState(false);
  const page=publications.pages.find(x=>x.afterId===cursor)?.page??null;
+ const failed=publications.error;
+ const loading=verified&&!page&&!failed&&!activity.pending;
  const attempted=useRef(false),[details,setDetails]=useState([]);
  useEffect(()=>{setDetails([]);const anchor=onUpdate&&page?.items.find(x=>x.visibility==="published");if(!anchor)return;const abort=new AbortController();void readCreatorListings(anchor,{signal:abort.signal}).then(rows=>{if(!abort.signal.aborted&&getWorkshopAccountScope(controller)===account)setDetails(rows);}).catch(()=>{});return()=>abort.abort();},[page,account,controller,!!onUpdate]);
  useEffect(()=>{attempted.current=false;setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},[controller,account]);
  const load=(afterId=null,initial=false)=>{attempted.current=true;return run(()=>api.readOwnPublications(afterId,!initial&&afterId===null),v=>{setCursor(afterId);setSelected(null);setVersions(null);setConfirm(false);},initial?'':'Publication history loaded.');};
  useEffect(()=>{
-  if(!api||!verified||activity.busy||activity.pending||attempted.current)return;
+  // A refresh replaces the view when it invalidates the page cache. A failed
+  // request must wait for a player retry, even in the replacement view.
+  if(!api||!loading||activity.busy||attempted.current)return;
   const timer=setTimeout(()=>{
-   const current=api.getSnapshot();if(getWorkshopAccountScope(controller)===account&&!current.busy&&!current.pending&&!attempted.current)void load(null,true);
+   const current=api.getSnapshot(),list=api.getPublicationSnapshot();
+   if(getWorkshopAccountScope(controller)===account&&!current.busy&&!current.pending&&
+      !attempted.current&&!list.error&&!list.pages.some(x=>x.afterId===null))void load(null,true);
   },0);
   return()=>clearTimeout(timer);
  });
@@ -135,7 +141,14 @@ function CreatorPublicationView({controller,publications,onCreate,onUpdate,onEdi
  return <section className={onCreate?"ef-workshop-publications ef-workshop-library-manager":"ef-panel ef-community-section ef-workshop-publications"} aria-label="Manage your Workshop publications">
   <header className="ef-creator-library-heading"><div><h3 className="ef-heading">Your worlds</h3>{onCreate&&<p className="ef-caption">Manage your published worlds and their versions.</p>}</div>{onCreate&&<Btn data-variant="primary" disabled={!verified||creatorLocked||!!activity.pending} onClick={onCreate}>+ Share a world</Btn>}</header>
   {!verified?<p>Sign in with a complete account to manage your publications.</p>:<>
-   <div className="ef-community-actions"><Btn disabled={activity.busy} onClick={()=>void load()}>{page?"Refresh publications":"Check publications"}</Btn>{page?.next&&<Btn disabled={activity.busy} onClick={()=>void load(page.next)}>Next page</Btn>}</div>
+   <div className="ef-community-actions">
+    {loading?<p role="status" className="ef-caption">Loading your worlds...</p>:
+     <Btn disabled={activity.busy} onClick={()=>void load()}>{page?"Refresh publications":failed?"Try again":"Check publications"}</Btn>}
+    {page?.next&&<Btn disabled={activity.busy} onClick={()=>void load(page.next)}>Next page</Btn>}
+   </div>
+   {failed&&!page&&<p role="status" className="ef-workshop-feedback">
+    {failed==="busy"?"Community is busy. Try again in a moment.":failed==="unavailable"?"Could not load your published worlds.":message({phase:failed})}
+   </p>}
    {page&&(onCreate?<><div className="ef-workshop-card-grid">{page.items.filter(x=>x.visibility!=="withdrawn").map(row=>{
     const d=matchCreatorListing(details,row);
     return <article className="ef-workshop-project" key={row.scenarioId}><div className="ef-workshop-project-cover"><PublishedCover row={row} className="ef-discovery-cover" revision={publications.revision}><svg viewBox="0 0 240 110" aria-hidden="true"><g fill="none" stroke="currentColor" opacity=".23"><circle cx="120" cy="55" r="44"/><ellipse cx="120" cy="55" rx="22" ry="44"/><path d="M76 55h88M120 11v88M90 24l60 62M90 86l60-62"/></g></svg></PublishedCover><span className="ef-workshop-version-badge">v{row.ordinal}</span><span className="ef-workshop-visibility">{row.visibility==="published"?"Published":"Unlisted"}</span></div><div className="ef-workshop-project-copy"><h4 className="ef-heading" data-no-translate>{row.title}</h4><p className="ef-caption">{d?.updatedAt?"Updated "+displayDate(d.updatedAt):"Version "+row.ordinal}</p>{d?.description&&<p className="ef-workshop-card-excerpt" data-no-translate>{d.description}</p>}<div className="ef-workshop-card-actions">{row.visibility==="published"&&<Btn data-variant="primary" disabled={!canWrite||creatorLocked} onClick={()=>onUpdate(row)}>Update</Btn>}{row.visibility==="published"&&onEdit&&<Btn disabled={!canWrite||creatorLocked} onClick={()=>onEdit(row)}>Edit listing</Btn>}<Btn disabled={activity.busy} onClick={()=>void history(row)}>Version history</Btn></div></div></article>;
@@ -147,7 +160,7 @@ function CreatorPublicationView({controller,publications,onCreate,onUpdate,onEdi
     {selected.visibility!=='withdrawn'&&(confirm?<div className="ef-community-section"><p>Remove this world from the Workshop? This cannot be undone. Players who already downloaded it can keep playing.</p><Btn disabled={!canWrite} onClick={()=>void run(()=>api.action({operation:'withdraw',requestId:reqId(),...target(selected),visibilityRevision:selected.visibilityRevision}),()=>{setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},'World removed from the Workshop.')}>Confirm withdrawal</Btn><Btn onClick={()=>setConfirm(false)}>Cancel</Btn></div>:<Btn disabled={!canWrite} onClick={()=>setConfirm(true)}>Withdraw publication</Btn>)}
    </section>}
   </>}
-  <Notice feedback={feedback}/>
+  {(!failed||page)&&<Notice feedback={feedback}/>}
  </section>;
 }
 export function StaffModerationPanel(props){const {account,activity}=useAccess(props.controller);return <StaffModerationView key={scopeKey(account,activity.revision)} {...props}/>;}

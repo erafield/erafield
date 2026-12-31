@@ -113,6 +113,30 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
     };
     win.webContents.on("will-navigate", allowNavigation);
     win.webContents.on("will-redirect", allowNavigation);
+    // The host and sign-in dialog survive a page crash. The four IPC bridges
+    // dispose themselves on renderer loss so pending replies stay invalid.
+    function bindRendererBridges() {
+      const webContents = win.webContents;
+      if (accountRuntime) {
+        accountBridge = installAccountStatusBridge({
+          ipcMain, webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null,
+        });
+      }
+      if (nativeWorkshop) {
+        workshopBridge = installWorkshopBridge({ ipcMain, webContents, accountRuntime, ...nativeWorkshop });
+      }
+      if (connectedHost?.ordinaryWorkshop) {
+        const workshop = connectedHost.ordinaryWorkshop;
+        ordinaryBridge = installOrdinaryBridge({
+          ipcMain, webContents, parent: win, dialog, accountRuntime, workshop,
+          readFile: workshop.readFile, decodeFile: workshop.decodeFile, normalizeMetadata: workshop.normalizeMetadata,
+        });
+      }
+      if (contentEnabled) contentBridge = installContentBridge({
+        ipcMain, webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary,
+        workshopContentOnly: connectedHost?.workshopContentOnly === true,
+      });
+    }
     try {
       if (accountRuntime) {
         if (!installAccountStatusBridge) throw Error("Account status bridge unavailable.");
@@ -122,15 +146,15 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
             signInDialog = createAccountLifecycleDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, challenge, ...productionAccountLifecycle, brandChannel:desktopBrand.channel, icon:loadDesktopIcon(appRoot,nativeImage,desktopBrand.channel) });
           } else signInDialog = createAccountSignInDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, brandChannel:desktopBrand.channel, icon:loadDesktopIcon(appRoot,nativeImage,desktopBrand.channel) });
         }
-        accountBridge = installAccountStatusBridge({ ipcMain, webContents: win.webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null });
       }
-      if(nativeWorkshop)workshopBridge=installWorkshopBridge({ipcMain,webContents:win.webContents,accountRuntime,...nativeWorkshop});
-      if(connectedHost?.ordinaryWorkshop){const w=connectedHost.ordinaryWorkshop;ordinaryBridge=installOrdinaryBridge({ipcMain,webContents:win.webContents,parent:win,dialog,accountRuntime,workshop:w,readFile:w.readFile,decodeFile:w.decodeFile,normalizeMetadata:w.normalizeMetadata});}
-      if (contentEnabled) contentBridge = installContentBridge({ ipcMain, webContents: win.webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary, workshopContentOnly:connectedHost?.workshopContentOnly===true });
+      bindRendererBridges();
       disposePresence = installDiscordPresence({ ipcMain, webContents: win.webContents, origin });
       revokeMicrophone = installPrivateMicrophone(win, { origin, dialog, systemPreferences });
       attachEditingMenu(win, Menu);
-      attachRecovery(win, { app, dialog, log, isQuitting: () => quitting });
+      attachRecovery(win, {
+        app, dialog, log, isQuitting: () => quitting || communityDisposed,
+        beforeReload: bindRendererBridges,
+      });
       displayMode.attach(win);
       if(onWindowReady)win.once("show", () => onWindowReady(win,origin));
       win.once("show", () => log("info", "window.shown", "Private game window shown.", displayMode.get()));

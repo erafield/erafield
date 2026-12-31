@@ -5,6 +5,8 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { installNativeAccountEventBridge } from "../electron/erafieldAccountEventBridge.mjs";
+import { installOrdinaryWorkshopBridge, ordinaryChannels } from "../electron/erafieldOrdinaryWorkshopBridge.mjs";
 import shell from "../electron/erafieldDesktopShell.cjs";
 import { pickSpeechEngine, SPEECH_ENGINES } from "../src/runtime/speechEngines.js";
 
@@ -231,6 +233,86 @@ test("renderer recovery requires a decision and is bounded to two reloads per mi
   assert.deepEqual(prompts[2].buttons, ["Quit"]);
   assert.equal(quits, 1);
   assert.equal(logs.length, 3);
+});
+
+test("manual crash recovery restores sign-in and Workshop without reviving the lost page", async () => {
+  const { win, contents } = windowFixture();
+  const handlers = new Map();
+  const ipcMain = {
+    handle(channel, fn) { assert.ok(!handlers.has(channel), channel); handlers.set(channel, fn); },
+    removeHandler(channel) { handlers.delete(channel); },
+  };
+  const noop = () => {};
+  const signedOut = () => ({ phase: "signed_out" });
+  const runtime = {
+    getPresentation: signedOut, sessionClient: { getState: signedOut },
+    subscribePresentation: () => noop, subscribeSessionChange: () => noop,
+    reconcilePresentation: noop, readPresentationDetails: noop, signOut: noop,
+  };
+  const workshop = {
+    install: () => ({ phase: "installed" }), capture: noop, publish: noop, list: noop, retry: noop, check: noop,
+  };
+  const target = {
+    scenarioId: "11111111-1111-4111-8111-111111111111", versionId: "22222222-2222-4222-8222-222222222222",
+    packageBytes: 1234, mediaType: "application/zip", sha256: "a".repeat(64),
+  };
+  const signIn = "erafield:account-lifecycle:open-sign-in";
+  const page = () => ({ sender: contents, senderFrame: contents.mainFrame });
+  const ready = [];
+  Object.assign(contents, {
+    mainFrame: { url: ORIGIN + "/" }, isDestroyed: () => false, send: noop,
+    reload() {
+      ready.push(handlers.has(signIn) && handlers.has(ordinaryChannels.install));
+      contents.emit("did-start-loading");
+      contents.mainFrame = { url: ORIGIN + "/" };
+      contents.emit("did-stop-loading");
+    },
+  });
+  const bind = () => {
+    installNativeAccountEventBridge({ ipcMain, webContents: contents, runtime, openSignIn: async () => ({ phase: "cancelled" }) });
+    installOrdinaryWorkshopBridge({ ipcMain, webContents: contents, parent: win, dialog: {}, accountRuntime: runtime,
+      workshop, readFile: noop, decodeFile: noop, normalizeMetadata: noop });
+  };
+  bind();
+  let quits = 0;
+  attachRecovery(win, {
+    app: { quit() { quits++; } }, log: noop, beforeReload: bind,
+    dialog: { showMessageBox: async () => ({ response: 0 }) },
+  });
+  for (const reason of ["crashed", "oom"]) {
+    const old = page();
+    const interrupted = handlers.get(ordinaryChannels.install)(old, target);
+    contents.emit("render-process-gone", {}, { reason });
+    assert.equal(handlers.size, 0);
+    assert.equal((await interrupted).phase, "outcome_unknown");
+    await settle();
+    assert.equal(ready.at(-1), true, "both handlers must be available before reload");
+    assert.equal((await handlers.get(signIn)(old)).phase, "unavailable");
+    assert.equal((await handlers.get(signIn)(page())).phase, "cancelled");
+    assert.equal((await handlers.get(ordinaryChannels.install)(page(), target)).phase, "installed");
+  }
+  contents.emit("render-process-gone", {}, { reason: "crashed" });
+  await settle();
+  assert.equal(handlers.size, 0);
+  assert.equal(ready.length, 2);
+  assert.equal(quits, 1);
+});
+
+test("recovery never reloads a partially connected page or reopens one during quit", async () => {
+  for (const mode of ["quit", "closing", "bind failure"]) {
+    const f = windowFixture();
+    let quitting = false, attempts = 0, quits = 0;
+    attachRecovery(f.win, {
+      app: { quit() { quits++; } }, log: () => {}, isQuitting: () => quitting,
+      dialog: { showMessageBox: async () => { quitting = mode === "closing"; return { response: mode === "quit" ? 1 : 0 }; } },
+      beforeReload() { attempts++; throw Error("failed to register"); },
+    });
+    f.contents.emit("render-process-gone", {}, { reason: "crashed" });
+    await settle();
+    assert.equal(f.reloads(), 0);
+    assert.equal(attempts, mode === "bind failure" ? 1 : 0);
+    assert.equal(quits, mode === "closing" ? 0 : 1);
+  }
 });
 
 test("private speech selection never chooses a browser or OS recognizer", () => {

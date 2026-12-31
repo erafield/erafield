@@ -91,6 +91,7 @@ const NEW_UPDATES = [
           items: [
             "Open World Designer to create a world, import one or edit one you own.",
             "Visit Featured in Community for staff picks, or open Flags to find a design for your country.",
+            "After a crash, choosing Reload lets you sign in and install worlds from Community again.",
           ],
         },
       ],

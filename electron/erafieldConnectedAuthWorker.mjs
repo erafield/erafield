@@ -111,7 +111,8 @@ async function run(id,method,args){
  if(!started||starting)return laneUnavailable();
  let release;const drained=new Promise(resolve=>{release=resolve;});
  const drainable=method==="workshopReviews"||method==="workshopAction"&&["ownPublications","ownVersions","ownListing","ownReview","state","savedScenarios"].includes(args[0]?.operation);
- const ticket={id,method,drainable,drained};exclusiveOperation=ticket;
+ // Retain only the presence of the code on the exclusive ticket.
+ const ticket={id,method,drainable,drained,passwordAuthenticator:method==="signInChosen"&&args[4]!==undefined};exclusiveOperation=ticket;
  try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;release();}
 }
 // The ordinary lane owns one foreground intent (including its bounded wait).
@@ -173,7 +174,9 @@ async function boot(){
  demand(owns());
  const {communityLifecycleRoute}=await imp("api/nativeLifecycleRoutePolicy.mjs");
  const routes=workshopInstall===null&&ordinaryWorkshopPort===null?{}:{...(await imp("api/contentReadRoutes.mjs")),...(await imp("api/contentWriteRoutes.mjs"))};
- classification=createConnectedRequestClassifier({portableSaves:flags.portableSaves===true,mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
+ classification=createConnectedRequestClassifier({
+  passwordAuthenticatorActive:ordinaryWorkshopPort!==null?()=>exclusiveOperation?.passwordAuthenticator===true:null,
+  portableSaves:flags.portableSaves===true,mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
  workshopContract=await imp("api/workshopLifecycleContract.mjs");
  const {createConnectedAccountRuntime,createConnectedContentRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
  const directory=path.dirname(custody.journalRoot),vault=createRememberedSessionVault({directory,profileId,safeStorage:lane.safeStorage,assertCustody:owns,assertPrivateFile:acl.assertPrivateFile,asyncCrypto:true});

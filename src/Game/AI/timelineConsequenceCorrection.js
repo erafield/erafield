@@ -196,7 +196,7 @@ const omittedHeldTarget=(event,world,settled,issues,claimContext)=>{
 
 // Detached read of the native writer; correction is never a substitute for
 // the actual validator. No extra inference on a complete event.
-const inspect = (event,world,claimContext) => {
+const inspect = (event,world,claimContext,nativeFirst) => {
   const before=world;
   const renamed=previewPoliticalRenames(world,event);
   if(renamed===world&&!opsOf(event).length&&!politicalCompletenessRowsForEvent(claimContext,event,before).length)return {world,accepted:[],issues:[],refused:[],target:null};
@@ -213,8 +213,17 @@ const inspect = (event,world,claimContext) => {
     ? collectElectionResolutionGaps({events:[wireEvent]},before):[];
   const basis=gaps.length===settled.refused.length&&gaps.length?wireEvent:staged;
   const targets=collectPoliticalClaimRepairTargets({events:[basis]},claimContext,{world:before,electionGaps:gaps});
-  const heldLegislativeResult=heldLegislativeTarget(event,renamed,settled,claimContext);
-  const omittedHeldResult=omittedHeldTarget(event,renamed,settled,issues,claimContext);
+  // Jump and auto-jump have a native ballot owner. Neither repair planning
+  // nor response replay may search a story for an omitted result or ballot type.
+  if (nativeFirst && (event.politicalProposals || gaps.length ||
+      opsOf(event).some(op => argsOf(op)?.electionResolution != null) ||
+      declaredPoliticalClaimRows(claimContext,event).some(claim => claim.effects.some(effect =>
+        effect === "election" || effect === "election-schedule" ||
+        effect === "party-policy" && list(event.impacts?.actionIds).length)))) {
+    return {world:settled.world,accepted:settled.operations,issues,refused:settled.refused,target:null};
+  }
+  const heldLegislativeResult=nativeFirst ? null : heldLegislativeTarget(event,renamed,settled,claimContext);
+  const omittedHeldResult=nativeFirst ? null : omittedHeldTarget(event,renamed,settled,issues,claimContext);
   const split=list(settled.partySplitGaps);
   const proposedSplit=split.length===1?split[0]:null;
   // A candidate can be offered for correction only with exact source names
@@ -259,10 +268,10 @@ const inspect = (event,world,claimContext) => {
   return {world:settled.world,accepted:settled.operations,issues,refused:settled.refused,target:{basis,target,issues,refused:settled.refused,before,renamed,gaps,heldLegislativeResult,omittedHeldResult,partySplit,partyReorganization,ideologyChange,referenceOnly}};
 };
 
-const safeInspect = (event,world,claimContext)=>{try{return inspect(event,world,claimContext);}catch{return null;}};
-const scan = (events,world,claimContext)=>{
+const safeInspect = (event,world,claimContext,nativeFirst)=>{try{return inspect(event,world,claimContext,nativeFirst);}catch{return null;}};
+const scan = (events,world,claimContext,nativeFirst)=>{
   const rows=[];let next=world;
-  for(const event of events){const row=safeInspect(event,next,claimContext);if(!row)return null;rows.push(row);next=row.world;}
+  for(const event of events){const row=safeInspect(event,next,claimContext,nativeFirst);if(!row)return null;rows.push(row);next=row.world;}
   return rows;
 };
 const maxTargets=TIMELINE_CONSEQUENCE_LIMITS.eventRepairs,maxMessage=40000;
@@ -406,11 +415,11 @@ const correctionInstruction=[
   "Call submit_timeline_consequences once."
 ].join("\n");
 
-export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindingPlan=null,playerPolity="",playerPolities=[],allowStandaloneReview=true}={}) => {
+export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindingPlan=null,playerPolity="",playerPolities=[],allowStandaloneReview=true,nativeFirst=false}={}) => {
   const events=list(candidate?.events),ids=events.map(event=>clean(event.id));
-  const empty={candidate,world,claimContext,targets:[],profileTargets:[],strategyTargets:[],playerPolity,playerPolities:[...list(playerPolities)],bindingPlan:null,userMessage:"",systemPrompt:""};
+  const empty={candidate,world,claimContext,nativeFirst,targets:[],profileTargets:[],strategyTargets:[],playerPolity,playerPolities:[...list(playerPolities)],bindingPlan:null,userMessage:"",systemPrompt:""};
   if(!ids.length||ids.some(id=>!id)||new Set(ids).size!==ids.length)return empty;
-  const rows=scan(events,world,claimContext);
+  const rows=scan(events,world,claimContext,nativeFirst);
   if(!rows)return empty;
   const targets=[],blocks=[],profileTargets=[],profileBlocks=[];
   for(const [index,row] of rows.entries()){
@@ -448,7 +457,7 @@ export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindi
   // An early segment must not spend the turn's sole correction on an
   // optional review before a later segment can report a real native refusal.
   // Required profile-policy gaps are already collected above.
-  const offerOptional=allowStandaloneReview||targets.length||profileTargets.length||bindingPlan?.targets?.length;
+  const offerOptional=!nativeFirst&&(allowStandaloneReview||targets.length||profileTargets.length||bindingPlan?.targets?.length);
   for(const [index,row] of rows.entries()){
     if(!offerOptional||targets.length+profileTargets.length>=maxTargets)break;
     if(row.target||row.issues.length||row.refused.length)continue;
@@ -999,9 +1008,9 @@ const restoreReviewedStrategy=(event,world,current,selected,row,plan,index)=>{
   return {corrected:withOps(cloneEvent(event),[...opsOf(event),operation]),patch,polityKey:scope.polityKey};
 };
 
-const suffixStillAdmitted=(events,index,current,verified,claimContext)=>{
-  const before=scan(events.slice(index+1),current.world,claimContext);
-  const after=scan(events.slice(index+1),verified.world,claimContext);
+const suffixStillAdmitted=(events,index,current,verified,{claimContext,nativeFirst})=>{
+  const before=scan(events.slice(index+1),current.world,claimContext,nativeFirst);
+  const after=scan(events.slice(index+1),verified.world,claimContext,nativeFirst);
   return before&&after&&!before.some((old,i)=>!equal(old.accepted,after[i].accepted)||after[i].issues.length>old.issues.length);
 };
 
@@ -1025,7 +1034,7 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
   const duplicates=new Set(replies.filter((row,i)=>replies.some((other,j)=>j!==i&&row?.eventId===other?.eventId)).map(row=>row?.eventId));
   let next=plan.world;
   for(const [index,event] of events.entries()){
-    const current=safeInspect(event,next,plan.claimContext);
+    const current=safeInspect(event,next,plan.claimContext,plan.nativeFirst);
     if(!current)return {...result,error:"Political preflight became invalid."};
     const row=replies.find(r=>r?.eventId===event.id);
     const election=electionReplies.filter(r=>r?.eventId===event.id);
@@ -1037,12 +1046,12 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
         reject("Wrong, duplicate or competing new-party profile review.");continue;
       }
       const restored=restoreNewPartyProfiles(event,next,current,profileTarget,row,plan);
-      const verified=restored&&safeInspect(restored.corrected,next,plan.claimContext);
+      const verified=restored&&safeInspect(restored.corrected,next,plan.claimContext,plan.nativeFirst);
       if(!verified||verified.issues.length||verified.refused.length||!equal(verified.accepted,opsOf(restored.corrected))||
         !restored.expected.every(({polityKey,partyId,profile})=>{
           const party=list(getPoliticalProfile(verified.world,polityKey)?.parties).find(p=>p.id===partyId);
           return Object.entries(profile).every(([field,value])=>equal(party?.[field],value));
-        })||!suffixStillAdmitted(events,index,current,verified,plan.claimContext)){
+        })||!suffixStillAdmitted(events,index,current,verified,plan)){
         reject("New-party profile review lacks exact source, missing fields or native admission.");continue;
       }
       event.impacts={...event.impacts,politicalActorOps:opsOf(restored.corrected)};
@@ -1051,11 +1060,11 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
     if(strategies.length&&!row&&!election.length){
       const restored=strategies.length===1?restoreReviewedStrategy(event,next,current,strategyMap.get(event.id),strategies[0],plan,index):null;
       if(!restored){reject("Strategy review lacks an exact current actor, source excerpt or prior priority replacement.");continue;}
-      const verified=safeInspect(restored.corrected,next,plan.claimContext);
+      const verified=safeInspect(restored.corrected,next,plan.claimContext,plan.nativeFirst);
       const actor=verified&&getPoliticalProfile(verified.world,restored.polityKey);
       if(!verified||verified.issues.length||verified.refused.length||!equal(verified.accepted,opsOf(restored.corrected))||
         !Object.entries(restored.patch).every(([field,values])=>equal(actor?.[field],values))||
-        !suffixStillAdmitted(events,index,current,verified,plan.claimContext)){
+        !suffixStillAdmitted(events,index,current,verified,plan)){
         reject("Strategy review did not preserve native admission and the preceding priority list.");continue;
       }
       event.impacts={...event.impacts,politicalActorOps:opsOf(restored.corrected)};
@@ -1120,11 +1129,11 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
       if(!outcome.applied){reject(outcome.error);continue;}
       corrected=local.events[0];
     }
-    const verified=safeInspect(corrected,next,plan.claimContext);
+    const verified=safeInspect(corrected,next,plan.claimContext,plan.nativeFirst);
     if(!verified||verified.issues.length||verified.refused.length||!equal(verified.accepted,opsOf(corrected))){reject("Corrected event did not pass the native political preflight.");continue;}
     // A repair cannot make an already-admitted later event lose its operation.
     // Re-evaluate the suffix using the same sequential native settlement.
-    if(!suffixStillAdmitted(events,index,current,verified,plan.claimContext)){
+    if(!suffixStillAdmitted(events,index,current,verified,plan)){
       reject("Correction would invalidate an independently admitted later operation.");continue;
     }
     event.impacts={...event.impacts,politicalActorOps:opsOf(corrected)};

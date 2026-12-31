@@ -14,11 +14,12 @@ import {
   normalizePoliticalPowerBloc,
   POLITICAL_ACTORS_SCHEMA_VERSION,
   POLITICAL_SYSTEM_TYPES,
-  resolvePoliticalParty,
-  resolvePoliticalPowerBloc,
+  sameOfficeholder,
   politicalPartyMatches,
   politicalPowerBlocMatches,
 } from "./politicalActors.js";
+import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
+import { visiblePoliticalObservation as visibleAt } from "./politicalVisibility.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
 import { governmentApprovalInvalidated, GOVERNMENT_APPROVAL_BOUNDARY_OPS } from "./governmentApproval.js";
 import { validateElectionChangeShape, validateElectionScheduleChange } from "./electionSchedule.js";
@@ -127,6 +128,7 @@ const GENERATED_OP_NOTES = Object.freeze({
   [POLITICAL_ACTOR_OPS.SET_GOVERNMENT]: "government fields belong inside patch (form, ideology, legislature, legislatureSeats, legislatureVacancies, legislatureIndependentSeats, nextElection among them; vacancies and unaffiliated seats not already represented by party rows must be explicit known integers or null if unknown); this does NOT establish governing party membership - use form-coalition for that; a non-party or caretaker cabinet sets rulingPartyIds: []",
   [POLITICAL_ACTOR_OPS.REPLACE_LEADER]: "leader is the person now in office; a caretaker government with no named holder is set-government",
   [POLITICAL_ACTOR_OPS.FORM_COALITION]: "use to establish governing party membership even for a single-party or minority government; REUSE exact existing canonical party ids when parties already exist; rulingPartyIds may contain one party and coalitionPartyIds may be empty",
+  [POLITICAL_ACTOR_OPS.SET_STRATEGY]: "each supplied list replaces that part of national strategy. Omit unchanged lists. Numeric country indicators belong only in polityChanges.stats, never in strategy",
   [POLITICAL_ACTOR_OPS.SET_TRAITS]: "trait keys must come from the canonical trait registry and values are 0-100",
   [POLITICAL_ACTOR_OPS.SET_PERCEPTIONS]: "perceptions are subjective beliefs keyed by target polity; common bounded metrics include threat, opportunity, weakness and cohesionEstimate",
 });
@@ -218,6 +220,22 @@ const normalizePartyIdList = (actor, input) => {
   }
   return { ids: out, error: "" };
 };
+
+// Record only observed transitions. Reaffirmation does not invent an
+// inauguration for an incumbent whose start date the scenario never gave.
+function recordOfficeTenure(actor, before, eventDate) {
+  for (const office of ["headOfState", "headOfGovernment"]) {
+    const current = actor.government[office];
+    if ((!before[office] && !current) || sameOfficeholder(before[office], current)) continue;
+    const law = actor.government.constitution;
+    if (law?.office === office && sameOfficeholder(law.heir, current)) delete law.heir;
+    if (!objectPatch(actor.officeTenure)) delete actor.officeTenure;
+    if (actor.officeTenure) delete actor.officeTenure[office];
+    if (!current || !isCanonicalGameDate(eventDate)) continue;
+    actor.officeTenure ??= {};
+    actor.officeTenure[office] = { since: eventDate, holder: normalizeOfficeholder(current) };
+  }
+}
 
 const updateGovernmentMembership = (actor, rulingIds, coalitionIds, { coalitionName } = {}) => {
   const government = {
@@ -311,6 +329,19 @@ const seatTransferShape=operation=>{
   return "";
 };
 
+// Events can rename a party without changing its initial estimate. They
+// cannot supply a new starting value, even just before the next monthly tick.
+function eventParty(input,previous) {
+  const party = normalizePoliticalParty(input);
+  const support = party?.support;
+  if (support?.basis === "generated-estimate") {
+    const prior = previous?.support;
+    party.support = prior?.basis === support.basis && prior.percent === support.percent
+      ? prior : {percent:support.percent,basis:"campaign-derived"};
+  }
+  return party;
+}
+
 // Explicit membership may only replace dissolved governing donors with
 // their direct recipients. No arbitrary cabinet change, promotions, or loss
 // of surviving members. Unknown legacy references must not be erased.
@@ -347,7 +378,7 @@ const applySeatTransfers=(actor,operation)=>{
   const parties=asArray(actor.parties),byId=new Map(parties.map(p=>[p.id,p]));
   const created=[];
   for(const raw of asArray(operation.newParties)){
-    const party=normalizePoliticalParty({...raw,seats:0});
+    const party=eventParty({...raw,seats:0});
     const scope={parties:[...parties,...created]};
     if([party.id,party.name,party.shortName,...asArray(party.aliases)].filter(Boolean).some(token=>politicalPartyMatches(scope,token).length))
       return "New receiving party conflicts with an existing party identity.";
@@ -392,6 +423,14 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   const knownOps = new Set(Object.values(POLITICAL_ACTOR_OPS));
   if (!knownOps.has(op)) return `Unsupported Political Actor operation: ${op}.`;
   if (op !== POLITICAL_ACTOR_OPS.SET_GOVERNMENT && hasOwn(operation, "electionResolution")) return "Only set-government may resolve an election obligation.";
+  if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT && hasOwn(operation.patch, "electionSettings")) {
+    return "Only scenario authoring can set an election reference.";
+  }
+  if (!allowNativeDerived && op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT
+    && ["constitution", "electionRules", "electionCalendar", "confidenceRules", "nextElectionKind"]
+      .some(field => hasOwn(operation.patch, field))) {
+    return "Scenario rules cannot be written by a generated government operation.";
+  }
   if (!allowNativeDerived && [
     POLITICAL_ACTOR_OPS.SET_POLITICAL_PRESSURES,
     POLITICAL_ACTOR_OPS.SET_BEHAVIORAL_DISPOSITION,
@@ -485,7 +524,23 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   return "";
 };
 
-export const applyPoliticalActorOperation = (world, operation, { strictElectionTransitions = false, eventDate = "" } = {}) => {
+// Keep the initial estimate across monthly changes. Earlier saves may only
+// contain a dated, already changed reading. Never invent its starting value.
+function responseSupport(actor,party,percent,date) {
+  const prior = party.support;
+  if (prior?.basis !== "generated-estimate") return {percent,basis:"native-response",date};
+  const next = {percent,basis:"generated-estimate",date};
+  const opening = actor.generationProvenance?.byPath?.government;
+  if (![actor,party,prior].every(item=>visibleAt(item,date))
+    || (opening && (!visibleAt(opening,date) || !isCanonicalGameDate(opening.scenarioDate)
+      || compareGameDates(opening.scenarioDate,date)>0))) return next;
+  const initial = prior.date == null || (opening && compareGameDates(prior.date,opening.scenarioDate) <= 0);
+  const start = initial ? prior.percent : prior.openingPercent;
+  if (Number.isFinite(start) && start >= 0 && start <= 100) next.openingPercent = start;
+  return next;
+}
+
+export const applyPoliticalActorOperation = (world, operation, { strictElectionTransitions = false, eventDate = "", responseDate = "" } = {}) => {
   const op = clean(operation?.op);
   const polityKey = clean(operation?.polityKey || operation?.polity || operation?.country);
   if (!op) return result({ error: "Political Actor operation is missing op." });
@@ -519,9 +574,9 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
   }
 
   if (op === POLITICAL_ACTOR_OPS.CREATE_PARTY) {
-    const party = normalizePoliticalParty(operation.party);
+    const party = eventParty(operation.party);
     if (!party) return result({ op, error: "create-party requires a party with a name or id." });
-    if (resolvePoliticalParty(actor, party.id) || resolvePoliticalParty(actor, party.name)) {
+    if ([party.id, party.name, party.nameNative].some(token => token && politicalPartyMatches(actor, token).length)) {
       return result({ op, error: `Party already exists: ${party.name}.` });
     }
     actor.parties = [...asArray(actor.parties), party];
@@ -537,17 +592,14 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       : {};
     delete patch.id;
 
-    if (clean(patch.name) && clean(patch.name) !== clean(existing.name)) {
-      patch.aliases = [
-        ...asArray(existing.aliases),
-        existing.name,
-        ...asArray(patch.aliases),
-      ];
-    } else if (Array.isArray(patch.aliases)) {
-      patch.aliases = [...asArray(existing.aliases), ...patch.aliases];
+    const priorNames = ["name", "shortName", "nameNative", "shortNameNative"]
+      .filter(field => hasOwn(patch, field) && clean(patch[field]) !== clean(existing[field]))
+      .map(field => existing[field]).filter(Boolean);
+    if (priorNames.length || Array.isArray(patch.aliases)) {
+      patch.aliases = [...priorNames, ...asArray(existing.aliases), ...asArray(patch.aliases)];
     }
 
-    const nextParty = normalizePoliticalParty({ ...existing, ...patch, id: existing.id });
+    const nextParty = eventParty({ ...existing, ...patch, id: existing.id },existing);
     actor.parties = asArray(actor.parties).map((party) => party.id === existing.id ? nextParty : party);
     return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
@@ -557,7 +609,11 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     if (found.error) return result({ op, error: found.error });
     const percent = clampPercent(operation.percent);
     if (percent == null) return result({ op, error: "set-party-support requires a numeric percent." });
-    found.party.support = { percent, basis: "campaign-derived" };
+    // Only the internal monthly response batch supplies this option. An
+    // ordinary event may never self-certify its change as native simulation.
+    found.party.support = isCanonicalGameDate(responseDate)
+      ? responseSupport(actor,found.party,percent,responseDate)
+      : {percent,basis:"campaign-derived"};
     return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
 
@@ -588,7 +644,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
   if (op === POLITICAL_ACTOR_OPS.CREATE_POWER_BLOC) {
     const bloc = normalizePoliticalPowerBloc(operation.bloc || operation.powerBloc);
     if (!bloc) return result({ op, error: "create-power-bloc requires a power bloc with a name or id." });
-    if (resolvePoliticalPowerBloc(actor, bloc.id) || resolvePoliticalPowerBloc(actor, bloc.name)) {
+    if (politicalPowerBlocMatches(actor, bloc.id).length || politicalPowerBlocMatches(actor, bloc.name).length) {
       return result({ op, error: `Power bloc already exists: ${bloc.name}.` });
     }
     actor.powerBlocs = [...asArray(actor.powerBlocs), bloc];
@@ -729,6 +785,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) if (seatInteger(current[key]) !== null && !hasOwn(patch, key)) return result({ op, error: `Held legislative election must explicitly update or clear ${key}.` });
     }
     actor.government = { ...current, ...patch };
+    recordOfficeTenure(actor, current, eventDate);
     // (A new head of government or of state in the patch takes the record's leader with it, where that was who held it.)
     if (actor.leader) actor.leader = leaderAfterOfficeChange(actor.leader, current, actor.government);
 
@@ -768,6 +825,7 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     }
     const before = actor.government && typeof actor.government === "object" ? actor.government : {};
     actor.government = { ...before, [office]: cloneValue(leader) };
+    recordOfficeTenure(actor, before, eventDate);
     // The head of state is the record's leader, and holds that office (politicalActors.js leaderOfOffices).
     if (office === "headOfState") actor.leader = { ...(typeof leader === "string" ? { name: clean(leader) } : cloneValue(leader)), office };
     else if (actor.leader) actor.leader = leaderAfterOfficeChange(actor.leader, before, actor.government);
@@ -826,10 +884,10 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
   return result({ op, error: `Unsupported Political Actor operation: ${op}.` });
 };
 
-export const applyPoliticalActorOperations = (world, operations, { stopOnError = true } = {}) => {
+export const applyPoliticalActorOperations = (world, operations, { stopOnError = true, responseDate = "" } = {}) => {
   const results = [];
   for (const operation of asArray(operations)) {
-    const entry = applyPoliticalActorOperation(world, operation);
+    const entry = applyPoliticalActorOperation(world, operation, {responseDate});
     results.push(entry);
     if (entry.error && stopOnError) break;
   }

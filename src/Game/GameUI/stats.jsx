@@ -2545,7 +2545,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         {targetCountry && (
             <>
             {/* Country identity: an anchored dossier header rather than another information card. */}
-            <div className="oh-country-hero" style={{ alignItems: "flex-start", display: "flex", gap: "0.86rem" }}>
+            {statsView !== "politics" && <div className="oh-country-hero" style={{ alignItems: "flex-start", display: "flex", gap: "0.86rem" }}>
             <div className="oh-country-hero-flag" style={{ alignItems: "center", backgroundColor: "rgba(59,130,246,0.16)", border: "1px solid rgba(214,235,247,0.2)", borderRadius: "5px", color: "#93c5fd", display: "flex", flexShrink: 0, fontSize: "1rem", fontWeight: 800, height: "3.1rem", justifyContent: "center", overflow: "hidden", width: "4.65rem" }}>
             {flagUrl && !flagFailed ? (
                 <img
@@ -2613,7 +2613,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 style={{ background: "none", border: "none", color: refreshMenuStep ? "#2bc1f3" : "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: "1rem", padding: 0 }}
                 >↻</button>
             )}
-            </div>
+            </div>}
 
             {/* The hard audit used to be Shift+click on ↻: out of reach on a
                 touch screen, and nothing said what either refresh costs. */}
@@ -2742,6 +2742,10 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             )}
             {statsView === "politics" && (
                 <PoliticalOverview
+                    identity={{name:polity?.name || displayName || targetCountry, code:polity?.code || targetCountry,
+                        capital:headerSheet?.capital, flag:flagUrl && !flagFailed ? bundledFlagUrl(flagUrl) : "",
+                        onFlagError:()=>setFlagFailed(true), initials, isPlayer, powerTierLabel, tags:politicalTags,
+                        details:PRIVATE_BUILD && resolvedTargetKey ? ()=>openCountryPanel(flagArgs.polity) : null}}
                     profile={publicPoliticalProfile}
                     fallbackGovernment={headerSheet?.government || ""}
                     fallbackLeader={headerSheet?.leader || ""}
@@ -2751,10 +2755,13 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     compileOnce={sharedGame}
                     compiling={partiesCompile.busy}
                     compileError={partiesCompile.error}
-                />
-            )}
-            {statsView === "politics" && (
-                <GroupsOnTerritory world={worldSnapshot} targetCountry={targetCountry} isPlayer={Boolean(player.code) && targetCountry === player.code} mapRef={mapRef} viewer={player.code} />
+                    world={worldSnapshot}
+                    polityKey={politicalKey}
+                    viewerPolity={player.code}
+                    date={player.date}
+                >
+                    <GroupsOnTerritory world={worldSnapshot} targetCountry={targetCountry} isPlayer={Boolean(player.code) && targetCountry === player.code} mapRef={mapRef} viewer={player.code} />
+                </PoliticalOverview>
             )}
 
             {statsView === "economy" && statSheetDefinitionError && (

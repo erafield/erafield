@@ -9,6 +9,7 @@ import { decodeGeminiCompositions } from "./geminiSchema.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
+import { normalizePoliticalProposalField } from "./politicalOutcomeWire.js";
 import { normalizeEventPresentation } from "../../runtime/eventQuote.js";
 import {
   TERRITORY_BASIS_DESCRIPTION,
@@ -1404,9 +1405,11 @@ const eventSchema = {
 // The event of the lean contract: no board (see "The folded time skip" above),
 // and no actors, which withEventActors adds where the skip sends them.
 const { actors: _leanActors, ...leanEventProperties } = eventSchema.properties;
+const outcomeField = textSchema("Dated acts JSON or empty.");
 const leanJumpEventSchema = {
   ...eventSchema,
-  properties: { ...leanEventProperties, impacts: jumpImpactsSchema },
+  properties: { ...leanEventProperties, description:textSchema("Report, actors and effects."),
+    politicalProposals:outcomeField, impacts:jumpImpactsSchema },
 };
 
 // ---- An event's scripted beat (kw2-orders, 2026-11-13) -------------------------
@@ -1428,7 +1431,7 @@ const withScriptedBeatProperty = (event) => ({
   ...event,
   properties: { ...event.properties, [SCRIPTED_BEAT_FIELD]: SCRIPTED_BEAT_SCHEMA },
 });
-const jumpAnswerEventSchema = withScriptedBeatProperty(eventSchema);
+const jumpAnswerEventSchema = withScriptedBeatProperty({ ...eventSchema, properties:{ ...eventSchema.properties, politicalProposals:outcomeField } });
 
 const interactiveSchema = {
   type: "object",
@@ -1728,7 +1731,7 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
         ...leanJumpEventSchema,
         properties: {
           ...leanJumpEventSchema.properties,
-          politicalClaims: { type: "string", description: "Event-local polity~effectsCSV for completed changes; empty for campaigning." },
+          politicalClaims: { type: "string", description: "Legacy polity~effectsCSV. Skip campaigns." },
           puppetUpdates: { type: "string", description: "Client state." },
           storylineUpdates: { type: "string", description: "Storylines." },
         },
@@ -5457,9 +5460,15 @@ const flattenImpactWrappers = (value) => {
   return impacts;
 };
 
-const normalizeEventShape = (entry) => {
+const normalizeEventShape = (entry, jump = false) => {
   if (!isPlainRecord(entry)) return entry;
   const event = { ...entry };
+  // Never deserialize a provider-authored receipt, including in salvage mode.
+  delete event.politicalOutcomes;
+  delete event.orderClaimEvidence;
+  delete event.politicalOutcomeIncomplete;
+  if (!jump && (Array.isArray(event.politicalProposals) || isPlainRecord(event.politicalProposals)))
+    event.politicalProposals = JSON.stringify(event.politicalProposals);
   const aliases = {
     date: ["occurredAt", "eventDate", "when"],
     title: ["headline", "name"],
@@ -5517,6 +5526,7 @@ const normalizeEventShape = (entry) => {
     delete impacts.partyOps;
     event.impacts = impacts;
   }
+  if (jump) normalizePoliticalProposalField(event, entry);
   return event;
 };
 
@@ -5891,7 +5901,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   delete candidate.clear_actions;
   delete candidate.actionsResolved;
 
-  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry => normalizeEventShape(entry));
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry => normalizeEventShape(entry, true));
   // A custom reading belongs to the same polity change, not a second owner.
   // Move an unambiguous misplaced object only; conflicting or malformed
   // envelopes remain visible to the existing schema and native validators.

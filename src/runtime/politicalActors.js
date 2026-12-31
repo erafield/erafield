@@ -1,5 +1,8 @@
 /*! Open Historia — political actor runtime domain */
 
+import { normalizeArtwork } from "./politicalArchitecture.js";
+import { isPublicPoliticalEvidence } from "./politicalVisibility.js";
+import { isCanonicalGameDate } from "./gameDates.js";
 import { normalizeElectionSchedule } from "./electionSchedule.js";
 import { LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
 import { resolveStockCountryCode } from "./polityIdentity.js";
@@ -189,6 +192,8 @@ const normalizeLandscapeShare = (value, { allowLabel = false } = {}) => {
     const source = value && typeof value === "object" && !Array.isArray(value)
         ? value
         : { percent: value };
+    // Never strip a restricted observation down to an apparently public number.
+    if (!isPublicPoliticalEvidence(source) || (source.date != null && !isCanonicalGameDate(source.date))) return null;
     const percent = clampPercent(source.percent);
     const basis = clean(source.basis);
     const label = allowLabel ? clean(source.label) : "";
@@ -196,6 +201,8 @@ const normalizeLandscapeShare = (value, { allowLabel = false } = {}) => {
     return {
         ...(percent != null ? { percent } : {}),
         ...(basis ? { basis } : {}),
+        ...(source.date ? {date:source.date} : {}),
+        ...(source.stale && {stale:true}),
         ...(label ? { label } : {}),
     };
 };
@@ -239,6 +246,7 @@ export const normalizePoliticalResponseProfile = (value) => {
         if (number != null) out[key] = number;
     }
 
+    if (Number.isFinite(value.accountability)) out.accountability = clampPercent(value.accountability);
     const sourceIssues = value.issues && typeof value.issues === "object" && !Array.isArray(value.issues)
         ? value.issues
         : {};
@@ -342,7 +350,16 @@ export const normalizeOfficeholder = (value) => {
     if (!name) return "";
     const out = {};
     if (clean(value.id)) out.id = clean(value.id);
+    // Retain eligibility and disclosure boundaries across save normalization.
+    if (!isPublicPoliticalEvidence(value) || (value.date != null && !isCanonicalGameDate(value.date))) out.private = true;
+    if (isCanonicalGameDate(value.date)) out.date = value.date;
+    if (value.stale) out.stale = true;
+    if (clean(value.scope)) out.scope = clean(value.scope);
     out.name = name;
+    const native = clean(value.nameNative);
+    if (native) out.nameNative = native;
+    const aliases = cleanStringArray(value.aliases, 24);
+    if (aliases.length) out.aliases = aliases;
     const title = clean(value.title || value.role);
     if (title) out.title = title;
     const office = clean(value.office);
@@ -434,7 +451,13 @@ export const normalizePoliticalParty = (value, { index = 0 } = {}) => {
     else delete out.aliases;
 
     const support = normalizeLandscapeShare(value.support);
-    if (support) out.support = support;
+    if (support) {
+        const opening = value.support?.openingPercent;
+        if (support.basis === "generated-estimate" && support.date && Number.isFinite(opening) && opening >= 0 && opening <= 100) {
+            support.openingPercent = opening;
+        }
+        out.support = support;
+    }
     else delete out.support;
 
     // Party-state systems may expose a ruling/state party as a political power
@@ -564,11 +587,13 @@ const powerBlocTokens = (bloc) => [
     bloc?.id,
     bloc?.name,
     bloc?.shortName,
+    bloc?.nameNative,
+    bloc?.shortNameNative,
     ...(Array.isArray(bloc?.aliases) ? bloc.aliases : []),
 ].map(clean).filter(Boolean);
 
 // Exact stable IDs take priority over display names and aliases. Mutation
-// callers require a unique match; legacy display readers retain their view.
+// callers and saved membership references both require a unique match.
 const politicalEntityMatches = (rows, token, tokensOf) => {
     if (!Array.isArray(rows)) return [];
     const exact = rows.filter(row => row?.id === clean(token));
@@ -580,7 +605,8 @@ export const politicalPowerBlocMatches = (actor, token) => politicalEntityMatche
 export const resolvePoliticalPowerBloc = (actorOrWorld, polityOrToken, maybeToken) => {
     const actor = maybeToken === undefined ? actorOrWorld : getPoliticalProfile(actorOrWorld, polityOrToken);
     const token = maybeToken === undefined ? polityOrToken : maybeToken;
-    return politicalPowerBlocMatches(actor, token)[0] || null;
+    const matches = politicalPowerBlocMatches(actor, token);
+    return matches.length === 1 ? matches[0] : null;
 };
 
 // A polity's system as its record says it: the type and the representation
@@ -618,6 +644,8 @@ const partyTokens = (party) => [
     party?.id,
     party?.name,
     party?.shortName,
+    party?.nameNative,
+    party?.shortNameNative,
     ...(Array.isArray(party?.aliases) ? party.aliases : []),
 ].map(clean).filter(Boolean);
 
@@ -625,7 +653,8 @@ export const politicalPartyMatches = (actor, token) => politicalEntityMatches(ac
 export const resolvePoliticalParty = (actorOrWorld, polityOrToken, maybeToken) => {
     const actor = maybeToken === undefined ? actorOrWorld : getPoliticalProfile(actorOrWorld, polityOrToken);
     const token = maybeToken === undefined ? polityOrToken : maybeToken;
-    return politicalPartyMatches(actor, token)[0] || null;
+    const matches = politicalPartyMatches(actor, token);
+    return matches.length === 1 ? matches[0] : null;
 };
 
 const normalizePartyReferenceList = (value, parties, { deriveFromFlags = null } = {}) => {
@@ -651,7 +680,8 @@ const normalizePartyReferenceList = (value, parties, { deriveFromFlags = null } 
     }
 
     if (!ids.length && !unresolvedNames.length && deriveFromFlags) {
-        for (const party of parties.filter((entry) => entry?.[deriveFromFlags] === true)) {
+        const role = deriveFromFlags === "ruling" ? "governing" : "coalition";
+        for (const party of parties.filter((entry) => entry?.[deriveFromFlags] === true || entry?.role === role)) {
             if (!seen.has(party.id)) {
                 seen.add(party.id);
                 ids.push(party.id);
@@ -726,14 +756,23 @@ export const normalizePoliticalGovernment = (value, parties = []) => {
         Object.prototype.hasOwnProperty.call(source, "coalitionPartyIds") ||
         Object.prototype.hasOwnProperty.call(source, "coalition");
 
+    // A display name generated from an id is not a second reference. It
+    // may itself spell another party's exact id. Keep unresolved legacy
+    // names alongside the known ids, without reinterpreting a projection.
+    const extraNames = (names, ids) => {
+        if (!Array.isArray(names)) return [];
+        if (!Array.isArray(ids) || !ids.length) return names;
+        const known = new Set(parties.filter(row => ids.includes(row.id)).map(row => row.name));
+        return names.filter(name => !known.has(name));
+    };
     const rulingTokens = [
         ...(Array.isArray(source.rulingPartyIds) ? source.rulingPartyIds : []),
-        ...(Array.isArray(source.rulingParties) ? source.rulingParties : []),
+        ...extraNames(source.rulingParties, source.rulingPartyIds),
         ...(clean(source.rulingParty) ? [source.rulingParty] : []),
     ];
     const coalitionTokens = [
         ...(Array.isArray(source.coalitionPartyIds) ? source.coalitionPartyIds : []),
-        ...(Array.isArray(source.coalition) ? source.coalition : []),
+        ...extraNames(source.coalition, source.coalitionPartyIds),
     ];
 
     const ruling = normalizePartyReferenceList(rulingTokens, parties, {
@@ -744,9 +783,9 @@ export const normalizePoliticalGovernment = (value, parties = []) => {
     });
 
     out.rulingPartyIds = ruling.ids;
-    out.coalitionPartyIds = coalition.ids;
+    out.coalitionPartyIds = coalition.ids.filter(id => !ruling.ids.includes(id));
     out.rulingParties = partyDisplayNamesFromRefs(ruling.ids, ruling.unresolvedNames, parties);
-    out.coalition = partyDisplayNamesFromRefs(coalition.ids, coalition.unresolvedNames, parties);
+    out.coalition = partyDisplayNamesFromRefs(out.coalitionPartyIds, coalition.unresolvedNames, parties);
     delete out.rulingParty;
 
     return out;
@@ -757,7 +796,8 @@ const officeholderIdentityKey = (value) => {
     return nameKey(typeof normalized === "string" ? normalized : normalized?.name);
 };
 
-const sameOfficeholder = (left, right) => {
+export const sameOfficeholder = (left, right) => {
+    if (left?.id && right?.id) return left.id === right.id;
     const leftKey = officeholderIdentityKey(left);
     const rightKey = officeholderIdentityKey(right);
     return Boolean(leftKey && rightKey && leftKey === rightKey);
@@ -984,6 +1024,13 @@ export const normalizePoliticalActorRecord = (value, fallbackPolityKey = "") => 
         else delete party.ruling;
         if (coalitionIds.has(party.id)) party.coalition = true;
         else delete party.coalition;
+        // A saved label can predate the current government. The canonical
+        // roster determines governing roles, including after a reshuffle.
+        if (party.ruling) party.role = "governing";
+        else if (party.coalition) party.role = "coalition";
+        else if (party.role === "governing" || party.role === "coalition") {
+            party.role = party.seats === 0 ? "extraParliamentary" : "opposition";
+        }
     }
 
     const powerBlocs = [];
@@ -1000,6 +1047,9 @@ export const normalizePoliticalActorRecord = (value, fallbackPolityKey = "") => 
         powerBlocs.push(bloc);
     }
 
+    const artwork = normalizeArtwork(value.politicalArtwork);
+    if (artwork) out.politicalArtwork = artwork;
+    else delete out.politicalArtwork;
     out.government = government;
     out.parties = parties;
     out.powerBlocs = powerBlocs;

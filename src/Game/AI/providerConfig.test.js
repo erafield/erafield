@@ -623,6 +623,37 @@ test("Political World claim repair is available for per-task model routing", () 
   assert.ok(config.AI_TASK_ROUTING.some((entry) => entry.key === "politicalClaimRepair"));
 });
 
+test("election resolution inherits Time skip unless independently assigned", () => {
+  const key = "electionResolution";
+  const [top] = config.getResolvedFallbackList();
+  const skip = config.addEntry({ connectionId: top.connectionId, model: "skip-model" });
+  const election = config.addEntry({ connectionId: top.connectionId, model: "election-model" });
+  config.setTaskPick("politicalClaimRepair", top.id);
+  config.setTaskPick("autoJumpForward", top.id);
+  const snapshot = config.getTaskRoutingSnapshot();
+  const task = snapshot.tasks.find(t => t.key === key);
+  assert.equal(task.inheritedFrom, "jumpForward");
+  assert.equal(task.mode, "default");
+  const effects = config.previewTaskRoutingBatch([{key:"jumpForward", entryId:skip}], {expectedVersion:snapshot.version});
+  assert.equal(effects.find(t => t.key === key && !t.direct).after.effectiveEntryId, skip);
+  assert.equal(config.getTaskPick(key), "");
+  config.setTaskPick("jumpForward", skip);
+  const check = (id, implicit) => {
+    const plan = config.resolveTaskFallbackEntries(key);
+    assert.equal(plan.preferredEntryId, id);
+    assert.equal(plan.implicit, implicit);
+    assert.equal(config.getTaskRoutingSnapshot().tasks.find(t => t.key === key).effectiveEntryId, id);
+  };
+  check(skip, true);
+  config.setTaskPick(key, election);
+  check(election, false);
+  config.setTaskPick(key, "");
+  check(skip, true);
+  assert.equal(config.getTaskPick("jumpForward"), skip);
+  assert.equal(config.getTaskPick("autoJumpForward"), top.id);
+  assert.equal(config.getTaskPick("politicalClaimRepair"), top.id);
+});
+
 test("Political World generation and verification keep independent/inherited task routing", () => {
   assert.ok(config.AI_TASK_ROUTING.some((entry) => entry.key === "politicalWorldGeneration"));
   assert.ok(config.AI_TASK_ROUTING.some((entry) => entry.key === "politicalWorldVerification"));

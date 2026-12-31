@@ -1,0 +1,10 @@
+/* erafield | Decorative art and accessible controls. AGPL-3.0-or-later */
+.ef-pw-art,.ef-pw-ballot {display:block;width:100%;height:auto;overflow:hidden}
+.ef-pw-emblem {display:inline-block;width:1.28rem;height:1.28rem;flex:none}
+.ef-pw-designer-art {display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.ef-pw-designer-art>div {flex:1 1 14rem;min-width:0}
+.ef-pw-designer-art .ef-pw-art {flex:0 1 13rem;background:#132330;border-radius:4px}
+.ef-pw-designer-art select,.ef-pw-designer-art button {padding:.6rem;max-width:100%;background:var(--oh-ui-bg,#132330);color:var(--oh-ui-text,#efece3);border:1px solid var(--oh-ui-line,#40505a);border-radius:4px}
+.ef-pw-designer-art select {width:100%;margin-bottom:.55rem}
+.ef-pw-designer-art button {cursor:pointer}
+.ef-pw-designer-art [role=alert] {color:var(--ef-terracotta,#e7a08a)}

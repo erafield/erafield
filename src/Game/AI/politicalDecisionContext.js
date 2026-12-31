@@ -1,5 +1,7 @@
 /*! Open Historia — shared Political Decision Context (Continuum Phase009A) */
 
+import { domesticConstraint, politicalBehaviorIndex } from "../../runtime/politicalBehavior.js";
+import { visiblePoliticalObservation as visible } from "../../runtime/politicalVisibility.js";
 import {
   derivePoliticalDecisionAuthority,
   getPoliticalProfile,
@@ -14,6 +16,8 @@ import {
   POLITICAL_PRESSURE_AXES,
 } from "../../runtime/politicalPressure.js";
 import { politicalIssueEntries } from "../../runtime/politicalIssueRegistry.js";
+import { politicalConsequenceIndex } from "../../runtime/politicalConsequences.js";
+import { politicalFeasibility } from "./politicalFollowThrough.js";
 import { institutionsForPolity } from "../../runtime/institutions.js";
 import { institutionLifecycleCasesForPolity } from "../../runtime/institutionLifecycleCore.js";
 import { powerDecisionProfileForPolity } from "../../runtime/powerStatus.js";
@@ -213,7 +217,7 @@ const normalizeLimits = (limits = {}) => {
   return out;
 };
 
-const selectEntityRows = (actor, limits) => {
+const selectEntityRows = (actor, limits, asOf) => {
   const government = actor?.government && typeof actor.government === "object" ? actor.government : {};
   const rulingIds = new Set([
     ...array(government.rulingPartyIds).map(clean),
@@ -223,7 +227,7 @@ const selectEntityRows = (actor, limits) => {
   const parties = array(actor?.parties);
   const powerBlocs = [...array(actor?.powerBlocs)];
   const entityRow = (entity, kind) => {
-    const support = Number(entity?.support?.percent);
+    const support = visible(entity?.support,asOf) ? Number(entity.support.percent) : NaN;
     const influence = Number(entity?.influence?.percent);
     return {
       kind,
@@ -250,7 +254,7 @@ const selectEntityRows = (actor, limits) => {
 
   const sortByVisibleWeight = (left, right) => {
     const weight = (entry) => {
-      const support = Number(entry?.support?.percent);
+      const support = visible(entry?.support,asOf) ? Number(entry.support.percent) : NaN;
       const influence = Number(entry?.influence?.percent);
       if (Number.isFinite(support)) return support;
       if (Number.isFinite(influence)) return influence;
@@ -598,6 +602,8 @@ const formatVerboseDecisionContextText = (context, { maxChars }) => {
     ] : []),
     `Head of state: ${officeholderName(government.headOfState) || "not specified"}`,
     `Head of government: ${officeholderName(government.headOfGovernment) || "not specified"}`,
+    ...(context.political.constraint ? [context.political.constraint] : []),
+    ...(context.political.feasibility ? [context.political.feasibility] : []),
     ...(officeholderName(context.political.leader) &&
       ![officeholderName(government.headOfState), officeholderName(government.headOfGovernment)].includes(officeholderName(context.political.leader))
       ? [`Political / supreme leader: ${officeholderName(context.political.leader)}`]
@@ -832,6 +838,15 @@ const formatCompactDecisionContextText = (context, { maxChars }) => {
     array(government.rulingParties).length ? `ruling ${array(government.rulingParties).map(clean).filter(Boolean).slice(0, 3).join(", ")}` : "",
   ].filter(Boolean);
   appendBoundedLine(lines, leaderBits.length ? `Leadership: ${leaderBits.join(" | ")}` : "", cap, { reserve: marker.length + 2 });
+  // Council voters can have just 900 characters, including the privacy
+  // boundary. Keep the arithmetic even if the full change log cannot fit.
+  const feasibility = context.political.feasibility || "";
+  const reserve = marker.length + 2;
+  if (feasibility && !appendBoundedLine(lines, feasibility, cap, { reserve })) {
+    appendBoundedLine(lines, feasibility.split(". ")[0], cap, { reserve });
+  }
+
+  appendBoundedLine(lines, context.political.constraint || "", cap, { reserve });
 
   // Native disposition is more useful to an action-selection model than a long
   // list of raw traits, so place it before strategic prose.
@@ -971,6 +986,9 @@ export const buildPoliticalDecisionContext = (
     intelligenceAssessment = null,
     limits: requestedLimits = {},
     maxChars = DEFAULT_POLITICAL_DECISION_MAX_CHARS,
+    asOf = worldLike?.politicalSimulation?.lastProcessedDate,
+    consequenceIndex = null,
+    behaviorIndex = null,
   } = {},
 ) => {
   const world = worldLike && typeof worldLike === "object" ? worldLike : {};
@@ -980,11 +998,16 @@ export const buildPoliticalDecisionContext = (
   const limits = normalizeLimits(requestedLimits);
   const actorLabel = canonicalPolityLabel(world, actorPolity);
   const counterpartLabel = counterpartPolity ? canonicalPolityLabel(world, counterpartPolity) : "";
-  const entities = selectEntityRows(actor, limits);
+  const entities = selectEntityRows(actor, limits, asOf);
   const pressureIssues = selectPressureIssues(actor, limits.pressureIssues);
   const perceptions = perceptionEntries(world, actor, counterpartPolity, limits.perceptions);
   const behavioralDisposition = dispositionRecord(actor);
   const decisionAuthority = projectDecisionAuthority(derivePoliticalDecisionAuthority(actor));
+  const key = getPoliticalProfileKey(world,actorPolity);
+  const recent = (consequenceIndex || politicalConsequenceIndex(world,asOf)).get(key);
+  const feasibility = politicalFeasibility(actor,recent);
+  const constraint = [(behaviorIndex || politicalBehaviorIndex(world,asOf)).get(key)?.reason,
+    domesticConstraint(actor,asOf)].filter(Boolean).join(" ");
 
   const diplomatic = boundedDiplomaticProjection(world, actorPolity, counterpartPolity, limits);
 
@@ -1015,6 +1038,8 @@ export const buildPoliticalDecisionContext = (
     limits,
     political: {
       politicalSystem: projectPoliticalSystem(actor.politicalSystem),
+      ...(feasibility ? {feasibility} : {}),
+      ...(constraint ? {constraint} : {}),
       government: projectGovernment(actor.government),
       decisionAuthority,
       leader: projectOfficeholder(actor.leader),
@@ -1090,6 +1115,7 @@ const buildDecisionContextSet = (
     maxActors = DEFAULT_POLITICAL_DECISION_MAX_ACTORS,
     perActorMaxChars = DEFAULT_POLITICAL_DECISION_SET_PER_ACTOR_MAX_CHARS,
     maxTotalChars = DEFAULT_POLITICAL_DECISION_SET_MAX_CHARS,
+    asOf = worldLike?.politicalSimulation?.lastProcessedDate,
     limits = {},
   } = {},
 ) => {
@@ -1099,6 +1125,8 @@ const buildDecisionContextSet = (
   const actorLimit = Math.max(0, Number(maxActors) || 0);
   const totalCap = Math.max(1200, Number(maxTotalChars) || DEFAULT_POLITICAL_DECISION_SET_MAX_CHARS);
   const envelopeReserve = 360;
+  const consequenceIndex = politicalConsequenceIndex(worldLike,asOf);
+  const behaviorIndex = politicalBehaviorIndex(worldLike,asOf);
   let usedChars = 0;
 
   for (const rawPolity of array(actorPolities)) {
@@ -1125,6 +1153,7 @@ const buildDecisionContextSet = (
       counterpartPolity: counterpart,
       limits,
       maxChars: perActorMaxChars,
+      asOf, consequenceIndex, behaviorIndex,
     });
     if (!context) continue;
 

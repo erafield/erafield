@@ -2,10 +2,11 @@
 
 import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalActorOps.js";
 import { normalizePoliticalActors } from "./politicalActors.js";
-import { advancePoliticalBackgroundBatchInWorker } from "./politicalBackgroundClient.js";
+import { advancePoliticalBackgroundSafely, completePoliticalBatch } from "./politicalBackgroundClient.js";
 import { buildPoliticalClockPlan, normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { derivePoliticalStructuralSignals, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
 import { collectPoliticalEventPulses } from "./politicalEventPressure.js";
+import { politicalConsequencePulses } from "./politicalConsequences.js";
 import { governmentApprovalWindows } from "./governmentApproval.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 
@@ -47,21 +48,23 @@ export const describePoliticalBackgroundResult = (political) => {
   }
   const dispositionErrors = Array.isArray(political.dispositionErrors) ? political.dispositionErrors : [];
   const changed = political.pressureChangedPolities || political.responseChangedEntities || political.dispositionChangedPolities;
-  if (!changed && !dispositionErrors.length && !droppedResponseTicks) return null;
+  if (!political.recovery && !changed && !dispositionErrors.length && !droppedResponseTicks) return null;
   return {
     message: `Political background: ${political.pressureChangedPolities || 0} pressure polity(s), ${political.responseChangedEntities || 0} political response change(s), ${political.dispositionChangedPolities || 0} disposition change(s).`,
     detail: {
+      ...(political.recovery ? {recovery:political.recovery} : {}),
       responseTicks: political.plan?.responseTicks || 0,
       structuralSignalPolities: political.structuralSignalPolities || 0,
       eventSignalPolities: political.eventSignalPolities || 0,
       droppedResponseTicks,
       ...(dispositionErrors.length ? { dispositionErrors } : {}),
     },
-    verbose: !dispositionErrors.length,
+    verbose: !political.recovery && !dispositionErrors.length,
   };
 };
 
 export const advancePoliticalBackgroundSimulation = async ({
+  host = "",
   world,
   previousWorld = null,
   events = [],
@@ -70,7 +73,7 @@ export const advancePoliticalBackgroundSimulation = async ({
   toDate = "",
   round = 0,
   signal,
-  backgroundAdvance = advancePoliticalBackgroundBatchInWorker,
+  backgroundAdvance = advancePoliticalBackgroundSafely,
   // Groups switched off for the game (politicalStructuralPressure.js).
   groups = true,
 } = {}) => {
@@ -81,6 +84,12 @@ export const advancePoliticalBackgroundSimulation = async ({
     && isCanonicalGameDate(plan.toDate) && compareGameDates(plan.effectiveFromDate, plan.toDate) <= 0
     && (!currentClock.lastProcessedDate || compareGameDates(currentClock.lastProcessedDate, plan.toDate) <= 0)
     ? collectPoliticalEventPulses({ world: inputWorld, events, clock: currentClock, toDate: plan.toDate, round }) : {};
+  for (const [key,signals] of politicalConsequencePulses(inputWorld,{
+    fromDate:plan.effectiveFromDate,toDate:plan.toDate,host,directPulses:eventPulsesByPolity,
+  })) {
+    const prior = Object.hasOwn(eventPulsesByPolity,key) ? eventPulsesByPolity[key] : [];
+    Object.defineProperty(eventPulsesByPolity,key,{value:prior.concat(signals),enumerable:true,configurable:true,writable:true});
+  }
   const hasEventPulses = Object.keys(eventPulsesByPolity).length > 0;
   if (plan.elapsedMonths <= 0 && !hasEventPulses) {
     return { world: inputWorld, skipped: true, reason: "no-time-advanced", plan, pressureChangedPolities: 0, responseChangedEntities: 0 };
@@ -112,7 +121,7 @@ export const advancePoliticalBackgroundSimulation = async ({
     groups,
   });
 
-  const approvalWindowByPolity = !previousWorld && plan.effectiveFromDate !== fromDate ? {} : governmentApprovalWindows({ world: politicalWorld, previousWorld, events, fromDate, toDate: plan.toDate, round });
+  const approvalWindowByPolity = !previousWorld && plan.effectiveFromDate !== fromDate ? {} : governmentApprovalWindows({ world: politicalWorld, previousWorld, events, fromDate, toDate: plan.toDate, round, includeUnrated:true });
   let computed;
   try {
     computed = await backgroundAdvance({
@@ -131,7 +140,9 @@ export const advancePoliticalBackgroundSimulation = async ({
     return { world: inputWorld, skipped: true, reason: "background-worker-error", error, plan, pressureChangedPolities: 0, responseChangedEntities: 0 };
   }
 
-  if (computed?.skipped) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Cancelled", "AbortError");
+  if (!computed) return { world:inputWorld,skipped:true,reason:"missing-worker-reply",plan };
+  if (!completePoliticalBatch(computed)) {
     return {
       world: inputWorld,
       skipped: true,
@@ -175,7 +186,7 @@ export const advancePoliticalBackgroundSimulation = async ({
     pressureChangedPolities: 0, responseChangedEntities: 0,
     errors: ["Native background approval response exceeded its eligible scope."],
   };
-  const responseApply = applyPoliticalActorOperations(nextWorld, responseOperations);
+  const responseApply = applyPoliticalActorOperations(nextWorld, responseOperations, {responseDate:plan.toDate});
   if (responseApply.failed) {
     return {
       world: inputWorld,
@@ -201,6 +212,7 @@ export const advancePoliticalBackgroundSimulation = async ({
   return {
     world: nextWorld,
     skipped: false,
+    ...(computed.recovery ? {recovery:computed.recovery} : {}),
     reason: "",
     plan,
     pressureChangedPolities: Number(computed?.pressureChangedPolities) || 0,

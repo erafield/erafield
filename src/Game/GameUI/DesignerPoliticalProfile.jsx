@@ -9,6 +9,8 @@ import { POLITICAL_TRAIT_REGISTRY } from "../../runtime/politicalTraitRegistry.j
 import { PARTY_ROLE_LABELS } from "../../runtime/politics.js";
 import { DossierField, InlineValue, ListEntries, PartyColour, PercentControl, known, show } from "./DesignerPoliticalControls.jsx";
 import DesignerPoliticalPerceptions from "./DesignerPoliticalPerceptions.jsx";
+import PoliticalArtworkEditor from "./PoliticalArtworkEditor.jsx";
+import PoliticalRulesEditor from "./PoliticalRulesEditor.jsx";
 import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import { politicalSeatDiagram, politicalPartyDisplayColour as colour } from "./designerPoliticalSeatDiagram.js";
 import {POLITICAL_PRESSURE_AXES} from "../../runtime/politicalIssueRegistry.js";
@@ -115,8 +117,10 @@ function Government({draft,edit,composition,onSection}) {
     <EditCard title="Executive leadership" reviewAnchor="leadership">{editing=><div className="oh-pwp-leadership">{leadership.map(spec=><div key={spec[1]}><small>{spec[0]}</small><strong><InlineValue {...valueProps(spec,draft,edit,editing)}/></strong></div>)}</div>}</EditCard>
     <div className="oh-pwp-pair">
       <EditCard title="Political system" reviewAnchor="system">{editing=><><div className="oh-pwp-emphasis"><InlineValue {...valueProps(system[0],draft,edit,editing)}/></div><DossierFacts specs={systemSpecs} record={draft} change={edit} editing={editing}/></>}</EditCard>
-      <EditCard title="Legislative authority" reviewAnchor="legislature">{editing=><><SeatSummary {...{draft,composition,editing,edit}}/><DossierFacts specs={legislative.slice(2)} record={draft} change={edit} editing={editing}/><PoliticalElectionAuthoring {...{draft,edit}} editing={editing&&!draft._reviewLocked?.includes("nextElectionSchedule")}/><button type="button" onClick={()=>onSection("parties")}>Manage political parties →</button></>}</EditCard>
+      <EditCard title="Legislative authority" reviewAnchor="legislature">{editing=><>{draft.constitution?.legislature !== "none" && <><SeatSummary {...{draft,composition,editing,edit}}/><DossierFacts specs={legislative.slice(2)} record={draft} change={edit} editing={editing}/></>}<PoliticalElectionAuthoring {...{draft,edit}} editing={editing&&!draft._reviewLocked?.includes("nextElectionSchedule")}/><button type="button" onClick={()=>onSection("parties")}>Manage political parties →</button></>}</EditCard>
     </div>
+    {!draft._reviewLocked&&<EditCard title="Political illustration">{editing=><PoliticalArtworkEditor editing={editing} value={draft.politicalArtwork} onChange={v=>edit("politicalArtwork",v)}/>}</EditCard>}
+    {!draft._reviewLocked&&<EditCard title="Institutions and succession">{editing=><PoliticalRulesEditor {...{draft,edit,editing}}/>}</EditCard>}
     <Card title="Political conditions"><div className="oh-pwp-pair"><PercentControl label="Government approval / 100" editing={!draft._reviewLocked?.includes("approval")} value={draft.approval} onChange={v=>edit("approval",v)}/><PercentControl label="Political stability / 100" editing={!draft._reviewLocked?.includes("politicalStability")} value={draft.politicalStability} onChange={v=>edit("politicalStability",v)}/></div></Card>
     {draft._reviewPending&&<ReviewReferences {...{draft,edit}}/>}
     <EditCard title="Political-system notes">{editing=>editing&&!draft._reviewLocked?.includes("politicalSystemNotes")?<InlineValue label="Political-system notes" kind="prose" value={draft.politicalSystemNotes} onChange={v=>edit("politicalSystemNotes",v)}/>:<p className="oh-pwp-prose" data-no-translate={known(draft.politicalSystemNotes)?true:undefined}>{show(draft.politicalSystemNotes)}</p>}</EditCard>
@@ -247,6 +251,6 @@ export default function DesignerPoliticalProfile({draft,selectedKey,label,flag,c
     (target.hasAttribute("tabindex")?target:anchor||body).focus({preventScroll:true});
   },[jump,section,selectedKey]);
   return <ReviewContext.Provider value={reviewContext}><div className="oh-pwp"><ProfileHeader {...{draft,label,flag,configured,review}}/><PoliticsSections sections={sections} attention={review?sections.filter(([key])=>reviewAttention(review.groups,key)).map(([key])=>key):undefined} value={section} onChange={onSection} disabled={blocked}/><fieldset ref={bodyRef} disabled={blocked} className="oh-pwp-body" data-politics-section={section} data-review-anchor={section==="perceptions"?"perceptions":undefined} tabIndex={review?-1:undefined} key={selectedKey+":"+section+":"+(jump?.sequence??0)}>
-    {section==="government"?<Government {...{draft,edit,composition,onSection}}/>:section==="parties"?<Entities party {...{draft,composition}} change={editParty} add={addParty} remove={removeParty}/>:section==="blocs"?<Entities {...{draft,composition}} change={editBloc} add={addBloc} remove={removeBloc}/>:section==="strategy"?<Strategy {...{draft,edit}}/>:section==="traits"?<Traits {...{draft,editTrait}}/>:section==="perceptions"?<DesignerPoliticalPerceptions {...{draft,edit,world,rows,flagFor,scenarioId,selectedKey,onSection}}/>:<Advanced {...{draft,edit,editTraitsJson,debugSnapshot,onSection}}/>}
+    {section==="government"?<Government key={selectedKey} {...{draft,edit,composition,onSection}}/>:section==="parties"?<Entities party {...{draft,composition}} change={editParty} add={addParty} remove={removeParty}/>:section==="blocs"?<Entities {...{draft,composition}} change={editBloc} add={addBloc} remove={removeBloc}/>:section==="strategy"?<Strategy {...{draft,edit}}/>:section==="traits"?<Traits {...{draft,editTrait}}/>:section==="perceptions"?<DesignerPoliticalPerceptions {...{draft,edit,world,rows,flagFor,scenarioId,selectedKey,onSection}}/>:<Advanced {...{draft,edit,editTraitsJson,debugSnapshot,onSection}}/>}
   </fieldset></div></ReviewContext.Provider>;
 }

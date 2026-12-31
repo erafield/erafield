@@ -92,3 +92,25 @@ test("B2 held-region snapshot basis survives save normalization only when valid"
   assert.equal(normalizePoliticalSimulationClock({...state,heldRegionBasis:[state.heldRegionBasis]}).heldRegionBasis,undefined);
   assert.equal(normalizePoliticalSimulationClock({...state,heldRegions:{}}).heldRegionBasis,undefined);
 });
+
+test("daily, weekly and single skips tick on the same day after repeated saves", async()=>{
+  const {addGameDays}=await import("./gameDates.js");
+  for (const step of [1,7,31,93]){
+    const start="1930-04-04";
+    let ticks=0, clock={};
+    for (let day=0;day<3660;day+=step){
+      const end=Math.min(day+step,3660);
+      const plan=buildPoliticalClockPlan({clock,fromDate:addGameDays(start,day),toDate:addGameDays(start,end)});
+      ticks+=plan.responseTicks;
+      clock=normalizePoliticalSimulationClock(JSON.parse(JSON.stringify(plan.nextClock)));
+      assert.equal(ticks,Math.floor(end*4800/146097));
+    }
+  }
+});
+
+test("a stale turn cannot reuse the later clock remainder or wind it backwards",()=>{
+  const clock={lastProcessedDate:"2002-05-01",responseRemainderMonths:0.99};
+  const plan=buildPoliticalClockPlan({clock,fromDate:"2002-03-01",toDate:"2002-04-01"});
+  assert.equal(plan.responseTicks,0);
+  assert.equal(plan.nextClock.lastProcessedDate,clock.lastProcessedDate);
+});

@@ -4,11 +4,12 @@ import { gameDateDayNumber, normalizeGameDate } from "./gameDates.js";
 
 export const POLITICAL_SIMULATION_CLOCK_VERSION = 1;
 export const MAX_POLITICAL_RESPONSE_TICKS_PER_ADVANCE = 24;
-const AVERAGE_MONTH_DAYS = 365.2425 / 12;
+// One 400-year Gregorian cycle contains 146097 days and 4800 months.
+const MONTH_UNITS = 146097;
+const DAY_UNITS = 4800;
 
 const clean = (value) => String(value ?? "").trim();
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const round4 = (value) => Math.round(Number(value) * 10000) / 10000;
 
 // A game date in any year, BC included (runtime/gameDates.js): its canonical
 // text and its time in milliseconds, or null.
@@ -50,7 +51,7 @@ export const normalizePoliticalSimulationClock = (value) => {
     schemaVersion: POLITICAL_SIMULATION_CLOCK_VERSION,
     ...(lastProcessedDate ? { lastProcessedDate } : {}),
     ...(Number.isInteger(lastProcessedRound) && lastProcessedRound >= 0 ? { lastProcessedRound } : {}),
-    responseRemainderMonths: Number.isFinite(remainder) ? round4(clamp(remainder, 0, 0.9999)) : 0,
+    responseRemainderMonths: Number.isFinite(remainder) ? (remainder >= 1 ? 0.9999 : clamp(remainder, 0, 1)) : 0,
     ...(heldRegions ? { heldRegions } : {}),
     ...(heldRegions && typeof source.heldRegionBasis === "string" && /^catalog:\d+:[0-9a-f]{1,8}$/.test(source.heldRegionBasis) ? { heldRegionBasis: source.heldRegionBasis } : {}),
   };
@@ -63,7 +64,7 @@ export const buildPoliticalClockPlan = ({ clock, fromDate = "", toDate = "", rou
   const clockFrom = parseDateParts(current.lastProcessedDate);
 
   let effectiveFrom = fallbackFrom;
-  if (clockFrom && to && clockFrom.time <= to.time) effectiveFrom = clockFrom;
+  if (clockFrom && to) effectiveFrom = clockFrom;
 
   if (!to || !effectiveFrom || to.time <= effectiveFrom.time) {
     return {
@@ -78,12 +79,15 @@ export const buildPoliticalClockPlan = ({ clock, fromDate = "", toDate = "", rou
   }
 
   const elapsedDays = Math.max(0, Math.round((to.time - effectiveFrom.time) / 86400000));
-  const elapsedMonths = round4(elapsedDays / AVERAGE_MONTH_DAYS);
-  const accumulated = Math.max(0, current.responseRemainderMonths + elapsedMonths);
-  const wholeTicks = Math.max(0, Math.floor(accumulated + 1e-9));
+  // Quantize only when reading a legacy fraction. Daily advancement
+  // otherwise accumulates enough rounding error to trigger early ticks.
+  const elapsedMonths = elapsedDays * DAY_UNITS / MONTH_UNITS;
+  const carried = Math.min(MONTH_UNITS-1,Math.round(current.responseRemainderMonths * MONTH_UNITS));
+  const units = carried + elapsedDays * DAY_UNITS;
+  const wholeTicks = Math.floor(units / MONTH_UNITS);
   const responseTicks = Math.min(MAX_POLITICAL_RESPONSE_TICKS_PER_ADVANCE, wholeTicks);
   const droppedResponseTicks = Math.max(0, wholeTicks - responseTicks);
-  const remainder = round4(accumulated - wholeTicks);
+  const remainder = (units % MONTH_UNITS) / MONTH_UNITS;
 
   return {
     elapsedDays,

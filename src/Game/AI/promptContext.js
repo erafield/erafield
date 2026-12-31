@@ -323,6 +323,7 @@ export const buildEventHistoryText = (
   const rendered = selected
     .map((event) => {
       const date = normalizeString(event.date) || "undated";
+      if (event.politicalOutcomeIncomplete) return "- " + date + ": Political outcome incomplete. Use canonical Political World records only.";
       if (feedDigest) return feedEventLine(date, event.title, eventDigestOf(event));
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
@@ -381,6 +382,7 @@ export const buildEventHistoryText = (
   let room = ALSO_LISTED_MAX_CHARS;
   for (const event of others.slice().reverse()) {
     if (lines.length >= alsoListed) break;
+    if (event.politicalOutcomeIncomplete) continue;
     const digest = normalizeString(event.digest);
     const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}${event.politicalOutcomeIncomplete===true ? " [Political outcome incomplete; canonical state prevails.]" : ""}`;
     if (line.length + 1 > room) break;

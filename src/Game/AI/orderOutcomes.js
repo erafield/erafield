@@ -24,7 +24,8 @@ export function annotateOrderClaim(event, issue, context, authored = false) {
 export function orderDiagnostics(actions, events, filed) {
   const pending = new Set(actions.filter(a=>a.status==="planned" && a.overdue).map(a=>a.id));
   const result = {political:0, refused:0, uncited:0};
-  for (const event of events) if (event.politicalOutcomeIncomplete)
+  for (const event of events) if (event.politicalOutcomeIncomplete ||
+      event.politicalOutcomes?.some(row => row.status === "pending" || row.status === "partial"))
     for (const id of event.impacts?.actionIds ?? []) if (pending.delete(id)) result.political++;
   for (const card of filed ?? [])
     for (const id of card.actionIds ?? []) if (pending.delete(id)) result.refused++;

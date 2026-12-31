@@ -1,5 +1,6 @@
 /*! Open Historia — political knowledge / visibility projection */
 
+import { visiblePoliticalObservation as visible } from "./politicalVisibility.js";
 import { getPoliticalProfile } from "./politicalActors.js";
 import { electionScheduleLabel } from "./electionSchedule.js";
 import { intelligenceOf, normalizeSpies, signalClarity } from "./spycraft.js";
@@ -83,7 +84,8 @@ const cleanStringArray = (value, limit = 24) => {
   return out;
 };
 
-const publicOfficeholder = (value) => {
+const publicOfficeholder = (value, asOf) => {
+  if (!visible(value,asOf)) return "";
   if (typeof value === "string") return clean(value);
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";
   const name = clean(value.name || value.id);
@@ -95,12 +97,12 @@ const publicOfficeholder = (value) => {
   };
 };
 
-const publicParty = (party) => {
+const publicParty = (party, asOf) => {
   if (!party || typeof party !== "object" || Array.isArray(party)) return null;
   const name = clean(party.name);
   if (!name) return null;
 
-  const support = Number(party?.support?.percent);
+  const support = visible(party?.support,asOf) ? Number(party.support.percent) : NaN;
   const supportBasis = clean(party?.support?.basis);
   const influencePercent = Number(party?.influence?.percent);
   const influenceBasis = clean(party?.influence?.basis);
@@ -108,7 +110,7 @@ const publicParty = (party) => {
   const goals = cleanStringArray(party.goals, 12);
   const publicPriorities = cleanStringArray(party.publicPriorities, 12);
   const publicForeignPolicy = cleanStringArray(party.publicForeignPolicy, 12);
-  const leader = publicOfficeholder(party.leader);
+  const leader = publicOfficeholder(party.leader,asOf);
 
   return {
     ...(clean(party.id) ? { id: clean(party.id) } : {}),
@@ -146,7 +148,7 @@ const publicParty = (party) => {
   };
 };
 
-const publicPowerBloc = (bloc) => {
+const publicPowerBloc = (bloc, asOf) => {
   if (!bloc || typeof bloc !== "object" || Array.isArray(bloc)) return null;
   const name = clean(bloc.name);
   if (!name) return null;
@@ -156,7 +158,7 @@ const publicPowerBloc = (bloc) => {
   const goals = cleanStringArray(bloc.goals, 12);
   const publicPriorities = cleanStringArray(bloc.publicPriorities, 12);
   const publicForeignPolicy = cleanStringArray(bloc.publicForeignPolicy, 12);
-  const leader = publicOfficeholder(bloc.leader);
+  const leader = publicOfficeholder(bloc.leader,asOf);
 
   return {
     ...(clean(bloc.id) ? { id: clean(bloc.id) } : {}),
@@ -190,16 +192,27 @@ const publicPoliticalSystem = (system) => {
   };
 };
 
-const publicGovernment = (government) => {
+const publicGovernment = (government, asOf) => {
   if (!government || typeof government !== "object" || Array.isArray(government)) return {};
   const rulingPartyIds = cleanStringArray(government.rulingPartyIds, 12);
   const coalitionPartyIds = cleanStringArray(government.coalitionPartyIds, 12);
   const rulingParties = cleanStringArray(government.rulingParties, 12);
   const coalition = cleanStringArray(government.coalition, 12);
-  const headOfState = publicOfficeholder(government.headOfState || government.headOfStateId);
-  const headOfGovernment = publicOfficeholder(government.headOfGovernment || government.headOfGovernmentId);
+  const headOfState = publicOfficeholder(government.headOfState || government.headOfStateId,asOf);
+  const headOfGovernment = publicOfficeholder(government.headOfGovernment || government.headOfGovernmentId,asOf);
+  // Foreign views need procedure for routing, never a named heir, an
+  // internal authority id or unaudited prose about who holds power.
+  const law = government.constitution;
+  const constitution = law && typeof law === "object" && !Array.isArray(law)
+    ? {
+      office: ["headOfState","headOfGovernment"].includes(law.office) ? law.office : "",
+      succession: ["election","hereditary","appointment","council","designation","unknown"].includes(law.succession)
+        ? law.succession : "",
+      legislature: ["elected","appointed","none","unknown"].includes(law.legislature) ? law.legislature : "",
+    } : null;
 
   return {
+    ...(constitution ? { constitution } : {}),
     ...(clean(government.form) ? { form: clean(government.form) } : {}),
     ...(clean(government.ideology) ? { ideology: clean(government.ideology) } : {}),
     ...(headOfState ? { headOfState } : {}),
@@ -264,6 +277,14 @@ export const normalizePoliticalIntelligenceAssessment = (value) => {
 
 // The public view of one Political World record on its own: a polity's parties just compiled
 // (Game/AI/gameplay.js assessPoliticalLandscape), shown before the world is read again.
+// Decoration stays out of the public profile used in provider requests.
+export const visiblePoliticalArtwork = (world, polityKey) => {
+  const actor = world && polityKey ? getPoliticalProfile(world,polityKey) : null;
+  const date = world?.politicalSimulation?.lastProcessedDate;
+  return actor && visible(actor,date) && actor.politicalArtwork && visible(actor.politicalArtwork,date)
+    ? actor.politicalArtwork : null;
+};
+
 export const buildPublicPoliticalViewOfActor = (actor, polityKey) => (actor && polityKey
   ? buildPublicPoliticalView({ politicalActors: { byPolity: { [polityKey]: actor } } }, polityKey)
   : null);
@@ -272,21 +293,23 @@ export const buildPublicPoliticalView = (world, polityKey) => {
   const actor = getPoliticalProfile(world, polityKey);
   if (!actor || typeof actor !== "object" || Array.isArray(actor)) return null;
 
-  const government = publicGovernment(actor.government);
+  const asOf = world?.politicalSimulation?.lastProcessedDate;
+  if (!visible(actor,asOf)) return null;
+  const government = visible(actor.government,asOf) ? publicGovernment(actor.government,asOf) : {};
   const politicalSystem = publicPoliticalSystem(actor.politicalSystem);
   const parties = (Array.isArray(actor.parties) ? actor.parties : [])
-    .map(publicParty)
+    .filter(party => visible(party,asOf)).map(party => publicParty(party,asOf))
     .filter(Boolean)
     .slice(0, 24);
   const powerBlocs = (Array.isArray(actor.powerBlocs) ? actor.powerBlocs : [])
-    .map(publicPowerBloc)
+    .filter(bloc => visible(bloc,asOf)).map(bloc => publicPowerBloc(bloc,asOf))
     .filter(Boolean)
     .slice(0, 24);
   const goals = cleanStringArray(actor.goals, 16);
   const tags = cleanStringArray(actor.tags, 16);
   const polity = clean(actor.polityKey || polityKey);
   const name = clean(actor.name);
-  const leader = publicOfficeholder(actor.leader);
+  const leader = publicOfficeholder(actor.leader,asOf);
 
   return {
     ...(polity ? { polityKey: polity } : {}),

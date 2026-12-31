@@ -347,7 +347,7 @@ export const politicalResponseProfileTargets = (actor, { requireIssueCoverage = 
   const collections = politicalLandscapeChannels(actor, representation).map(channel => channel.collection);
   const activeIssues = new Set(politicalIssueEntries(actor?.politicalPressures?.issues).map(([key]) => key));
   const usable = (profile) => {
-    if (!requireIssueCoverage) return hasKeys(profile);
+    if (!requireIssueCoverage) return hasKeys(profile) && Object.keys(profile).some(key=>key!=="accountability");
     return politicalIssueEntries(profile?.issues).some(([key, issue]) => {
       if (!Object.hasOwn(POLITICAL_PRESSURE_AXES, key) && !activeIssues.has(key)) return false;
       const numeric = (value) => typeof value === "number" && Number.isFinite(value);

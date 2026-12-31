@@ -314,6 +314,7 @@ const quantifiedElectionWrite = (entry) => {
 };
 // Shared by the completeness report and generated election admission.
 export const missingLegislativeElectionResult = (actor,entries) => {
+  if (list(entries).length===1 && certifiedSlate(entries[0],actor)) return false;
   const requiresSeats = actor?.politicalSystem?.representation === "electoral"
     && Number(actor?.government?.legislatureSeats) > 0;
   return !list(entries).some(quantifiedElectionWrite) || (requiresSeats && !list(entries).some(seatWrite));
@@ -456,6 +457,41 @@ const eventEstablishesNonpartyGovernment = (event, polityKey) => (
 // bypass the domain invariants. This is deliberately one-way: operations can
 // prove that state changed; they cannot prove that history changed when both
 // claims and ops are missing. The explicit claim ledger exists for that case.
+// Only native trial operations can carry proof of a counted executive vote.
+// Serialized event rows and generated metadata cannot grant this exemption.
+const certifiedBallots = new WeakMap();
+// Only a native result verified against this exact scheduled slate can
+// quantify a renewal without changing any party or influence records.
+const certifiedSlates = new WeakMap();
+export function certifiedSlate(entry,actor) {
+  const proof=certifiedSlates.get(entry);
+  return Boolean(proof && entry.args==null && entry.op==="set-government" && entry.argsJson===proof.argsJson &&
+    entry.polityKey===proof.polityKey && actor?.government?.legislatureSeats===proof.seats &&
+    list(actor.government.electionSettings).some(s=>s.electionId===proof.id && s.unopposedSeats===proof.seats));
+}
+export function bindCertifiedBallot(entry, result) {
+  if (result?.status==="confirmed" && result.outcome==="held" && result.kind==="legislative" &&
+      result.scope==="national" && result.unopposed===true && result.legislatureSeats>0 &&
+      Array.isArray(result.results) && result.results.length===0 &&
+      entry.op==="set-government" && entry.polityKey===result.polityKey) {
+    const {electionResolution:r,patch}=parsedArgs(entry);
+    if (r?.id===result.id && r.kind===result.kind && r.outcome==="held" &&
+        patch?.nextElection && Object.keys(patch).length===1)
+      certifiedSlates.set(entry,{polityKey:entry.polityKey,id:r.id,seats:result.legislatureSeats,argsJson:entry.argsJson});
+    return;
+  }
+  if (result?.status !== "confirmed" || result.outcome !== "held" || !result.winnerId ||
+      !["head-of-state","head-of-government"].includes(result.kind) || entry.op !== "set-government" ||
+      entry.polityKey !== result.polityKey) return;
+  const resolution = parsedArgs(entry).electionResolution;
+  if (resolution?.id === result.id && resolution.kind === result.kind && resolution.outcome === "held")
+    certifiedBallots.set(entry,{polityKey:entry.polityKey,argsJson:entry.argsJson});
+}
+function certifiedBallot(entry) {
+  const proof = certifiedBallots.get(entry);
+  return proof && proof.polityKey === entry.polityKey && proof.argsJson === entry.argsJson;
+}
+
 const operationDerivedClaimRows = (event) => opPolityKeys(event).map((polityKey) => {
   const ops = opNamesForPolity(event, polityKey);
   const effects = new Set();
@@ -465,7 +501,7 @@ const operationDerivedClaimRows = (event) => opPolityKeys(event).map((polityKey)
     const resolution = parsedArgs(entry).electionResolution;
     if (resolution?.outcome !== "held") continue;
     if (resolution.kind === "legislative") effects.add("election");
-    if (resolution.kind === "head-of-state" || resolution.kind === "head-of-government") effects.add(resolution.kind);
+    if (!certifiedBallot(entry) && (resolution.kind === "head-of-state" || resolution.kind === "head-of-government")) effects.add(resolution.kind);
   }
   if (politicalOpsForPolity(event, polityKey).some(governmentStructureWrite)) effects.add("government");
   if (ops.has("form-coalition") || ops.has("leave-coalition") || politicalOpsForPolity(event,polityKey).some(entry=>entry.op==="transfer-party-seats"&&membershipDisposition(entry))) effects.add("coalition");
@@ -567,6 +603,7 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
       if (clean(entry.op).toLowerCase() !== "set-government" || resolution?.outcome !== "held") continue;
       const office = resolution.kind === "head-of-state" ? "headOfState" : resolution.kind === "head-of-government" ? "headOfGovernment" : "";
       const lastOfficeWrite = office && polityEntries.filter(item => officeWrite(item, office)).at(-1);
+      if (!lastOfficeWrite && certifiedBallot(entry)) continue;
       if (office && (!lastOfficeWrite || (clean(lastOfficeWrite.op).toLowerCase() === "set-government" && parsedArgs(lastOfficeWrite).patch?.[office] === null))) {
         return {kind:"leadership-result", expected:[office], message:`Held election for ${polityKey} requires a named ${office} result, not a vacancy.`};
       }

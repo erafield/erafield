@@ -11,8 +11,8 @@
 // stretch lowers it rather than inventing Player events, and the World fills
 // the jump up to its usual event count, never beyond it.
 //
-// Import-free: the rules on plain data, tested under bare node. gameplay.js
-// gathers the data and wires the answers in.
+// Rules on plain data, tested under bare node. gameplay.js gathers the data.
+import { decisionEvidenceMatches } from "../../runtime/politicalDecisionRecords.js";
 
 const asText = (value) => String(value ?? "").trim();
 
@@ -243,14 +243,37 @@ const independentOrderIds = (event) => {
   return new Set(proof.actionIds);
 };
 
-export const settleOrders = (actions, events, { round } = {}) => {
+export const settleOrders = (actions, events, { round, game, world } = {}) => {
   // A citation still proves which order the event was about; it does not
   // prove that a refused political consequence happened. Keep such orders
   // queued.
   const cited = asArray(events);
   const answered = new Set(), independent = new Map(), blocked = new Set();
+  // A later skip must still prove an outstanding decision after save/reload.
+  const decisions = new Map(), pendingDecisions = new Set();
+  for (const row of asArray(world?.politicalRecords)) {
+    if (row?.kind === "decision" && row.status !== "confirmed" && row.actionId)
+      pendingDecisions.add(row.actionId);
+  }
   for (const event of cited) {
-    const eligible = event?.politicalOutcomeIncomplete === true ? independentOrderIds(event) : null;
+    const outcomes = asArray(event?.politicalOutcomes);
+    const primary = outcomes.filter(row => row?.kind === "decision");
+    if (primary.length) {
+      // Only a primary mandate may settle an administrative decision. Extra
+      // citations and separately admitted reactions cannot answer other orders.
+      for (const id of asArray(event.impacts?.actionIds)) {
+        const claim = primary.find(row => row.actionId === id);
+        if (claim) {
+          pendingDecisions.add(id);
+          if (claim.status === "confirmed" && !decisions.has(id)) decisions.set(id, { event, claim });
+        }
+        blocked.add(id);
+      }
+      continue;
+    }
+    const incomplete = event?.politicalOutcomeIncomplete === true ||
+      outcomes.some(row => row?.status === "pending" || row?.status === "partial");
+    const eligible = incomplete ? independentOrderIds(event) : null;
     for (const id of asArray(event?.impacts?.actionIds).map(asText).filter(Boolean)) {
       if (!eligible) answered.add(id);
       else if (eligible.has(id)) independent.set(id,event.orderClaimEvidence.polityKey);
@@ -269,7 +292,9 @@ export const settleOrders = (actions, events, { round } = {}) => {
     const id = asText(action.id);
     const separate = independent.has(id) && !blocked.has(id) &&
       (!action.ownerCode || action.ownerCode === independent.get(id));
-    if (answered.has(id) || separate) {
+    const proof = decisions.get(id);
+    const enacted = proof && decisionEvidenceMatches(proof.event, proof.claim, action, game);
+    if (enacted || (!pendingDecisions.has(id) && (answered.has(id) || separate))) {
       const { overdue: _overdue, ...rest } = action;
       return { ...rest, status: "resolved", ...stamp };
     }

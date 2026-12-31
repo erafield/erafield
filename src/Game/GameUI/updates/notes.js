@@ -57,6 +57,48 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-political-outcomes",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    edition: { label: "Experimental beta", number: "0.4.0" },
+    banners: [{
+      theme: "politicalWorld",
+      title: "Political World 2.0",
+      lead: "Your party won the most seats. The opposition can still outvote you. Who will back your government?",
+      sections: [
+        {
+          heading: "Find a majority", icon: "people", symbol: "people",
+          summary: "See who holds power, which parties could form a coalition and where a confidence vote could go wrong.",
+          items: [
+            "Open Politics to see who governs, explore parliament seat by seat and compare party support. The illustrated header follows the country and era.",
+            "Scenario designers can choose a landmark, pick an architectural style or import a simple SVG in Government.",
+            "Follow coalition talks and confidence votes. The sitting cabinet can stay in office while parties negotiate.",
+            "Track a decision separately from the public reaction. An enacted programme can clear your order while its effects unfold.",
+          ],
+        },
+        {
+          heading: "Follow the count", icon: "note", symbol: "letter",
+          summary: "Watch polls shift during a campaign, then see how the voting system turns votes into seats.",
+          items: [
+            "Open Elections to compare public support, seats won and seats held today.",
+            "Check how polls and changes in approval affected a simulated result. Disputed or incomplete counts stay open.",
+            "In two-round districts, a candidate needs more than half the votes to win immediately. Otherwise the top two meet again.",
+          ],
+        },
+        {
+          heading: "Set the rules", icon: "book", symbol: "charter",
+          summary: "Choose how a country elects its parliament or passes power to a successor in World Designer.",
+          items: [
+            "Set candidate strengths, unopposed ballots, succession rules and heirs.",
+            "Enter past district votes or let the simulation estimate fictional constituencies from national support and previous seats.",
+            "Choose a runoff date and decide how voters for eliminated parties split between backing a finalist and staying home.",
+          ],
+        },
+      ],
+    }],
+  },
+  {
     id: "2026-12-community-access", kind: "minor", channel: "beta", date: "2026-12-31",
     banners: [{
       title: "Community and Staff",

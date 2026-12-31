@@ -11,6 +11,7 @@ import { authoringCardStyle, authoringCardRow, authoringCardCopy, authoringTitle
 import { saveScenario, loadScenarioDetails } from "../../runtime/library.js";
 import { uiString } from "../../runtime/translator.js";
 import { samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
+import PoliticalRulesEditor from "./PoliticalRulesEditor.jsx";
 import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import {
   POLITICAL_REGIME_CHARACTERS,
@@ -471,10 +472,12 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                       {renderInput("Operative political leader", "politicalLeader")}
                       {renderInput("Government status", "governmentStatus")}
                       {renderInput("Coalition / cabinet name", "coalitionName")}
+                      {draft.constitution?.legislature !== "none" && <>
                       {renderInput("Legislature", "legislature")}
                       {renderInput("Legislature seats", "legislatureSeats", { type: "number", min: "0", max: "100000", step: "1" })}
                       {renderInput("Vacant seats", "legislatureVacancies", { type: "number", min: "0", max: "100000", step: "1" })}
                       {renderInput("Independent seats not represented by parties", "legislatureIndependentSeats", { type: "number", min: "0", max: "100000", step: "1" })}
+                      </>}
                       <PoliticalElectionAuthoring {...{draft,edit}}/>
                       {renderInput("Political system type", "politicalSystemType")}
                       <div style={{ minWidth: 0 }}>
@@ -496,6 +499,10 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                       {renderInput("Public system label", "politicalSystemLabel")}
                     </div>
                     <div style={{ marginTop: "0.55rem" }}>{renderTextarea("Political-system notes", "politicalSystemNotes")}</div>
+                  </details>
+                  <details style={sectionStyle}>
+                    <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Institutions and succession</summary>
+                    <PoliticalRulesEditor {...{draft,edit}}/>
                   </details>
 
                   <details style={sectionStyle} data-politics-section={designer?"strategy":undefined} hidden={designer&&section!=="strategy"} open={designer?true:undefined}>

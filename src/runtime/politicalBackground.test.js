@@ -246,3 +246,42 @@ test("B2 a worker catch-up uses history at the clock boundary, not the current t
   assert.equal(result.plan.effectiveFromDate, "2014-03-22");
   assert.ok(seen.A.some(signal => signal.issue === "cost_of_living"));
 });
+
+test("fallback across multiple slices matches the worker and never commits a partial or cancelled clock",async()=>{
+  const world=makeWorld();
+  for(let i=0;i<15;i++){
+    const key="B"+i;
+    world.politicalActors.byPolity[key]={...structuredClone(world.politicalActors.byPolity.A),polityKey:key};
+    world.countryStats[key]=structuredClone(world.countryStats.A);
+  }
+  const input={world,fromDate:"2014-03-22",toDate:"2014-07-22",round:3};
+  const worker=await advancePoliticalBackgroundSimulation({...input,backgroundAdvance});
+  const fallback=await advancePoliticalBackgroundSimulation(input);
+  assert.equal(fallback.skipped,false);
+  assert.equal(fallback.recovery,"worker-unavailable");
+  assert.equal(describePoliticalBackgroundResult(fallback).verbose,false);
+  assert.deepEqual(fallback.world,worker.world);
+  assert.ok(fallback.committedResponseEntities>=16);
+  for(const payload of [{},undefined]){
+    const empty=await advancePoliticalBackgroundSimulation({...input,backgroundAdvance:()=>payload});
+    assert.ok(empty.skipped);
+    assert.equal(empty.world,world);
+  }
+  const controller=new AbortController();
+  const work=advancePoliticalBackgroundSimulation({...input,signal:controller.signal});
+  setTimeout(()=>controller.abort(),0);
+  await assert.rejects(work,{name:"AbortError"});
+  assert.deepEqual(world.politicalSimulation,{});
+});
+
+test("monthly responses retain generated provenance and never launder a campaign poll",async()=>{
+  const world=makeWorld();
+  const [gov,opp]=world.politicalActors.byPolity.A.parties;
+  gov.support.basis="generated-estimate";
+  Object.assign(opp.support,{basis:"campaign-derived",date:"2014-04-22"});
+  const result=await advancePoliticalBackgroundSimulation({world,fromDate:"2014-03-22",toDate:"2014-04-22",round:3,backgroundAdvance});
+  const [changed,fixed]=result.world.politicalActors.byPolity.A.parties;
+  assert.ok(changed.support.percent<55);
+  assert.equal(changed.support.basis,"generated-estimate");
+  assert.deepEqual(fixed.support,opp.support);
+});

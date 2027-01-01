@@ -118,7 +118,8 @@ test("scenario and save round trips keep definitions, authored impacts and the d
   const store=await import("./libraryStore.js");
   const scenario=store.createScenario({name:"Modifier QA"}).scenario.id;
   const bundle=store.exportScenarioBundle(scenario);
-  bundle.data.world=world();
+  const effects={attack:10000,defence:-120,deliveries:250,readiness:75};
+  bundle.data.world=world({...modifier,effects});
   bundle.data.game={country,startDate,gameDate:startDate,round:1};
   bundle.scenario.features={worldDirection:{scriptedEvents:[beat("storm",row)]}};
   store.updateScenarioFromBundle(scenario,bundle);
@@ -135,7 +136,7 @@ test("scenario and save round trips keep definitions, authored impacts and the d
   const game=store.importGameBundle(JSON.parse(JSON.stringify(store.exportGameBundle(id)))).game.id;
   const after=store.exportGameBundle(game).data;
   verifyNativeScriptedOutcomes(receipts,normalizeWorldState(after.world),after.events);
-  assert.equal(militaryEffects(after.world,country,date).attack,-15);
+  assert.deepEqual(militaryEffects(after.world,country,date),effects);
   assert.deepEqual(militaryEffects(after.world,country,"2026-01-12"),{});
   assert.deepEqual(militaryEffects(before.world,country,date),{});
 });

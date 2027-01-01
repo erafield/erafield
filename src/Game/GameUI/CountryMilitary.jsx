@@ -6,7 +6,7 @@ import { warSettingsOf } from "../../runtime/warSettings.js";
 import { buildRanking, formatMilitaryPotential, RANKING_METRICS } from "./countryRanking.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { groundLabels } from "./warReport.js";
-import { ModifierIcon, effectText, EFFECT_LABELS } from "./MilitaryModifierLabels.jsx";
+import { ModifierIcon, effectText, effectFactorText, EFFECT_LABELS } from "./MilitaryModifierLabels.jsx";
 import { openMilitaryReforms } from "../../runtime/militaryReform.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import "./countryMilitary.css";
@@ -161,14 +161,14 @@ function CombinedEffects({ overview, score }) {
                     <Comparison label="Potential" base={Math.round(baselinePower * 10) / 10} current={score} format={formatMilitaryPotential} />
                 </tfoot>}
             </table>
-            <p>Base excludes modifiers. Current combines active effects up to each limit. Even modifiers with no expiry leave base ratings intact.</p>
+            <p>Current ratings include all active modifiers. Base ratings stay unchanged.</p>
         </>}
         {direct.length > 0 && <div className="ef-mil-direct">
             <strong>Combat and logistics</strong>
             <dl className="ef-mil-records">
                 {direct.map(key => <div key={key}>
                     <dt>{EFFECT_LABELS[key]}</dt>
-                    <dd data-no-translate>{effectText(key, effects[key] ?? 0)}</dd>
+                    <dd data-no-translate>{effectText(key, effects[key] ?? 0)} ({effectFactorText(effects[key] ?? 0)})</dd>
                 </div>)}
             </dl>
             <p>These percentages apply directly and leave military potential unchanged.</p>
@@ -198,6 +198,7 @@ function ActiveModifiers({ overview, world, score }) {
                             </span>)}
                         </span>
                         <small>{row.until ? <>Expires <time data-no-translate dateTime={row.until}>{dateLabel(row.until)}</time></>
+                            : row.durationDays ? <><span data-no-translate>{row.durationDays}</span> days</>
                             : row.remedy ? "Until reformed" : "No expiry"}</small>
                     </span>
                 </summary>

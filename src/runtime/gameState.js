@@ -1,7 +1,7 @@
 /*! Open Historia — portions (troop deployments + era troop types) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { designList } from "./fronts/divisionDesigns.js";
 import { normalizeRosters } from "./nationalRoster.js";
-import { MILITARY_EFFECT_LIMITS, normalizeMilitaryModifierChanges } from "./militaryModifiers.js";
+import { MILITARY_RATINGS, normalizeMilitaryModifierChanges } from "./militaryModifiers.js";
 import { remoteRuntimeActive } from "../multiplayer/client/remoteRuntime.js";
 import { normalizeGroundEquipment } from "./fronts/groundEquipment.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
@@ -4545,9 +4545,9 @@ const worldWarSettings = raw => {
     if (!rules || !raw?.projectedMilitaryEffects || !remoteRuntimeActive()
         || !isCanonicalGameDate(raw.projectedMilitaryEffectsDate)) return rules;
     const ratings = [];
-    for (const [owner, values] of Object.entries(raw.projectedMilitaryEffects).slice(0, 512)) {
-        const accepted = ["quality", "technology", "land", "sea", "air", "readiness"]
-            .filter(key => Number.isInteger(values?.[key]) && Math.abs(values[key]) <= MILITARY_EFFECT_LIMITS[key])
+    for (const [owner, values] of Object.entries(raw.projectedMilitaryEffects)) {
+        const accepted = MILITARY_RATINGS
+            .filter(key => Number.isInteger(values?.[key]))
             .map(key => [key, values[key]]);
         if (accepted.length) ratings.push([owner, Object.fromEntries(accepted)]);
     }

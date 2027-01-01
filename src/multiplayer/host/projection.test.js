@@ -841,7 +841,7 @@ test("Military reforms show only a seat's own revealed conditions and net public
   docs.world.warSettings = {
     militaryModifiers: [own, { ...own, id: "recent", activation: "event" },
       { ...own, id: "surprise", name: "Secret crisis", activation: "event" },
-      { ...own, id: "elsewhere", owner: LATVIA, name: "Private issue", effects: { attack: -4, land: 3 } },
+      { ...own, id: "elsewhere", owner: LATVIA, name: "Private issue", effects: { attack: 10000, land: 10002 } },
       { ...own, id: "second", owner: LATVIA, effects: { readiness: -7, land: -2 } }],
     projectedMilitaryEffects: { [LATVIA]: { land: 30 } },
   };
@@ -855,7 +855,7 @@ test("Military reforms show only a seat's own revealed conditions and net public
   const view = projectForViewer(docs, RUSSIA).world;
   assert.deepEqual(view.warSettings.militaryModifiers.map(row => row.id), ["own", "recent"]);
   assert.deepEqual(view.militaryModifierChanges.map(row => row.ref), ["triggered"]);
-  assert.deepEqual(view.warSettings.projectedMilitaryEffects, { [LATVIA]: { land: 1, readiness: -7 } });
+  assert.deepEqual(view.warSettings.projectedMilitaryEffects, { [LATVIA]: { land: 10000, readiness: -7 } });
   assert.equal(view.warSettings.projectedMilitaryEffectsDate, docs.game.gameDate);
   assert.doesNotMatch(JSON.stringify(view), /Private issue|Secret crisis|elsewhere|secret-(foreign|future)/);
   assert.equal(docs.world.warSettings.militaryModifiers.length, 5);

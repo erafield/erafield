@@ -131,7 +131,7 @@ A successful check does not by itself establish gameplay or release readiness.
 
 We welcome contributions from the team, whether they involve code, scenario design, art, writing or testing. Keep changes focused, explain what changed and why, identify third-party material and its licence, and include relevant test results and screenshots for interface changes.
 
-Coordinate changes with the appropriate Trustee or maintainer in [Discord](https://discord.com/invite/fwAy3sdKQy) before starting larger work. See [Contributing to erafield](CONTRIBUTING.md) for repository-specific guidance. Visit [erafield.net](https://erafield.net/) to discover ways to participate.
+Coordinate changes with the appropriate Trustee or maintainer in [Discord](https://discord.com/invite/fwAy3sdKQy) before starting larger work. See [contributing to erafield](CONTRIBUTING.md) for repository-specific guidance. Visit [erafield.net](https://erafield.net/) to discover ways to participate.
 
 ## Our foundations
 

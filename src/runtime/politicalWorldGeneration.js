@@ -6,6 +6,7 @@ import {
   politicalLandscapeChannels,
 } from "./politicalActors.js";
 import { POLITICAL_PRESSURE_AXES, canonicalPoliticalIssueKey, politicalIssueEntries } from "./politicalIssueRegistry.js";
+import { generatedRuleError, generatedRuleFields } from "./politicalRuleCompletion.js";
 import { isReferenceDatePermitted } from "./scenarioHistoryAuthority.js";
 import { validatePoliticalTraitPatch } from "./politicalTraitRegistry.js";
 import { compareGameDates, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
@@ -164,6 +165,7 @@ const GENERATED_GOVERNMENT_FIELDS = new Set([
   "legislatureSeats",
   ...LEGISLATIVE_EXTRA_SEAT_FIELDS,
   "nextElection",
+  ...Object.keys(generatedRuleFields),
 ]);
 
 const GENERATED_POLITICAL_SYSTEM_FIELDS = new Set(["type", "representation", "regimeCharacter", "label", "notes"]);
@@ -1113,6 +1115,8 @@ export const validatePoliticalGenerationProposal = (proposal, {
     { ...mergedPreview.actor, polityKey: expectedPolityKey },
     expectedPolityKey,
   );
+  const ruleError = generatedRuleError(patch.government,normalizedActor);
+  if (ruleError) errors.push(ruleError);
   const representation = normalizedActor?.politicalSystem?.representation ?? POLITICAL_REPRESENTATIONS.NONE;
   // A proposal may bypass the estimate-completion path (for example a
   // human-reviewed roster patch). Validate the final competitive channel

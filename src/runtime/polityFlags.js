@@ -10,6 +10,7 @@ import COUNTRY_NAMES from "./generated/countryNames.js";
 import { JSON_URLS, readJson } from "./assets.js";
 import { mutateFlagsState } from "./gameState.js";
 import { flagImageUrlFromGid } from "./countryFlags.js";
+import { politicalFlagUrl } from "./politicalConstitution.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
@@ -150,11 +151,11 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
     };
   }
 
-  // A designer may opt in to a stock flag for a specific confirmed
+  // A designer may opt in to a replacement flag for a specific confirmed
   // constitutional change. Preserve explicit campaign and legacy flags.
   const actor = world?.politicalActors?.byPolity?.[polityKey];
   const rule = actor?.government?.constitution?.flagRule;
-  if (rule?.systemType && actor.politicalSystem?.type === rule.systemType && /^[A-Z]{3}$/.test(rule.code)) {
+  if (rule?.systemType && actor.politicalSystem?.type === rule.systemType) {
     let latest;
     for (const row of Array.isArray(world?.politicalRecords) ? world.politicalRecords : []) {
       if (row?.kind !== "constitution" || row.polityKey !== polityKey || row.status !== "confirmed" ||
@@ -162,7 +163,7 @@ export const resolvePolityFlag = ({ polity, world, flags = {}, identityIndex = n
           row.result.previousSystemType === row.result.systemType) continue;
       if (!latest || compareGameDates(row.date,latest.date) >= 0) latest = row;
     }
-    const imageUrl = latest?.result?.systemType === rule.systemType && flagImageUrlFromGid(rule.code);
+    const imageUrl = latest?.result?.systemType === rule.systemType && politicalFlagUrl(rule);
     if (imageUrl) return {imageUrl,polityKey,source:"constitution"};
   }
 

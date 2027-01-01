@@ -37,7 +37,7 @@ import { planHistoryJump } from "../AI/historyJump.js";
 import { getActiveWorldDirection, getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { politicalReaderEvents } from "../AI/politicalReportStatus.js";
-import { politicalFailureNotice } from "../AI/politicalReportRecovery.js";
+import { politicalFailureKind, politicalFailureNotice } from "../AI/politicalReportRecovery.js";
 import { uiString } from "../../runtime/translator.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
@@ -764,7 +764,8 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     const heldAbove = typeof onToggleMapChanges === "function";
     const showMapChanges = heldAbove ? Boolean(openMapChanges) : ownMapChanges;
     const toggleMapChanges = () => (heldAbove ? onToggleMapChanges() : setOwnMapChanges((open) => !open));
-    const strategyNotice = event.politicalOutcomeIncomplete ? politicalFailureNotice(event) : "";
+    const politicalNotice = event.politicalOutcomeIncomplete ? politicalFailureNotice(event) : "";
+    const politicalIssue = politicalNotice ? politicalFailureKind(event) : "";
     // The AI writes its events in the player's language: the interface
     // translator leaves them alone. A scenario's own events are content, and
     // are translated (runtime/translator.js).
@@ -812,8 +813,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
-        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">{strategyNotice
-            ? uiString("Strategy update unconfirmed") : uiString("Political outcome incomplete")}</MetricPill>}
+        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">{
+            politicalIssue === "office" ? uiString("Appointment unconfirmed") :
+            politicalIssue === "strategy" ? uiString("Strategy update unconfirmed") : uiString("Political outcome incomplete")}</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
@@ -843,7 +845,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
         {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>
-            {strategyNotice || uiString("Some political changes in this report were not recorded. The current Political World records take precedence.")}
+            {politicalNotice || uiString("Some political changes in this report were not recorded. The current Political World records take precedence.")}
         </div>}
         {event.description && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>

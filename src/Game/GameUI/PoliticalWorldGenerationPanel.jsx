@@ -8,7 +8,8 @@ import {POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS} from "../AI/politicalWorldV2/c
 import DesignerPoliticalDraftReview from "./DesignerPoliticalDraftReview.jsx";
 import { geminiPoliticalPacingSettings, GEMINI_POLITICAL_MAX_RPM } from "../AI/geminiPoliticalPacing.js";
 import {hasPendingScenarioDiplomacy} from "../../runtime/scenarioDiplomacyReview.js";
-import { reviewPoliticalAuthoring, MODERN_DAY_REVIEW_SAMPLE, MODERN_DAY_CONCURRENT_REVIEW_SAMPLE } from "../../runtime/politicalAuthoringReview.js";
+import { completePoliticalRules, completeGeneratedRules } from "../../runtime/politicalRuleCompletion.js";
+import { samePoliticalAuthoringValue, reviewPoliticalAuthoring, MODERN_DAY_REVIEW_SAMPLE, MODERN_DAY_CONCURRENT_REVIEW_SAMPLE } from "../../runtime/politicalAuthoringReview.js";
 import {uiString} from "../../runtime/translator.js";
 import { authoringCardStyle, authoringOptionStyle } from "./scenarioAuthoringStyles.js";
 
@@ -169,6 +170,18 @@ const patchSummary = (text) => {
   } catch {
     return "Invalid JSON edit";
   }
+};
+
+const ruleDescription = (field,value) => {
+  if (field === "office") return value === "headOfGovernment" ? uiString("Head of government") : uiString("Head of state");
+  if (field === "legislature") return value === "elected" ? uiString("Elected legislature") :
+    value === "appointed" ? uiString("Appointed legislature") : value === "none" ? uiString("No legislature") : "";
+  if (field === "succession") return value === "hereditary" ? uiString("Hereditary succession") :
+    value === "election" ? uiString("Election to office") : "";
+  if (field === "nextElectionKind") return uiString("Legislative election");
+  if (field === "thresholdPercent") return uiString("No threshold");
+  if (field === "system") return value === "pr" ? uiString("Proportional representation") : uiString("Plurality");
+  return value === "absolute" ? uiString("Majority of members") : uiString("Largest remainder");
 };
 
 const savedScenarioDate = (details) => {
@@ -916,6 +929,67 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
     }
   };
 
+  const sourceActors = details?.data?.world?.politicalActors;
+  const estimateRules = mainEvidencePolicy === "simulation";
+  const rulePlan = useMemo(() => completePoliticalRules(sourceActors,scenarioDate,{estimates:estimateRules}),
+    [sourceActors,scenarioDate,estimateRules]);
+  const hasDraft = Boolean(v2Checkpoint || staleV2Checkpoint || result || pipelineResult || actorReview);
+  const rulesBlocked = generationBlocked || busy || applying || reviewDirty || reviewSaving || dateMismatch ||
+    hasDraft || !details?.scenario?.id || !rulePlan.changes.length;
+  const fillMissingRules = async () => {
+    if (rulesBlocked) return;
+    setApplying(true);
+    setError("");
+    setProgress("");
+    try {
+      const id = details.scenario.id;
+      const {loadPoliticalWorldV2Checkpoint} = await import("../AI/politicalWorldV2/storage.js");
+      if (await loadPoliticalWorldV2Checkpoint(id))
+        throw new Error(uiString("Finish or discard staged generation before filling rules."));
+      const fresh = await loadScenarioDetails(id);
+      assertFreshGenerationCanon(fresh);
+      const currentActors = fresh?.data?.world?.politicalActors;
+      if (fresh?.scenario?.id !== id || savedScenarioDate(fresh) !== scenarioDate ||
+          !samePoliticalAuthoringValue(currentActors,sourceActors) ||
+          !samePoliticalAuthoringValue(fresh.data.world.canonContext,details.data.world.canonContext))
+        throw new Error(uiString("The scenario changed. Reopen it to review the latest rules."));
+      const plan = completePoliticalRules(currentActors,scenarioDate,{estimates:estimateRules});
+      if (!plan.changes.length) return;
+      const saved = await saveScenario(id,{worldPatch:{politicalActors:plan.politicalActors}});
+      onDetailsChange?.(saved);
+      setProgress(plan.changes.length === 1 ? uiString("Filled missing rules in one political profile.") :
+        uiString("Filled missing rules in {{count}} political profiles.",{count:plan.changes.length}));
+    } catch (failure) {
+      setError(failure?.message || uiString("Could not save political rules."));
+    } finally { setApplying(false); }
+  };
+  const ruleTools = actorCount > 0 && !busy && <div style={{background:"var(--oh-grey-raised)",border:"1px solid var(--oh-grey-border)",borderRadius:12,
+    padding:"0.85rem",fontSize:"0.78rem",lineHeight:1.55,margin:"0.8rem 0"}}>
+    <strong>{uiString("Existing political profiles")}</strong>
+    <p>{uiString("Fill gaps from saved institutions and election schedules. Existing values stay in place. No AI requests.")}</p>
+    {estimateRules ? <p>{uiString("Simulation can estimate voting and confidence rules. Review the proposed defaults before saving.")}</p> :
+      <p>{uiString("Strict evidence leaves uncertain rules open. Select simulation under Evidence policy to review estimates.")}</p>}
+    {hasDraft ? <p>{uiString("Finish or discard staged generation before filling rules.")}</p> : <>
+      {rulePlan.changes.length > 0 ? <details style={{marginBottom:"0.65rem"}}>
+        <summary style={{cursor:"pointer"}}>{rulePlan.changes.length === 1 ? uiString("Review changes to one profile") :
+          uiString("Review changes to {{count}} profiles",{count:rulePlan.changes.length})}</summary>
+        <div style={{maxHeight:"12rem",overflowY:"auto",padding:"0.4rem 0"}}>{rulePlan.changes.map(({key,paths})=>{
+          const g = rulePlan.politicalActors.byPolity[key].government;
+          const values = paths.map(path => {
+            const [section,field] = path.split(".");
+            const value = field ? g[section][field] : g[section];
+            if (Array.isArray(value)) return value.join(", ");
+            return ruleDescription(field || section,value);
+          }).filter(Boolean);
+          return <div key={key} style={{padding:"0.3rem 0"}}><strong data-no-translate>{key}</strong> · {values.join(" · ") || uiString("Institution details")}</div>;
+        })}</div>
+      </details> : <p>{uiString("No more rules can be filled from this evidence.")}</p>}
+      {rulePlan.conflicts.length > 0 && <details><summary>{uiString("Conflicting profiles skipped ({{count}})",{count:rulePlan.conflicts.length})}</summary>
+        <div data-no-translate>{rulePlan.conflicts.join(", ")}</div></details>}
+      <button style={buttonStyle} type="button" disabled={rulesBlocked} onClick={fillMissingRules}>{uiString("Fill missing rules")}</button>
+    </>}
+  </div>;
+
   const applyPoliticalWorld = async () => {
     if (generationBlocked || !details?.scenario?.id || !applyReady || busy || applying) return;
     setApplying(true);
@@ -958,7 +1032,9 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         result: pipelineResult,
         date: pipelineResult.scenarioDate,
       });
-      const saved = await saveScenario(details.scenario.id, { world: application.world });
+      const world = {...application.world,politicalActors:completeGeneratedRules(
+        freshDetails.data.world.politicalActors,application.world.politicalActors,freshDate,"strict")};
+      const saved = await saveScenario(details.scenario.id, { world });
       onDetailsChange?.(saved);
       const politicalCount = application.applied?.politics?.length ?? 0;
       const alignmentCount = application.applied?.governingAlignment?.length ?? 0;
@@ -1554,6 +1630,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
         return;
       }
 
+      application.politicalActors = completeGeneratedRules(freshWorld.politicalActors,application.politicalActors,
+        freshDate,"strict",application.applied.map(row=>row.polityKey));
       const saved = await saveScenario(details.scenario.id, {
         world: {
           ...freshWorld,
@@ -2100,6 +2178,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
           </section>
           <section className="oh-generation-card oh-generation-review">
             <header><h2>Generation review</h2></header>
+            {ruleTools}
             {!busy&&!v2Checkpoint&&!result&&!pipelineResult&&<div className="oh-generation-empty">
               <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="11" y="6" width="26" height="36" rx="4"/><path d="M17 15h14M17 22h14M17 29h7"/><path d="m27 33 3 3 6-7"/></svg>
               <p>No staged generation result. Choose a generation mode and AI request limit, then generate Political World when the scenario is ready.</p>
@@ -2122,7 +2201,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
       </div>
     </footer>
   </div>;
-  return <div style={panelStyle}>{statusHeader}{scenarioMetrics}{runActions}{advancedSettings}{reviewContent}{benchmarkContent}</div>;
+  return <div style={panelStyle}>{statusHeader}{scenarioMetrics}{runActions}{ruleTools}{advancedSettings}{reviewContent}{benchmarkContent}</div>;
 
 };
 

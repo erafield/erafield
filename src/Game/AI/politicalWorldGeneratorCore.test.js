@@ -1839,6 +1839,29 @@ test("semantic historical correction cannot overwrite an authored field that was
   assert.deepEqual(existingActor.goals, ["AUTHORED: Preserve constitutional neutrality"]);
 });
 
+test("the historical check sees each proposed institutional rule for the scenario date", async () => {
+  const polityKey="Realm", scenarioDate="1824-03-22";
+  const item={polityKey,depth:"standard",needs:["governing_structure"]};
+  const government={form:"Parliamentary republic",headOfState:"Jan",
+    constitution:{office:"headOfState",legislature:"elected",succession:"election",authoritySources:[],institutions:["Assembly"]},
+    nextElection:{kind:"legislative",status:"scheduled",earliestDate:"1825-04-04",latestDate:"1825-04-04"},
+    confidenceRules:{method:"simple"},electionRules:{system:"pr",method:"dhondt",thresholdPercent:0}};
+  const entry={item,proposal:{schemaVersion:1,polityKey,scenarioDate,depth:"standard",
+    provenance:{source:"generated",confidence:"high",generatedAt:fixedNow},actorPatch:{government}},
+    validation:{provenance:{confidence:"high"}},historicalVerification:{verdict:"confirmed",confidence:"high",issue:""}};
+  let checked=[];
+  await reverifyPoliticalWorldProposalsCore({scenarioDate,generatedAt:fixedNow,politicalActors:{byPolity:{}},
+    result:{schemaVersion:1,scenarioDate,generatedAt:fixedNow,plan:{scenarioDate,items:[item]},proposals:[entry],
+      failures:[],warnings:[],batches:[],diagnostics:[],generatedPolities:1,failedPolities:0},
+    callModel:async (_system,history)=>{
+      checked=[...history[0].parts[0].text.matchAll(/^(F\d+) \[(.+?)\] /gm)];
+      return {toolInput:{checksJson:JSON.stringify([{polityKey,verdict:"clear",confidence:"high",issue:"",
+        checkedFactIds:checked.map(row=>row[1]),challengedFactIds:[]}])}};
+    }});
+  for(const field of ["constitution","confidenceRules","electionRules"])
+    assert.ok(checked.some(row=>row[2]==="government."+field),field);
+});
+
 test("temporal sentinel accepts checksJson shallow transport and validates its fact attestations natively", async () => {
   const polityKey = "Republic of Korea";
   const proposalEntry = {

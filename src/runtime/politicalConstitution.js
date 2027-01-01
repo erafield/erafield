@@ -2,6 +2,7 @@
 import { POLITICAL_SYSTEM_TYPES, politicalSystemTypeOf, sameOfficeholder } from "./politicalActors.js";
 import { politicalOfficeholder } from "./politicalIdentity.js";
 import { listBuiltInFlags } from "./countryFlags.js";
+import { validateFlagDataUrl } from "../../server/flagValidation.js";
 import { electionSettingsError } from "./electionSettings.js";
 import { electionObligationOf } from "./electionSchedule.js";
 
@@ -70,12 +71,34 @@ export function successionError(actor, proposal) {
   return "";
 }
 
+// Stock rules keep their original code. The flag editor supplies a portable
+// PNG for Community artwork, uploads and designs. Never follow a saved URL.
+const stockFlags = listBuiltInFlags();
+export function politicalFlagUrl(rule) {
+  if (!record(rule) || !POLITICAL_SYSTEM_TYPES.includes(rule.systemType)) return null;
+  if (rule.code != null) {
+    return rule.dataUrl == null ? stockFlags.find(flag => flag.code === rule.code)?.imageUrl ?? null : null;
+  }
+  const { dataUrl } = rule;
+  const prefix = "data:image/png;base64,";
+  // A PNG starts with the signature and its 13-byte IHDR chunk.
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith(prefix + "iVBORw0KGgoAAAANSUhEU")
+    || dataUrl.length < prefix.length + 44 || (dataUrl.length - prefix.length) % 4 !== 0) return null;
+  try { validateFlagDataUrl(dataUrl); } catch { return null; }
+  return dataUrl;
+}
+
+export function politicalFlagRule(systemType, imageUrl) {
+  const stock = stockFlags.find(flag => flag.imageUrl === imageUrl);
+  const rule = stock ? { systemType, code:stock.code } : { systemType, dataUrl:imageUrl };
+  return politicalFlagUrl(rule) ? rule : null;
+}
+
 function validateConstitution(actor, law) {
   if (!record(law) || !offices.includes(law.office)
     || !["hereditary", "election", "appointment", "council", "designation", "unknown"].includes(law.succession)
     || !["unknown", "none", "appointed", "elected"].includes(law.legislature)) return "Choose a legislature, office and succession rule.";
-  if (law.flagRule != null && (!POLITICAL_SYSTEM_TYPES.includes(law.flagRule?.systemType)
-    || !listBuiltInFlags().some(flag => flag.code === law.flagRule?.code))) return "Choose a political system and a built-in flag.";
+  if (law.flagRule != null && !politicalFlagUrl(law.flagRule)) return "Choose a political system and a flag.";
   for (const field of ["authoritySources", "institutions"]) {
     if (!Array.isArray(law[field]) || law[field].length > 32 || law[field].some(value => !text(value) || value.length > 120)) {
       return "Enter up to 32 short names per list.";

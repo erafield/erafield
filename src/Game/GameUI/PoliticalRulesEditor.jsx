@@ -3,8 +3,9 @@ import React from "react";
 import { electionEditorActor } from "./countryEditorPolitical.js";
 import ElectionOptionsEditor from "./ElectionOptionsEditor.jsx";
 import { POLITICAL_SYSTEM_TYPES } from "../../runtime/politicalActors.js";
-import { POLITICAL_TEMPLATES, politicalRulesError } from "../../runtime/politicalConstitution.js";
-import { listBuiltInFlags } from "../../runtime/countryFlags.js";
+import { POLITICAL_TEMPLATES, politicalFlagRule, politicalFlagUrl, politicalRulesError } from "../../runtime/politicalConstitution.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
+import PolityFlagPicker from "./PolityFlagPicker.jsx";
 import { uiString } from "../../runtime/translator.js";
 import {
   authoringInputStyle as input, authoringOptionStyle as option, authoringLabelStyle as label,
@@ -23,7 +24,6 @@ const routes = { unknown: "Unspecified", election: "Election", hereditary: "Here
 const allocations = { "": "Choose a method", "largest-remainder": "Largest remainder", dhondt: "D'Hondt", "sainte-lague": "Sainte-Lague" };
 const systems = { "": "Unspecified", pr: "Proportional representation", fptp: "Single-member districts", "district-runoff": "Two-round districts",
   mixed: "Mixed system", indirect: "Electoral college", plurality: "Plurality", runoff: "Two rounds" };
-const flags = listBuiltInFlags();
 const group = (name, control) => <label style={{...label,display:"grid",alignContent:"start",gap:5,minWidth:0}}>
   <span>{uiString(name)}</span>{control}
 </label>;
@@ -79,7 +79,27 @@ function ElectionWindow({row,index,update,remove}) {
   </fieldset>;
 }
 
-export default function PoliticalRulesEditor({draft,edit,editing=true}) {
+function RuleFlag({rule,owner,rows,flagFor,onChange}) {
+  const [open,setOpen] = React.useState(false);
+  const url = politicalFlagUrl(rule);
+  const pick = imageUrl => {
+    const next = imageUrl === null ? undefined : politicalFlagRule(rule.systemType,imageUrl);
+    if (next === null) return false;
+    onChange(next);
+  };
+  return <div style={{...stack,gap:5,alignContent:"start"}}>
+    <span style={{...label,marginBottom:0}}>Replacement flag</span>
+    <button type="button" aria-haspopup="dialog" style={{...button,minHeight:"2.45rem"}} onClick={()=>setOpen(true)}>
+      {url && <img alt="" src={bundledFlagUrl(url)} style={{width:"2rem",height:"1.3rem",objectFit:"contain"}}/>}
+      {url ? uiString("Change flag") : uiString("Choose a flag")}
+    </button>
+    {open && <PolityFlagPicker ownerCode={owner} currentFlag={url} canRemove={!!url}
+      mapFlags={Object.fromEntries(rows.map(row=>[row.label,flagFor(row.polityKey)]))}
+      onPick={pick} onClose={()=>setOpen(false)}/>}
+  </div>;
+}
+
+export default function PoliticalRulesEditor({draft,edit,editing=true,owner,rows=[],flagFor}) {
   const law = draft.constitution ?? { office:"headOfState",succession:"unknown",legislature:"unknown",institutions:[],authoritySources:[] };
   const change = patch => edit("constitution",{...law,...patch});
   const windows = list(draft.electionCalendar);
@@ -150,8 +170,8 @@ export default function PoliticalRulesEditor({draft,edit,editing=true}) {
       {select("Change flag under",law.flagRule?.systemType,{"":"No automatic flag change",
         ...Object.fromEntries(POLITICAL_SYSTEM_TYPES.map(type=>[type,type.replaceAll("_"," ")]))},
         systemType=>change({flagRule:systemType?{...law.flagRule,systemType}:undefined}))}
-      {law.flagRule && select("Built-in flag",law.flagRule.code,{"":"Choose a flag",
-        ...Object.fromEntries(flags.map(flag=>[flag.code,flag.code]))},code=>change({flagRule:{...law.flagRule,code}}),true)}
+      {law.flagRule && <RuleFlag key={owner} rule={law.flagRule} {...{owner,rows,flagFor}}
+        onChange={flagRule=>change({flagRule})}/>}
     </div>
     {error && <small role="status">{uiString(error)}</small>}
   </div>;

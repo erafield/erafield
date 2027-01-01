@@ -330,6 +330,8 @@ function preview(world, rows, date) {
 // Generated old-format batches still pass through the normal validator
 // afterwards. Only inseparable writes are held together here. Authorship is
 // supplied by the caller's exact script binding, never by event metadata.
+export const MISSING_OFFICE_ACT = "A national office or cabinet change needs its own declared act.";
+
 export function vetLegacyPoliticalOperations(world, event, { claimRows = [], isAuthored = () => false, nativeScheduledElections = false } = {}) {
   const source = list(event?.impacts?.politicalActorOps);
   const groups = new Map(), withheld = new Map(), reused = [];
@@ -381,7 +383,7 @@ export function vetLegacyPoliticalOperations(world, event, { claimRows = [], isA
         const cabinet = effects.has("government") || effects.has("coalition");
         const membership = op.op === "set-government" && membershipFields.some(key => has(op.patch,key));
         if (!officesChanged.every(officeClaim) || ((!officesChanged.length || membership) && !cabinet))
-          refuse(row,"A national office or cabinet change needs its own declared act.");
+          refuse(row,MISSING_OFFICE_ACT);
       }
     }
     if (!context) {

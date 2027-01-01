@@ -104,14 +104,14 @@ test("read-only discovery and dry run pin decorated IDs and never mutate state",
   assert.equal((await discover(f.options)).config,null);
   await assert.rejects(discover({...f.options,guildId:id(99)}),/WRONG_GUILD/);
 });
-test("permissions, hierarchy, role pinning and private channel overwrites fail closed",async t=>{
+test("bot permissions, hierarchy, role pinning and destination checks fail closed",async t=>{
   for(const unsafe of [
     f=>f.roles[1].permissions=String(268519424+8),
     f=>f.roles[0].permissions="8", f=>f.roles[1].position=6, f=>f.roles[3].permissions="8",
     f=>f.roles[3].name="Trustee", f=>f.channels[0].type=5,
-    f=>f.channels[0].permission_overwrites[0].deny="0",
-    f=>f.channels[0].permission_overwrites.push({id:other,type:0,allow:"1024",deny:"0"}),
-    f=>f.channels[1].permission_overwrites.push({id:user,type:1,allow:"1024",deny:"0"}),
+    f=>f.channels[0].permission_overwrites[1].allow="0",
+    f=>f.channels[0].permission_overwrites.push({id:botId,type:1,allow:"0",deny:"2048"}),
+    f=>f.channels[1].permission_overwrites.push({id:botId,type:1,allow:"0",deny:"16384"}),
     f=>f.channels[0].name="erafield-logs",f=>f.channels[1].guild_id=id(66)]){
     const f=await fixture(t);unsafe(f);await assert.rejects(f.bot().runOnce(),/DISCORD_/);
     assert.deepEqual(f.writes(),[]);
@@ -271,11 +271,24 @@ test("upgrading a pending report does not repost it, and new cards reach the rep
     [config.reportsChannelId,"ef-2","New world report"],[config.reportsChannelId,"ef-1","New report"]
   ]);
 });
-test("recheck isolation immediately before delivery, halt if a channel becomes public",async t=>{
+test("Discord controls both audiences, including added roles, members and inherited permissions",async t=>{
+  const f=await fixture(t);f.desired=[];
+  f.events=[event(1),event(2,"dismiss")];
+  for(const channel of f.channels){
+    channel.permission_overwrites.push({id:other,type:0,allow:"1024",deny:"0"},
+      {id:user,type:1,allow:"1024",deny:"0"});
+  }
+  f.channels[0].permission_overwrites.shift();
+  f.channels[1].permission_overwrites[0]={id:guildId,type:0,allow:"1024",deny:"0"};
+  assert.equal((await f.bot().runOnce()).events,2);
+  assert.deepEqual(f.messages.map(m=>m.channel_id),[config.logChannelId,config.reportsChannelId]);
+  assert.ok(f.writes().every(x=>x.method==="POST"&&x.path.endsWith("/messages")));
+});
+test("stop before delivery if the bot loses its own ability to post",async t=>{
   const f=await fixture(t);f.desired=[];f.events=[event(1)];
   const query=f.options.query;
-  f.options.query=p=>{if(p.operation==="events")f.channels[1].permission_overwrites[0].deny="0";return query(p);};
-  await assert.rejects(f.bot().runOnce(),/EXPOSED/);assert.equal(f.messages.length,0);
+  f.options.query=p=>{if(p.operation==="events")f.channels[1].permission_overwrites[1].deny="2048";return query(p);};
+  await assert.rejects(f.bot().runOnce(),/CHANNEL_PERMISSIONS/);assert.equal(f.messages.length,0);
 });
 test("REST respects 429 cooldown and never emits transport details",async()=>{
   let calls=0;

@@ -2,6 +2,10 @@
 const synonyms={
     "master-ai":"freeform gm ask preview intervention correction",
     "edit-country":"change flag economy money colour color government population rename",
+    ratings:"military power land air naval readiness troop quality spending technology",
+    modifiers:"buff debuff temporary permanent land attack defence defense unit speed reinforcement logistics",
+    supply:"manpower reserves recruitment mobilisation mobilization war weariness resources",
+    equipment:"stockpile artillery tanks damaged spares repair ground",
     forces:"army armies navy fleet troops soldiers units reinforce deployment disband transfer",
     "roll-back-turn":"undo rewind restore rollback",
     reminders:"memory remember instructions",

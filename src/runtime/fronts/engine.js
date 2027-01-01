@@ -49,7 +49,7 @@ import { bombTroops } from "./airStrike.js";
 import { MILITARY_NEUTRAL, airWorth, landWorth, mixOf, readMilitary, seaWorth } from "./military.js";
 import { knownPlans, withWatch, WATCH_MARK } from "./plans.js";
 import { availableDesign } from "./divisionDesigns.js";
-import { stampRecruitType, callStanding, readyOnFront, watchRecord, absorbUnit, holderOf, isLandFormation, keepStart, lineLength, loadBattle, memberIndex, memberWeights, openBattle, paintGround, raiseTroops, readRegion, reconcile, releaseNamed, releaseStalledOrders, saveBattle, setHandicap, setRadii, sideOfName } from "./battle.js";
+import { stampDeploymentCondition, stampRecruitType, callStanding, readyOnFront, watchRecord, absorbUnit, holderOf, isLandFormation, keepStart, lineLength, loadBattle, memberIndex, memberWeights, openBattle, paintGround, raiseTroops, readRegion, reconcile, releaseNamed, releaseStalledOrders, saveBattle, setHandicap, setRadii, sideOfName } from "./battle.js";
 import { resumeMotion } from "./motion.js";
 import { buildBrief } from "./brief.js";
 import { assignCommands } from "./command.js";
@@ -1968,11 +1968,15 @@ const bringHome = (run, battle, day) => {
         run.unitChanges.push({unitId:entry.unitId, committedTo:battle});
         for (const key of ["typeAttack","typeToughness","typeSpeed","punch","guard","legs","personnel","counterWeight"]) if (troop[key] != null) joined[key] = troop[key];
       }
+      const condition = entry && troop.formationCondition;
       if (troop.recruit) {
         joined.recruit = troop.recruit;
-        stampRecruitType(joined,run.input?.unitTypes,country);
+        // A named troop's adjusted type was copied above. Restamping
+        // its stock design here would discard its training and readiness.
+        if (condition?.training == null && condition?.readiness == null) stampRecruitType(joined,run.input?.unitTypes,country);
         trainFormation(joined, run.dateOf(day), run.shortageOf(country));
       }
+      if (condition) stampDeploymentCondition(joined,condition,true);
       if (entry || troop.recruit) {
         // A command number is local to its side. Never rename an unrelated army.
         if (troop.command >= 0 && !transferred.has(troop.command)) {

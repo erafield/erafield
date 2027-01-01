@@ -38,7 +38,7 @@ import { patrolGeography, readPatrols } from "../../runtime/fronts/airPatrol.js"
 import { normalizeAirCampaign } from "../../runtime/fronts/airCampaign.js";
 import { airArmsForOrders, basedRaidUnits } from "../../runtime/fronts/airStrikeOps.js";
 import { AIR_REACH_KM } from "../../runtime/fronts/airBasesConfig.js";
-import { militaryCalendar, militaryFactor, applyMilitaryRatingEffects } from "../../runtime/militaryModifiers.js";
+import { militaryCalendar, militaryFactor, applyMilitaryRatingEffects, hasUnitSpeed } from "../../runtime/militaryModifiers.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { DEFAULT_MUSTER, musterTable } from "../../runtime/mustering.js";
 import { readinessMusterDuration, MUSTER_DURATION_NEUTRAL } from "../../runtime/fronts/muster.js";
@@ -1486,7 +1486,7 @@ export const runTurnFronts = async ({
   const readers = frontWorldReaders(world, { baseOwners, groups });
   const calendar = world?.warSettings?.militaryModifiers?.length
     ? militaryCalendar(world, gameBegan || world?.militaryModifierStartDate) : null;
-  const speedAt = calendar && world.warSettings.militaryModifiers.some(row => row?.effects?.speed)
+  const speedAt = calendar && hasUnitSpeed(world)
     ? (owner, date) => militaryFactor(calendar.effects(owner, date).speed) : null;
   const militaryAt = calendar && ((name, date) =>
     applyMilitaryRatingEffects(readers.militaryOf(name), calendar.effects(name, date)));

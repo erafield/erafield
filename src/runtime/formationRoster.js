@@ -4,6 +4,7 @@ import { personnelOfFormation, validPersonnel } from "./fronts/formationPersonne
 import { readPost } from "./foreignForcesPolicy.js";
 import { recruitOf } from "./fronts/recruitment.js";
 import { LAND_UNIT_TYPES } from "./unitTypes.js";
+import { readGroundCondition } from "./adminFormationDetails.js";
 
 export { validPersonnel };
 const fold = name => String(name ?? "").trim().toLowerCase();
@@ -23,6 +24,7 @@ export function readFrontService(raw, type) {
     ...(post ? {post} : {}),
     ...(division ? {division} : {}),
     ...(land && validPersonnel(raw.personnel) ? {personnel:raw.personnel} : {}),
+    ...(land ? readGroundCondition(raw.condition) : {}),
     ...(isCanonicalGameDate(raw.raisedOn) ? {raisedOn:raw.raisedOn} : {}),
     ...(isCanonicalGameDate(raw.readyOn) ? {readyOn:raw.readyOn} : {})}};
 }

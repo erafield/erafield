@@ -57,6 +57,18 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-world-tools-military", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Military in World Tools",
+      items: [
+        "Pick a country in World Tools to edit its military ratings, manpower, supplies and equipment during a campaign.",
+        "Add, change or remove a military modifier. Set an end date or keep it permanently.",
+        "Preview how bonuses and penalties combine before you apply them.",
+        "Open Force Manager to change individual formations or place new ones on the map.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-unit-speed", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Unit speed",

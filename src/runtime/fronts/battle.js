@@ -72,6 +72,7 @@ import { SWARM_FORM, raiseSwarms, readSwarms, swarmsKept } from "./swarms.js";
 import { dutyOnFront } from "../foreignForcesPolicy.js";
 import { isPostedFormation, personnelOfFormation, readyForLandDuty, validPersonnel } from "./formationPersonnel.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
+import { readGroundCondition } from "../adminFormationDetails.js";
 import { projectorOf } from "./frame.js";
 import { saveEngagements } from "./frontEngagement.js";
 import { drawLine, measureLine } from "./line.js";
@@ -708,6 +709,40 @@ function stampPersonnel(troop, run, name, personnel) {
   troop.counterWeight = personnel / menOf(run, name);
 }
 
+// Apply to fresh or newly decoded named troops after normal unit-type figures.
+// No scale accumulates over days. Supply follows local conditions up to the
+// formation's ceiling, while rest and movement change fatigue and entrenchment.
+export function stampFormationCondition(troop, unit, entering) {
+  const raw = unit?.frontService?.condition;
+  if (!raw) return;
+  const {condition:values} = readGroundCondition(raw);
+  if (!values) return;
+  troop.formationCondition = values;
+  stampDeploymentCondition(troop,values,entering);
+  if (values.readiness != null || values.training != null) {
+    const readiness = (values.readiness ?? 100) / 100;
+    // Use formationPower's training scale. Training quality does not
+    // change the date a recruit finishes its mandatory training.
+    const effectiveness = readiness * (0.25 + 0.75 * ((values.training ?? 100) / 100));
+    stampUnitType(troop, {
+      attack: (troop.typeAttack ?? 1) * effectiveness,
+      toughness: (troop.typeToughness ?? 1) * effectiveness,
+      speed: (troop.typeSpeed ?? 1) * readiness,
+    });
+  }
+}
+
+export function stampDeploymentCondition(troop, values, entering) {
+  if (entering) {
+    if (values.fatigue != null) troop.fatigue = values.fatigue / 100;
+    if (values.entrenchment != null) troop.dig = values.entrenchment / 100;
+  }
+  if (values.supply != null) {
+    troop.supplyLimit = values.supply / 100;
+    troop.supply = Math.min(troop.supply ?? 1, troop.supplyLimit);
+  }
+}
+
 // Recover the original complement before restoring replacements or charging
 // losses on thawed ground. Existing saves may only have the backing unit.
 function stampNamedTypes(battle, run, read, named) {
@@ -724,6 +759,7 @@ function stampNamedTypes(battle, run, read, named) {
       troop.manual=true;
     }
     if (unit && Array.isArray(types) && types.length) stampUnitType(troop, unitFigures(types, unit));
+    stampFormationCondition(troop, unit, false);
     const personnel = entry.personnel ?? personnelOfFormation(unit);
     stampPersonnel(troop, run, troop.sender || battle.sides[entry.s][troop.owner], personnel);
   }
@@ -778,6 +814,7 @@ export const absorbUnit = (battle, run, unit, { anyDistance = false, day = Math.
     troop.sender=unit.ownerCode;
     troop.manual=true;
   }
+  stampFormationCondition(troop, unit, true);
   stampPersonnel(troop, run, unit.ownerCode ?? serving, personnelOfFormation(unit)??duty?.standard);
   battle.troops[side].push(troop);
   battle.named.push({ s: side, i: battle.troops[side].length - 1, ...(troop.sender ? {sender:troop.sender}:{}), name: String(unit.name ?? "").trim(), unitId, ...(troop.personnel ? {personnel:troop.personnel} : {}) });

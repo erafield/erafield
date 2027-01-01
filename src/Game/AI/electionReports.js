@@ -1,4 +1,5 @@
 /*! erafield - public election reports from settled returns. AGPL-3.0-or-later. */
+import { readPoliticalArticle } from "../../runtime/politicalNarrative.js";
 import { getPoliticalProfile, politicalSystemTypeOf } from "../../runtime/politicalActors.js";
 import { isPublicPoliticalEvidence } from "../../runtime/politicalConsequences.js";
 import { canonicalTurnEventRound } from "../../runtime/eventIdentity.js";
@@ -238,6 +239,8 @@ export function pendingElectionReport(event) {
 
 const present = value => Array.isArray(value) ? value.length > 0 : Boolean(value);
 function standalone(event, polityKey, {protectedIds, generatedTimeline}) {
+  // A retained public newspaper article is distinct from the final count.
+  if (readPoliticalArticle(event)) return false;
   // Only a freshly generated segment can omit the fields added by normalization.
   const generated = generatedTimeline === true;
   if (!event.politicalOutcomeIncomplete || protectedIds?.has(event.id)

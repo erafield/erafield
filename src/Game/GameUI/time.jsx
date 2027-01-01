@@ -36,7 +36,7 @@ import { AGENT_BUTTON_STYLE } from "./agentWaitingNotice.jsx";
 import { planHistoryJump } from "../AI/historyJump.js";
 import { getActiveWorldDirection, getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
-import { politicalReaderEvents } from "../AI/politicalReportStatus.js";
+import { politicalReaderCards, politicalCardDetails, politicalCardSource, politicalOrderExplanation, politicalOrderLabel, isOrderReportOnly } from "../AI/politicalReportStatus.js";
 import { politicalFailureKind, politicalFailureNotice } from "../AI/politicalReportRecovery.js";
 import { uiString } from "../../runtime/translator.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
@@ -743,7 +743,9 @@ const FiledEventsSection = ({ events }) => {
     );
 };
 
-const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onToggleMapChanges = null, compact = false, forceOpen = false }) => {
+const EventCard = ({ event:card, footer = null, lookups, openMapChanges = null, onToggleMapChanges = null, compact = false, forceOpen = false }) => {
+    const article = politicalCardDetails(card);
+    const event = politicalCardSource(card);
     const [compactOpen, setCompactOpen] = useState(false);
     const collapsed = compact && !compactOpen && !forceOpen && !footer;
     // The model's category tags, then what the event is about: links the map
@@ -764,7 +766,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     const heldAbove = typeof onToggleMapChanges === "function";
     const showMapChanges = heldAbove ? Boolean(openMapChanges) : ownMapChanges;
     const toggleMapChanges = () => (heldAbove ? onToggleMapChanges() : setOwnMapChanges((open) => !open));
-    const politicalNotice = event.politicalOutcomeIncomplete ? politicalFailureNotice(event) : "";
+    const politicalNotice = !article && event.politicalOutcomeIncomplete ? politicalFailureNotice(event) : "";
     const politicalIssue = politicalNotice ? politicalFailureKind(event) : "";
     // The AI writes its events in the player's language: the interface
     // translator leaves them alone. A scenario's own events are content, and
@@ -813,12 +815,16 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
+        {isOrderReportOnly(event) && <MetricPill tone="default">{uiString("Unconfirmed report")}</MetricPill>}
         {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">{
+            article?.outcome === "not-enacted" ? uiString("Measure not enacted") :
+            article?.outcome ? politicalOrderLabel(article.outcome) :
+            article ? (article.order ? uiString("Your order") : uiString("Unconfirmed report")) :
             politicalIssue === "office" ? uiString("Appointment unconfirmed") :
             politicalIssue === "strategy" ? uiString("Strategy update unconfirmed") : uiString("Political outcome incomplete")}</MetricPill>}
         </div>
         </div>
-        <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
+        <h3 className="oh-events-card-title" data-no-translate={written}>{card.title}</h3>
         {(tags.length > 0 || links?.length > 0 || struck) && (
             <div className="oh-events-card-tags" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
             {struck && <StrikePill onWatch={() => lookups?.watchStrikes?.(event)} />}
@@ -844,15 +850,20 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
 
         {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
-        {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>
+        {article?.explain && <strong style={{fontSize:"0.77rem",lineHeight:1.55}}>{politicalOrderExplanation(article.outcome)}</strong>}
+        {article?.context && <div style={{fontSize:"0.77rem",lineHeight:1.55}}>
+            <strong style={{display:"block"}}>{article.context.title}</strong>
+            {article.context.description}
+        </div>}
+        {!article && event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>
             {politicalNotice || uiString("Some political changes in this report were not recorded. The current Political World records take precedence.")}
         </div>}
-        {event.description && (
+        {card.description && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
-            {event.description}
+            {card.description}
             </Markdown>
         )}
-        <EventQuotation quote={event.quote} />
+        {!article && <EventQuotation quote={card.quote} />}
 
         {documents.length > 0 && (
             <div style={{ display: "grid", gap: "0.35rem" }}>
@@ -2093,7 +2104,7 @@ const OlderEventsBrowser = ({ events, lookups, focusRequest, mode }) => {
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState("");
     const focusedId = focusRequest?.eventId || "";
-    const readerEvents = useMemo(() => politicalReaderEvents(events, {complete:true,focusId:focusedId}), [events, focusedId]);
+    const readerEvents = useMemo(() => politicalReaderCards(events, {complete:true,focusId:focusedId}), [events, focusedId]);
     const [page, setPage] = useState(() => Math.max(0, Math.floor(readerEvents.findIndex(event => event.id === focusedId) / OLDER_EVENT_PAGE_SIZE)));
     const filtered = useMemo(() => filterOlderEvents(readerEvents, query, category), [readerEvents, query, category]);
     const pageCount = Math.max(1, Math.ceil(filtered.length / OLDER_EVENT_PAGE_SIZE));
@@ -2153,6 +2164,7 @@ const TimelineHistoryPanel = ({
     // { label, onCancel, startedAt } while the skip runs.
     progress = null,
     record: ledgerRecord,
+    viewer,
     topOffset,
     visibleEventCount,
     // Held here, not in each card, so a card survives being replaced by its
@@ -2185,11 +2197,12 @@ const TimelineHistoryPanel = ({
     const hasMoreEvents = remainingEvents > 0;
     const record = useMemo(() => {
         if (!ledgerRecord || live) return ledgerRecord;
-        const events = politicalReaderEvents(ledgerRecord.events, {
+        const events = politicalReaderCards(ledgerRecord.events, {
+            viewer, plannedActions:ledgerRecord.plannedActions, round:ledgerRecord.round,
             complete: !hasMoreEvents && !offeredInteractiveId, focusId: focusRequest?.eventId,
         });
         return events === ledgerRecord.events ? ledgerRecord : { ...ledgerRecord, events };
-    }, [ledgerRecord, live, hasMoreEvents, offeredInteractiveId, focusRequest?.eventId]);
+    }, [ledgerRecord, viewer, live, hasMoreEvents, offeredInteractiveId, focusRequest?.eventId]);
     const categoryFilter = record && categoryChoice.recordId === record.id ? categoryChoice.tag : null;
     const categoryChips = useMemo(() => {
         const present = new Set();
@@ -2561,7 +2574,7 @@ const TimelineHistoryPanel = ({
             {visibleEvents.map((event, index) => {
                 const isScrollAnchor = index === scrollAnchorIndex;
 
-                const openKey = eventDisclosureKey(event);
+                const openKey = eventDisclosureKey(politicalCardSource(event));
 
                 return (
                     <div
@@ -4187,6 +4200,7 @@ const DateWidget = ({
         live={Boolean(liveTurnRecord)}
         progress={skipInFlight ? { label: jumpProgress, onCancel: cancelJump, startedAt: progressStartedAt } : null}
         record={displayRecord}
+        viewer={playerCountryCode}
         topOffset={topOffset}
         visibleEventCount={displayedVisibleCount}
         // Not while a skip is written, and only once there is a turn to go back to.

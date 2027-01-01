@@ -3,7 +3,7 @@ import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from
 
 export const MILITARY_RATINGS = Object.freeze(["quality", "technology", "land", "sea", "air", "readiness"]);
 export const MILITARY_EFFECTS = Object.freeze([
-  ...MILITARY_RATINGS, "attack", "defence", "reinforcement", "supplyUse", "deliveries",
+  ...MILITARY_RATINGS, "attack", "defence", "speed", "reinforcement", "supplyUse", "deliveries",
 ]);
 const icons = ["shield", "star", "swords", "supply", "warning", "medal"];
 const text = (value, limit) => typeof value === "string" && value.trim().length <= limit ? value.trim() : "";
@@ -110,9 +110,9 @@ export function militaryCalendar(world, startDate) {
     return sum;
   };
 
-  // Split upkeep only when a source starts or ends. A long jump must
+  // Split upkeep and movement only when a source starts or ends. A long jump must
   // never turn into a separate history scan for every day and army.
-  const upkeepPeriods = (owner, from, span) => {
+  const periods = (owner, from, span, field) => {
     const key = ownerKey(owner), edges = new Set([1, span + 1]);
     const split = date => {
       const day = diffGameDays(from, date);
@@ -120,7 +120,7 @@ export function militaryCalendar(world, startDate) {
     };
     let used = false;
     for (const def of byOwner.get(key) ?? []) {
-      if (!def.effects.supplyUse) continue;
+      if (!def.effects[field]) continue;
       const mark = (date, activating) => {
         if (!validDate(date)) return;
         const day = diffGameDays(from, date);
@@ -138,8 +138,42 @@ export function militaryCalendar(world, startDate) {
       days: end - cuts[i], effects: effects(key, addGameDays(from, cuts[i])),
     }));
   };
-  return { active, effects, upkeepPeriods };
+  const upkeepPeriods = (owner, from, span) => periods(owner, from, span, "supplyUse");
+
+  // A move ordered on Monday gets its first day's distance on Tuesday.
+  // Count each day's multiplier once, even across a long turn or a save.
+  const movementDays = (owner, to, days) => {
+    if (!(days > 0) || !validDate(to)) return days;
+    const slices = periods(owner, addGameDays(to, -days), days, "speed");
+    return slices.length ? slices.reduce((total, slice) =>
+      total + slice.days * militaryFactor(slice.effects.speed), 0) : days;
+  };
+
+  // Invert the same calendar for orders that need a date before dispatch.
+  // An indefinite halt has no ETA. A temporary halt consumes time only.
+  const journeyDays = (owner, from, distance, pace) => {
+    const slices = periods(owner, from, Infinity, "speed");
+    if (!slices.length) return Math.ceil(distance / pace);
+    let elapsed = 0;
+    for (const slice of slices) {
+      const rate = pace * militaryFactor(slice.effects.speed);
+      if (rate > 0) {
+        const needed = Math.ceil(distance / rate);
+        if (needed <= slice.days) return elapsed + needed;
+        distance -= rate * slice.days;
+      }
+      elapsed += slice.days;
+    }
+    return Infinity;
+  };
+  return { active, effects, upkeepPeriods, movementDays, journeyDays };
 }
+
+// Avoid building a calendar on the ordinary path, especially on every
+// review of a standing order in scenarios without movement modifiers.
+export const unitSpeedCalendar = (world, startDate) =>
+  rows(world?.warSettings?.militaryModifiers).some(row => row?.effects?.speed)
+    ? militaryCalendar(world, startDate) : null;
 
 export const activeMilitaryModifiers = (world, owner, date, startDate) =>
   militaryCalendar(world, startDate).active(owner, date);

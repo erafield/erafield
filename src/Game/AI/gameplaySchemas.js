@@ -1718,6 +1718,8 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
     [SEAT_ADVICE_FIELD]: _seatAdvice,
     [SOCIAL_POSTS_FIELD]: _socialPosts,
     [POLL_RESULTS_FIELD]: _pollResults,
+    relationUpdates: _relationUpdates,
+    agreementUpdates: _agreementUpdates,
     puppetUpdates: _puppetUpdates,
     politicalClaims: _politicalClaims,
     institutionAgenda: _institutionAgenda,
@@ -1732,6 +1734,8 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
         properties: {
           ...leanJumpEventSchema.properties,
           politicalClaims: { type: "string", description: "Legacy polity~effectsCSV. Skip campaigns." },
+          relationUpdates: { type: "string", description: "Lasting change or empty." },
+          agreementUpdates: { type: "string", description: "Binding deal or change, else empty." },
           puppetUpdates: { type: "string", description: "Client state." },
           storylineUpdates: { type: "string", description: "Storylines." },
         },
@@ -4299,11 +4303,13 @@ export const withWarEndings = (tool, entries = []) => {
 // story instead (promptContext.js). Political claims and the political and
 // institutional arrays must be explicitly considered, including empty
 // values. This affects the SENT contract only, not the saved answer schema.
+// A deal and a change of relations are independent decisions. Ask for
+// both on each event, including explicit empty strings for no change.
 export const withEventImpacts = (tool) => {
   const event = tool?.schema?.properties?.events?.items;
   if (!tool?.schema?.properties?.stopDate || !event?.properties?.impacts) return tool;
   const required = Array.isArray(event.required) ? event.required : [];
-  const asked = ["impacts", "digest", "politicalClaims", "concerns"].filter(name => event.properties[name] && !required.includes(name));
+  const asked = ["impacts", "digest", "politicalClaims", "concerns", "relationUpdates", "agreementUpdates"].filter(name => event.properties[name] && !required.includes(name));
   const impacts = event.properties.impacts;
   const impactRequired = Array.isArray(impacts.required) ? impacts.required : [];
   const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals", "institutionLifecycleOps"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));

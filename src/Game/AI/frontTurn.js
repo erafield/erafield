@@ -38,7 +38,7 @@ import { patrolGeography, readPatrols } from "../../runtime/fronts/airPatrol.js"
 import { normalizeAirCampaign } from "../../runtime/fronts/airCampaign.js";
 import { airArmsForOrders, basedRaidUnits } from "../../runtime/fronts/airStrikeOps.js";
 import { AIR_REACH_KM } from "../../runtime/fronts/airBasesConfig.js";
-import { militaryCalendar, applyMilitaryRatingEffects } from "../../runtime/militaryModifiers.js";
+import { militaryCalendar, militaryFactor, applyMilitaryRatingEffects } from "../../runtime/militaryModifiers.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { DEFAULT_MUSTER, musterTable } from "../../runtime/mustering.js";
 import { readinessMusterDuration, MUSTER_DURATION_NEUTRAL } from "../../runtime/fronts/muster.js";
@@ -1155,7 +1155,7 @@ function* fleetDays(input, { campaign, direction, refits, blockades }) {
     }
     const orders = direction && { ...direction, kept: new Set([...direction.kept, ...refitting.keys(),...missions.map(m=>m.unit)]) };
     const today={...input,wars};
-    const moves=steamToStation(today,units,missions,fromDate,refitting);
+    const moves=steamToStation(today,units,missions,fromDate,refitting,date);
     for(const move of moves) changes.set(move.unitId,{...changes.get(move.unitId),...move});
     units=applyFrontUnitChanges(units,moves);
     const wings = yield { day, units, refitting, wars, standing };
@@ -1486,6 +1486,8 @@ export const runTurnFronts = async ({
   const readers = frontWorldReaders(world, { baseOwners, groups });
   const calendar = world?.warSettings?.militaryModifiers?.length
     ? militaryCalendar(world, gameBegan || world?.militaryModifierStartDate) : null;
+  const speedAt = calendar && world.warSettings.militaryModifiers.some(row => row?.effects?.speed)
+    ? (owner, date) => militaryFactor(calendar.effects(owner, date).speed) : null;
   const militaryAt = calendar && ((name, date) =>
     applyMilitaryRatingEffects(readers.militaryOf(name), calendar.effects(name, date)));
   // The strikes the answer wrote, each with its places where they can be
@@ -1739,6 +1741,7 @@ export const runTurnFronts = async ({
         ...(unitTypes.length > 0 ? { unitTypes } : {}),
         era: Number.isInteger(era) ? era : null,
         ...(mechanics?.military === true ? { militaryOf: readers.militaryOf, militaryAt } : {}),
+        speedAt,
         ...(mechanics?.weather === true && clean(climateSeed) ? { weatherSeed: clean(climateSeed) } : {}),
         ...(frozen.length > 0 ? { iced: frozen.map((entry) => entry.box) } : {}),
       };

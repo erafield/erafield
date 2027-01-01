@@ -49,9 +49,9 @@ test("profile edits preserve other countries and reject stale edits to the same 
   assert.match(modifierPatch({ ...draft, rows: [{ ...mud, id: sibling.id }] }, updated).error, /duplicate/);
 });
 
-test("all eleven effects and long durations survive a large scenario draft and reopen", () => {
+test("all twelve effects and long durations survive a large scenario draft and reopen", () => {
   const effects = { quality: 500, technology: -500, land: 400, sea: -600, air: 450, readiness: -700,
-    attack: 10000, defence: -10000, reinforcement: 200, supplyUse: -120, deliveries: 15000 };
+    attack: 10000, defence: -10000, speed: 10000, reinforcement: 200, supplyUse: -120, deliveries: 15000 };
   const draft = modifierDraft({}, "Latvia");
   const rows = Array.from({ length: 513 }, (_, i) => ({
     ...mud, owner: draft.owner, id: "training-" + i, name: "Training " + i, durationDays: "50000",

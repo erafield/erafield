@@ -368,11 +368,11 @@ test("bypass: the Prompts tab's switch, and the warning on starting a new game",
   assert.doesNotMatch(play + card, /confirm\(/, "no native confirm");
 });
 
-test("stock and sparse campaign jump prompts agree with event-local puppet transport", () => {
+test("stock and sparse campaign jump prompts put diplomatic changes on the causal event", () => {
   const pack = gameplayPrompts.normalizePromptPack({ promptModel: PROMPT_MODEL_VERSION, guidance: {} });
   for (const key of ["jumpForward", "autoJumpForward"]) {
     for (const prompt of [defaultPrompts.tasks[key], pack.tasks[key]]) {
-      assert.match(prompt, /client states as puppetUpdates on their causal event, outside impacts, with the event-number slot empty/);
+      assert.match(prompt, /as relationUpdates and agreementUpdates, client states as puppetUpdates, all on their causal event outside impacts with the event-number slot empty/);
       assert.doesNotMatch(prompt, /agreementUpdates and puppetUpdates lines, the answer's own beside its events, never inside one/);
     }
   }

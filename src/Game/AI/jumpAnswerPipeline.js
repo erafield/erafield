@@ -9,6 +9,29 @@ import { completeFixedJumpMetadata } from "./timelineDates.js";
 import { placesAsWritten } from "./eventPlaces.js";
 import { decodeTaskFixedCompositions } from "./customStatsAssessment.js";
 
+// Keep an explicit "no change" distinct from an older or incomplete answer.
+// Check the enclosing event before its ledger fields are moved, then check
+// legacy citations after pinning, while the provider's order still holds.
+const diplomaticFields = ["agreementUpdates", "relationUpdates", "agreementOps", "relationOps"];
+export const unreportedDiplomacy = (events) => {
+  if (!Array.isArray(events)) return [];
+  return events.flatMap((event, index) => {
+    if (event?.kind !== "diplomacy" || !Array.isArray(event.impacts?.actionIds)
+      || !event.impacts.actionIds.some(id => typeof id === "string" && id.trim())) return [];
+    if (diplomaticFields.some(key => event[key] != null || event.impacts[key] != null)) return [];
+    return [index];
+  });
+};
+
+export const missingDiplomaticDecisions = (pinned, indexes) => {
+  const cited = new Set([...(pinned.agreementUpdates ?? []), ...(pinned.relationUpdates ?? [])]
+    .flatMap(row => row?.eventIds ?? []));
+  return indexes.filter(index => {
+    const event = pinned.events?.[index];
+    return event?.kind === "diplomacy" && !cited.has(event.id);
+  });
+};
+
 export const prepareJumpAnswer = (taskKey, value, {fixedJumpWindow=null,customTurnRows=null,statSheetDefinition=null}={}) => {
   const shaped=normalizeGameplayPayload(taskKey,structuredClone(value));
   // A missing headline or body may use the provider's own digest. Recover

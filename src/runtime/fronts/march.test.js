@@ -15,7 +15,7 @@ import { ADVANCE_KM_PER_DAY } from "../unitMotion.js";
 import { decodeTroops } from "./codec.js";
 import { runFronts } from "./engine.js";
 import { projectorOf } from "./frame.js";
-import { MARCH_DEPTH_UNKNOWN_KM, OWN_GROUND_PACE } from "./march.js";
+import { MARCH_DEPTH_UNKNOWN_KM, OWN_GROUND_PACE, walkRoute } from "./march.js";
 import { frontInput, syntheticMap } from "./syntheticMap.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -39,6 +39,19 @@ const behind = (record, name) => {
   return km.reduce((sum, each) => sum + each, 0) / km.length;
 };
 
+test("national speed changes the owner's march to the line", () => {
+  const opened = runFronts(war()).battlefields[0];
+  const march = speed => runFronts(war({ battlefields: [opened], days: 1,
+    warSettings: { militaryModifiers: [{ id: "pace", name: "Pace", owner: "Aland", effects: { speed } }] },
+  })).battlefields[0];
+  const frozen = march(-100), slow = march(-50), plain = march(0), fast = march(100);
+  assert.ok(Math.abs(behind(frozen, "Aland") - behind(opened, "Aland")) < 0.1);
+  assert.ok(behind(frozen, "Aland") > behind(slow, "Aland"));
+  assert.ok(behind(slow, "Aland") > behind(plain, "Aland"));
+  assert.ok(behind(plain, "Aland") > behind(fast, "Aland"));
+  assert.equal(behind(frozen, "Borduria"), behind(plain, "Borduria"));
+});
+
 test("a war's new troops are called up inside their country, and march to the line", () => {
   const opened = runFronts(war()).battlefields[0];
   const off = runFronts(war({ mechanics: {} })).battlefields[0];
@@ -51,6 +64,22 @@ test("a war's new troops are called up inside their country, and march to the li
   const later = runFronts(war({ battlefields: [opened], days: 6 })).battlefields[0];
   assert.ok(behind(later, "Aland") < 45, `${behind(later, "Aland").toFixed(0)} km back after six days`);
   assert.equal(later.brief.carry.march, undefined, "and nobody is on the way any more");
+});
+
+test("an extreme speed bonus cannot jump a blocked cell on a march", () => {
+  const field = { cols: 5, rows: 1, play: [1,1,0,1,1], holders: [0,0,0,0,0] };
+  const battle = { field, place: { kmAt: () => 1 } };
+  const troop = { kind: 0, speedFactor: 101, legs: 101, x: 0.5, y: 0.5,
+    order: { kind: "way", since: 0, leg: 0, legs: [{ ox: 4.5, oy: 0.5 }] } };
+  assert.equal(walkRoute(battle, 0, troop, [1], 1), false);
+  assert.equal(troop.x, 0.5);
+  field.play[2] = 1;
+  field.holders[2] = 1;
+  assert.equal(walkRoute(battle, 0, troop, [1], 2), false);
+  field.holders[2] = 0;
+  assert.equal(walkRoute(battle, 0, troop, [1], 3), true);
+  assert.equal(troop.x, 4.5);
+  assert.ok(troop.order.done);
 });
 
 test("a day's march over its own side's ground is half again what it carves through the other's", () => {
@@ -78,8 +107,9 @@ test("a line carving into the other side's land goes no faster: the paint round 
   const old = [{ id: "war-1", title: "aland-war", status: "active", sideA: ["Aland"], sideB: ["Borduria"], startedDate: "2023-06-01" }];
   const opened = runFronts(war({ wars: old, mechanics: {} })).battlefields[0];
   const order = [{ day: 1, type: "order", battlefield: opened.name, side: "Aland", order: "advance", sector: "all", effort: "total", given: true, ref: 1 }];
-  const east = (mechanics) => {
-    const after = runFronts(war({ wars: old, battlefields: [opened], moments: order, days: 12, mechanics })).battlefields[0];
+  const east = (mechanics, speed = 0) => {
+    const warSettings = { militaryModifiers: [{ owner: "Aland", id: "pace", name: "Pace", effects: { speed } }] };
+    const after = runFronts(war({ wars: old, battlefields: [opened], moments: order, days: 12, mechanics, warSettings })).battlefields[0];
     const side = after.sides.findIndex((members) => members.includes("Aland"));
     const place = projectorOf(after.frame);
     const troops = decodeTroops(after.troops[side]).filter((troop) => troop.strength > 0);
@@ -92,6 +122,8 @@ test("a line carving into the other side's land goes no faster: the paint round 
     return troops.reduce((sum, troop) => sum + place.toLngLat(troop.x, troop.y)[0], 0) / troops.length;
   })();
   const plain = east({});
+  assert.ok(east({}, -100) < plain);
+  assert.ok(east({}, 50) > plain);
   const marching = east({ marching: true });
   assert.ok(plain > before + 0.3, `the advance went east: ${before.toFixed(2)} to ${plain.toFixed(2)}`);
   assert.ok(Math.abs(marching - plain) < 0.15, `as far with marching on (${marching.toFixed(2)}) as without (${plain.toFixed(2)})`);

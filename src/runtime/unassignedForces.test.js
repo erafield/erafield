@@ -23,6 +23,14 @@ test("only own unique land units outside a command are accessible", () => {
     "North").map(row => row.unit.id), ["base"]);
 });
 
+test("return estimates include a temporary stop and reject an indefinite one", () => {
+  const preview = durationDays => previewUnassigned({ ...world, militaryModifierStartDate: game.gameDate,
+    warSettings: { militaryModifiers: [{ owner: "North", id: "mud", name: "Mud", effects: { speed: -100 }, durationDays }] },
+  }, game, "field", chart);
+  assert.equal(preview(4).days, previewUnassigned(world, game, "field", chart).days + 3);
+  assert.throws(() => preview(0), /Unit speed is zero/);
+});
+
 test("return previews held capital, adds one move and travels at normal campaign speed", async () => {
   const review = previewUnassigned(world, game, "field", chart);
   assert.equal(review.targetLabel, "North capital");

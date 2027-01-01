@@ -5,6 +5,7 @@ import {
   buildNativeWorldExplorationSlate,
   deriveWorldTrajectoryValue,
   deferredStorylineReentryHasConcreteTrigger,
+  isQuietStoryline,
   eventStructuredPartyNames,
   hardImpactKeysForEvent,
   latestCanonicalWorldEventDate,
@@ -1412,6 +1413,14 @@ const storylineAttentionScore = (storyline, originDate, targetDate, world = null
   return score;
 };
 
+// Older saves and authored starting processes may have no review date.
+// Use the last observation, never the moving start of each individual skip.
+const quietReviewDate = (story, campaignStart = "") => {
+  const observed = [campaignStart, story.accountedThroughDate, story.lastUpdatedDate, story.lastVisibleEventDate]
+    .filter(date => parseIsoDate(date) != null).sort(compareIso).at(-1);
+  return observed ? addIsoDays(observed, recommendedReviewDays(story.pressure, story.momentum, story.status)) : "";
+};
+
 export const storylineNeedsAttentionWithin = (storyline, originDate, targetDate, world = null) => {
   if (!storyline || storyline.status === "resolved") return false;
 
@@ -1434,21 +1443,25 @@ export const storylineNeedsAttentionWithin = (storyline, originDate, targetDate,
     return true;
   }
 
-  if (!storyline.nextReviewDate) return storyline.status === "active";
-  if (parseIsoDate(storyline.nextReviewDate) == null || parseIsoDate(targetDate) == null) {
+  const review = parseIsoDate(storyline.nextReviewDate) != null ? storyline.nextReviewDate
+    : !activeWar && isQuietStoryline(storyline) ? quietReviewDate(storyline) : "";
+  if (!review || parseIsoDate(targetDate) == null) {
     return storyline.status === "active";
   }
 
   // Urgency is normally encoded into nextReviewDate when updates are persisted.
   // Active-war review age above is an additional compatibility guard for older
   // saves whose review date was scheduled under the pre-07.4 pressure cliff.
-  return compareGameDates(storyline.nextReviewDate, targetDate) <= 0;
+  return compareGameDates(review, targetDate) <= 0;
 };
 
-const selectStorylineAttention = (world, originDate, targetDate) => {
+const selectStorylineAttention = (world, originDate, targetDate, campaignStart) => {
   const coalesced = coalesceWorldStorylines(world);
   const normalized = coalesced.storylines
-    .slice(0, MAX_PERSISTED_STORYLINES);
+    .slice(0, MAX_PERSISTED_STORYLINES)
+    .map(story => isQuietStoryline(story) && parseIsoDate(story.nextReviewDate) == null &&
+      !activeCanonicalWarForStoryline(story, world)
+      ? { ...story, nextReviewDate: quietReviewDate(story, campaignStart) } : story);
 
   const ranked = normalized
     .filter((entry) => storylineNeedsAttentionWithin(entry, originDate, targetDate, world))
@@ -2848,6 +2861,7 @@ export const buildWorldInitiativeContext = (
     bundle?.world || {},
     originDate,
     horizonDate,
+    bundle?.game?.startDate,
   );
 
   const selectedStorylineIds = new Set(
@@ -3096,6 +3110,7 @@ export const buildWorldInitiativeContext = (
   });
 
   const deferredStorylines = allDeferredStorylines
+    .filter(story => !isQuietStoryline(story) || activeCanonicalWarForStoryline(story, bundle?.world))
     .slice(0, MAX_DEFERRED_STORYLINE_HINTS);
   const deferredLines = deferredStorylines.map((storyline, index) =>
     `${index + 1}. [${[storyline.id, storyline.kind, storyline.status, `pressure ${storyline.pressure}`].join(" | ")}] ${storyline.title}`);
@@ -3118,6 +3133,9 @@ export const buildWorldInitiativeContext = (
     const detail = [
       storyline.participants.length ? `participants: ${storyline.participants.join(", ")}` : "",
       storyline.state ? `state: ${storyline.state}` : "",
+      isQuietStoryline(storyline) && !activeCanonicalWarForStoryline(storyline, bundle?.world)
+        ? "Quiet review. No event is needed. Keep the existing situation unless an independent development changes it."
+        : "",
       visibleAge == null ? "no visible event yet" : `last visible event ${visibleAge} day(s) before this jump`,
       atBackstop
         ? `MUST MOVE THIS PERIOD: ${stagnationAge} days with no visible development by the stop date; it must ${describeAntiStasisObjectiveRule()}.`

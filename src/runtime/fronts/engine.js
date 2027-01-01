@@ -36,7 +36,7 @@ import { ADVANCE_KM_PER_DAY, OVERLAND_KM_PER_DAY, eraOf, yearInEra } from "../un
 import { arenaFor } from "./arena.js";
 import { dawn, markAdvance } from "./dawn.js";
 import { anyMechanic, readMechanics } from "./mechanics.js";
-import { applyMilitaryRatingEffects, militaryCalendar } from "../militaryModifiers.js";
+import { applyMilitaryRatingEffects, militaryCalendar, militaryFactor } from "../militaryModifiers.js";
 import { levyOwed, readinessMusterDuration, musterDurationOf, musterElapsedDay, MUSTER_DURATION_NEUTRAL, musterShare } from "./muster.js";
 import { DEPLOY_USUAL, DEPLOY_WHY, deployCells } from "./deploy.js";
 import { CALL_UP_FULL_DAYS, marchKmOf, marchOn, marchesFor, sendInland, walkRoute } from "./march.js";
@@ -872,6 +872,11 @@ const peaceDay = (run, battle, day) => {
     const leaving = [];
     battle.troops[side].forEach((troop, at) => {
       if (!isLive(troop)) return;
+      if (run.modifiersOf) {
+        const owner = troop.sender || battle.sides[side][troop.owner];
+        troop.speedFactor = militaryFactor(run.modifiersOf(owner).speed);
+        troop.legs = (troop.typeSpeed ?? 1) * troop.speedFactor;
+      }
       if (liveOrder(troop)?.kind === "withdraw") leaving.push(at);
       else if (battle.home && !trainedForDuty(troop, run.dateOf(day))) return;
       else if (troop.dug) troop.goal = -1;

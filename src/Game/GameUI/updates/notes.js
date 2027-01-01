@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-storylines-diplomacy", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Storylines and diplomacy",
+      items: [
+        "Quiet storylines can stay in the background until their next review. Orders and events can still bring them back sooner.",
+        "Relation changes and agreements now follow the event that caused them, even when events arrive out of order.",
+        "A signed agreement can be recorded without changing how the countries feel about each other.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-linked-authenticator-methods", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Setting up two-factor authentication",

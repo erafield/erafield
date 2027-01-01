@@ -59,7 +59,7 @@ export const LEDGER_ALIASES = Object.freeze({
 const LEDGER_NAMES = [...ANSWER_LEDGER_KEYS, ...Object.keys(LEDGER_ALIASES)];
 // For these records the enclosing event is the causal address, not a number
 // the model has to count. Legacy answer-level records still use their reader.
-export const EVENT_LOCAL_LEDGER_KEYS = Object.freeze(["puppetUpdates", "storylineUpdates"]);
+export const EVENT_LOCAL_LEDGER_KEYS = Object.freeze(["puppetUpdates", "storylineUpdates", "relationUpdates", "agreementUpdates"]);
 const LOCAL_LEDGER_SET = new Set(EVENT_LOCAL_LEDGER_KEYS);
 const ledgerOf = (name) => LEDGER_ALIASES[name] ?? name;
 
@@ -90,11 +90,13 @@ const allNumbers = (field) => text(field) !== "" && text(field).split(/[,;\s]+/)
 
 // A ledger line with its event field naming event numbers: what it names by date or id where that is one
 // event, and `fallback` (the event it was written on) where it names nothing. Any other line as it was.
+const eventField = (key, parts) => LEDGER_EVENT_FIELD[key]
+  + (key === "relationUpdates" && /^relation-update-\d+$/i.test(text(parts[0])) ? 1 : 0);
 const withEventNumbers = (line, key, events, fallback = []) => {
   if (typeof line !== "string" || LEDGER_EVENT_FIELD[key] === undefined) return line;
   const parts = line.split("~");
   // relationUpdates also comes as relation-update-0~A~B~…, one field further on.
-  const at = LEDGER_EVENT_FIELD[key] + (key === "relationUpdates" && /^relation-update-\d+$/i.test(text(parts[0])) ? 1 : 0);
+  const at = eventField(key, parts);
   if (parts.length <= at || allNumbers(parts[at])) return line;
   const meant = numbersMeant(parts[at], events);
   const numbers = meant.length ? meant : fallback;
@@ -235,17 +237,19 @@ export const reshelveJumpAnswer = (payload) => {
     const records = linesOf(value).map((record) => {
       if (LOCAL_LEDGER_SET.has(key)) {
         if (typeof record === "string") {
-          const parts = record.split("~"), at = LEDGER_EVENT_FIELD[key];
+          const parts = record.split("~"), at = eventField(key, parts);
           // Keep the existing line layout (empty event slot on the wire).
           // A number written in that slot never overrides the enclosing event.
           if (parts.length <= at) {
             moved.push({ event: index, field: key, to: "refused malformed local record" });
             return null;
           }
-          // The native storyline decoder already treats a nonnumeric last
-          // field in the omitted event slot as state. Recover that exact shape
-          // BEFORE writing the causal number, so we never overwrite its prose.
-          if (key === "storylineUpdates" && parts.length === at + 1 && text(parts[at]) && !/^\d+(?:\s*,\s*\d+)*$/.test(text(parts[at]))) {
+          // A short row can omit the empty event slot. Preserve the state,
+          // relation summary or agreement title before writing the number.
+          const shortLine = ((key === "storylineUpdates" || key === "relationUpdates") && parts.length === at + 1)
+            || (key === "agreementUpdates" && (parts.length === at + 2
+              || (parts.length === at + 3 && text(parts.at(-1)).startsWith("{"))));
+          if (shortLine && text(parts[at]) && !allNumbers(parts[at])) {
             parts.splice(at, 0, "");
           }
           parts[at] = String(index + 1);
@@ -266,6 +270,12 @@ export const reshelveJumpAnswer = (payload) => {
     if (records.length === 0) return false;
     ledgers[key] = [...(ledgers[key] ?? []), ...records];
     return true;
+  };
+  let removedEmpty = false;
+  const moveLocal = (field, value, event, index, prefix = "") => {
+    const key = ledgerOf(field);
+    if (lifted(key, value, event, index)) moved.push({ event: index, field: prefix + field, to: key });
+    else if (LOCAL_LEDGER_SET.has(key)) removedEmpty = true;
   };
   const events = payload.events.map((event, index) => {
     if (!isRecord(event)) return event;
@@ -301,7 +311,7 @@ export const reshelveJumpAnswer = (payload) => {
     for (const key of inImpacts) {
       const value = impacts[key];
       delete impacts[key];
-      if (lifted(ledgerOf(key), value, event, index) || LOCAL_LEDGER_SET.has(ledgerOf(key))) moved.push({ event: index, field: `impacts.${key}`, to: ledgerOf(key) });
+      moveLocal(key, value, event, index, "impacts.");
     }
     for (const key of misplaced) {
       const value = next[key];
@@ -313,13 +323,13 @@ export const reshelveJumpAnswer = (payload) => {
         moved.push({ event: index, field: key, to: `impacts.${key}` });
         continue;
       }
-      if (lifted(ledgerOf(key), value, event, index) || LOCAL_LEDGER_SET.has(ledgerOf(key))) moved.push({ event: index, field: key, to: ledgerOf(key) });
+      moveLocal(key, value, event, index);
     }
     if (Object.keys(impacts).length > 0 || isRecord(event.impacts)) next.impacts = impacts;
     return next;
   });
   const next = { ...payload, events };
-  let changed = moved.length > 0;
+  let changed = removedEmpty || moved.length > 0;
   if(relocateRootPoliticalOps(next,moved))changed=true;
   if(relocateRootActionAssociations(next,moved))changed=true;
   // An empty misplaced binding carries no event identity or canonical write.
@@ -359,7 +369,11 @@ export const reshelveJumpAnswer = (payload) => {
     });
     const local = ledgers[key] ?? [];
     const consolidated = key === "storylineUpdates" ? consolidateLocalStorylines(own, local, events, payload.stopDate) : local;
-    const all = [...own, ...consolidated];
+    // Providers can echo the old and new representations together. Exact
+    // lines include their causal event, so later changes remain separate.
+    const records = [...own, ...consolidated];
+    const all = local.length && (key === "agreementUpdates" || key === "relationUpdates")
+      ? [...new Set(records)] : records;
     if (!ledgers[key] && !aliased[key] && own.every((record, index) => record === written[index])) continue;
     changed = true;
     // Lines stay the one text the field always was; a record written as an object makes it a list.

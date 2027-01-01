@@ -11,7 +11,7 @@ import { advanceElectionCalendar, planPoliticalElections } from "../../runtime/p
 import { pendingElectionReport } from "./electionReports.js";
 import { recoverPoliticalReport } from "./politicalReportRecovery.js";
 import { resolveCampaignProposal } from "../../runtime/politicalCampaign.js";
-import { resolvePoliticalTransition, vetLegacyPoliticalOperations } from "../../runtime/politicalTransitions.js";
+import { resolvePoliticalTransition, vetLegacyPoliticalOperations, MISSING_OFFICE_ACT } from "../../runtime/politicalTransitions.js";
 import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { canonicalTurnEventRound } from "../../runtime/eventIdentity.js";
 import { nameKey } from "../../../server/nameKey.js";
@@ -189,6 +189,29 @@ export function settleCountedElection(world,event,proposal) {
   return settlePoliticalTurnEvent(world,event,{[nativeDistricts]:structuredClone(districts)});
 }
 
+// A provider sometimes repeats a scripted succession as a bare office
+// operation. Never apply that copy. Suppress its warning only when a separate
+// authoritative operation actually installed that exact person in that office.
+function repeatsAuthoredOffice(refusal, authored, world) {
+  const {source,reason} = refusal;
+  if (!authored.size || reason !== MISSING_OFFICE_ACT || source?.op !== "replace-leader" ||
+      Object.keys(source).some(key => !["op","polityKey","argsJson"].includes(key))) return false;
+  try {
+    const {polityKey} = source;
+    const args = JSON.parse(source.argsJson);
+    const {office,leader} = args;
+    if (!["headOfState","headOfGovernment"].includes(office) || !text(leader) ||
+        Object.keys(args).length !== 2) return false;
+    const holder = resolvePoliticalIdentity(world,polityKey)?.actor.government?.[office];
+    if ((typeof holder === "string" ? holder : holder?.name) !== leader) return false;
+    return [...authored].some(op => {
+      if (op.op !== source.op || op.polityKey !== polityKey) return false;
+      const verified = JSON.parse(op.argsJson);
+      return verified.office === office && verified.leader === leader && Object.keys(verified).length === 2;
+    });
+  } catch { return false; }
+}
+
 export function settlePoliticalTurnEvent(world,event,options = {}) {
   const {authoredChanges = [],scriptedNativeOutcomes = [],claimContext,admit = settleGeneratedPoliticalEvent} = options;
   event.impacts ??= {};
@@ -222,8 +245,16 @@ export function settlePoliticalTurnEvent(world,event,options = {}) {
     return false;
   });
   if (Array.isArray(event.impacts.politicalActorOps)) event.impacts.politicalActorOps = kept;
-  const settled = admit(world,event,{authoredChanges,scriptedNativeOutcomes});
-  settled.refused.push(...legacy.refused);
+  const authoredOperations = new Set();
+  const settled = admit(world,event,{authoredChanges,scriptedNativeOutcomes,authoredOperations});
+  // Provenance is for presentation only. The caller matched the due scenario
+  // beat. A provider-supplied label or a saved id grants no write authority.
+  delete event.politicalScriptId;
+  if (text(options.verifiedBeatId) && options.verifiedBeatId === event.scriptedBeat &&
+      options.verifiedBeatId.length <= 256) event.politicalScriptId = options.verifiedBeatId;
+  for (const refusal of legacy.refused) {
+    if (!repeatsAuthoredOffice(refusal,authoredOperations,settled.world)) settled.refused.push(refusal);
+  }
   if (Array.isArray(event.impacts.politicalActorOps)) event.impacts.politicalActorOps = settled.operations;
   const outcomes = [];
   if (settled.refused.length) {
@@ -382,9 +413,9 @@ export function finalizePoliticalReports(candidate,issues,claimContext) {
         event.politicalOutcomes = normalizePoliticalOutcomes([...list(event.politicalOutcomes),extra]);
       }
     }
-    // Preserve the scenario author's own report. It still cannot be used as
-    // history evidence for an unconfirmed outcome.
-    if (!event.scriptedBeat) {
+    // A genuine scenario report survives rebinding. It still cannot be used
+    // as history evidence for an unconfirmed outcome.
+    if (!event.politicalScriptId) {
       describeUnsettled(event);
       redacted = true;
     }
@@ -449,7 +480,7 @@ export function bindPoliticalProof(events,actions,game,world = {}) {
       event.politicalOutcomeIncomplete = true;
       return {...row,status:"pending",reason:"unverified-mandate",result:{}};
     }));
-    if (event.politicalOutcomeIncomplete && !event.scriptedBeat) describeUnsettled(event);
+    if (event.politicalOutcomeIncomplete && !event.politicalScriptId) describeUnsettled(event);
   }
 }
 

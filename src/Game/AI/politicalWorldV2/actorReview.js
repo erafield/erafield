@@ -1,4 +1,5 @@
 /*! Detached actor review. Uses the real V2 executor and acceptance gates; never writes scenario canon. */
+import { completeGeneratedRules } from "../../../runtime/politicalRuleCompletion.js";
 import { buildScenarioPoliticalGenerationInputs } from "../../../runtime/politicalWorldGenerationReview.js";
 import { POLITICAL_REPRESENTATIONS } from "../../../runtime/politicalActors.js";
 import { reviewPoliticalAuthoring, reviewPoliticalActorQuality, samePoliticalAuthoringValue, MODERN_DAY_REVIEW_SAMPLE } from "../../../runtime/politicalAuthoringReview.js";
@@ -256,7 +257,10 @@ export const applyPoliticalActorReview = ({ review, freshDetails, polityKey, cou
   const source = buildScenarioPoliticalGenerationInputs(freshDetails, { ...options, countryTags });
   if (checkpoint.scenarioId !== prepared.reviewId || checkpoint.inputFingerprint !== prepared.sourceFingerprint || fingerprint(freshDetails,source) !== prepared.sourceFingerprint || freshDetails.scenario.id !== prepared.sourceId || !samePoliticalAuthoringValue(source.baseCountryTags,prepared.inputs.baseCountryTags)) throw new Error("Scenario canon changed after actor review. Generate a new review.");
   const actor = checkpoint.stagedWorld.politicalActors.byPolity[polityKey];
-  return { ...structuredClone(freshDetails.data.world.politicalActors), byPolity:{ ...structuredClone(freshDetails.data.world.politicalActors?.byPolity || {}), [polityKey]:structuredClone(actor) } };
+  const before = freshDetails.data.world.politicalActors;
+  const after = structuredClone(before);
+  after.byPolity[polityKey] = structuredClone(actor);
+  return completeGeneratedRules(before,after,source.scenarioDate,prepared.evidencePolicy,[polityKey]);
 };
 
 export const listPoliticalActorReviewRuns = async scenarioId => {

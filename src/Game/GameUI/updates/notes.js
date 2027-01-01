@@ -71,6 +71,20 @@ const NEW_UPDATES = [
     }],
   },
   {
+    id: "2027-01-political-flags", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Political World",
+      items: [
+        "New political profiles can include rules for succession, elections and confidence votes.",
+        "Use Fill missing rules in World Designer to update existing profiles without replacing your work.",
+        "Political reports keep verified scripted changes and explain unconfirmed transfers of office.",
+        "In World Designer, use \"Change flag under\" to pick a political system, then choose its flag.",
+        "Browse built-in flags, search Community or design your own flag.",
+        "Preview the replacement before applying it. Saved Community flags work offline.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-political-outcomes",
     kind: "major",
     date: "2026-12-31",

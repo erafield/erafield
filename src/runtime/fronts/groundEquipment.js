@@ -63,7 +63,7 @@ export function normalizeGroundEquipment(raw) {
   const asOf = isCanonicalGameDate(raw?.asOf) ? raw.asOf : "";
   for (const r of list(raw?.stocks).slice(0, LIMIT * GROUND_KINDS.length)) {
     if (!validRow(r, stockFields) || stocks.has(stockKey(r)) || r.initial > MAX_STOCK ||
-        r.received > 4096 * 12 || r.initial + r.received !== r.stock + r.serviceable + r.damaged + r.destroyed ||
+        !Number.isSafeInteger(r.initial + r.received) || r.initial + r.received !== r.stock + r.serviceable + r.damaged + r.destroyed ||
         !fraction(r.exposure) || !fraction(r.seizure) || !validCount(r.repairShare, 4)) continue;
     const queue = list(r.queue);
     if (queue.length > 7 * 12 || queue.some(q => !Array.isArray(q) || !isCanonicalGameDate(q[0])
@@ -270,8 +270,10 @@ export function beginGroundDay(run, day) {
     }
   }
   for (const { country, order, kind, amount: base } of ledger.deliveries.get(date) ?? []) {
-    const amount = groundDeliveryAmount(base, run.modifiersOf?.(country.owner));
     const row = country.rows[kind];
+    // Preserve exact conservation across reloads even for extreme delivery bonuses.
+    const amount = Math.min(groundDeliveryAmount(base, run.modifiersOf?.(country.owner)),
+      Number.MAX_SAFE_INTEGER - row.initial - row.received);
     row.received += amount;
     row.stock += amount;
     addReport(ledger, country, kind, reportFront(country, order.war, order.front), "delivered", amount);

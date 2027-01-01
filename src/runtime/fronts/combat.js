@@ -228,6 +228,10 @@ const facesAttacker = (defender, attacker) =>
 const defenceAgainst = (battle, side, defender, front) =>
   defensivePower(battle, side, defender, front) * defender.flank * (defender.walled > 0 ? 1 + WALL_DEFENCE_PER_LEVEL * defender.walled : 1);
 
+// Losing all defence removes resistance, not the troops in the line of fire.
+// Count those formations by their exposed strength for casualty shares only.
+const exposedStrength = troop => troop.strength * (troop.counterWeight ?? 1);
+
 // Walks the day in sub-steps short enough that no troop goes more than half
 // its control radius in one. Each sub-step is worked out from the positions it
 // began with: every troop's fight and step first, then the moves, side A's
@@ -291,7 +295,7 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
       });
       const aheadX = troop.x + troop.gx * entry.radius;
       const aheadY = troop.y + troop.gy * entry.radius;
-      let defence = 0;
+      let defence = 0, exposed = 0;
       // How much of it comes from troops in their works (battle.works: dawn.js), for what the assault costs.
       let entrenched = 0;
       const sparing = battle.spared[side];
@@ -308,6 +312,7 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
         const front = facesAttacker(enemy, troop);
         const part = defenceAgainst(battle, 1 - side, enemy, front) * weight;
         defence += part;
+        if (enemy.guard === 0) exposed += exposedStrength(enemy) * weight;
         if (front && battle.works && (enemy.dug || enemy.dig > 0)) entrenched += part * (enemy.dug ? 1 : enemy.dig < battle.works.most ? enemy.dig / battle.works.most : 1);
       });
       const raw = defence;
@@ -329,7 +334,7 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
       entry.claimRadius = entry.radius * (battle.sustainedCombat && defence > 0 ? attack / (attack + defence) : 1);
       const advance = !defence ? 1 : battle.sustainedCombat ? GAIN * pressure * pressure
         : Math.max(0, (GAIN * (ratio - RATIO_NEEDED)) / (ratio + RATIO_SOFTNESS));
-      const gain = Math.min(open, 1, advance);
+      const gain = !attack && exposed ? 0 : Math.min(open, 1, advance);
       entry.power = attack;
       entry.fromX = troop.x;
       entry.fromY = troop.y;
@@ -351,7 +356,7 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
         troop.loss += troop.strength * share * ATTACK_COST * (WALL_ASSAULT_COST - 1);
         troop.fought = true;
       }
-      if (raw > 0 && attack > 0) {
+      if ((raw > 0 || exposed > 0) && attack > 0) {
         // (An assault on troops in their works costs the more: constants.js STRONG_WORKS.assault.)
         const works = battle.works && raw > 0 ? 1 + (battle.works.assault - 1) * (entrenched < raw ? entrenched / raw : 1) : 1;
         // Keep the minimum cost of a favourable fight before charging for works.
@@ -367,7 +372,9 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
           const dy = enemy.y - aheadY;
           const weight = kernel(Math.sqrt(dx * dx + dy * dy), reach);
           if (!(weight > 0)) return;
-          const defenceCost = enemy.strength * theirs * ((defenceAgainst(battle, 1 - side, enemy, facesAttacker(enemy, troop)) * weight) / raw)
+          const present = enemy.guard === 0 ? exposedStrength(enemy)
+            : defenceAgainst(battle, 1 - side, enemy, facesAttacker(enemy, troop));
+          const defenceCost = enemy.strength * theirs * ((present * weight) / (raw + exposed))
             * (troop.reducing && enemy.pocket ? CLOSE_WEAR : 1);
           enemy.loss += defenceCost;
           enemy.engaged = true;

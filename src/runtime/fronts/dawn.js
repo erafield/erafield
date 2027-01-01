@@ -16,6 +16,7 @@
 //
 // Only + - * / and comparisons.
 
+import { militaryFactor } from "../militaryModifiers.js";
 import { landWorth } from "./military.js";
 import { hasGroundRules } from "./groundEquipment.js";
 import { STILL_EDGE, STRONG_WORKS } from "./constants.js";
@@ -103,8 +104,8 @@ export const dawn = (run, battle, day) => {
       troop.guard = (tired ? guard * guardLeft(troop.fatigue) : guard) * worth * (air ? air.guard[side] : 1) * still * (troop.typeToughness ?? 1);
       if (run.modifiersOf) {
         const effects = run.modifiersOf(troop.sender || battle.sides[side][troop.owner]);
-        if (effects.attack) troop.punch *= 1 + effects.attack / 100;
-        if (effects.defence) troop.guard *= 1 + effects.defence / 100;
+        if (effects.attack) troop.punch *= militaryFactor(effects.attack);
+        if (effects.defence) troop.guard *= militaryFactor(effects.defence);
       }
       troop.legs = (tired ? legs * legsLeft(troop.fatigue) : legs) * pace * (air ? air.legs[side] : 1) * (local ? local.pace : 1) * (troop.typeSpeed ?? 1);
     }

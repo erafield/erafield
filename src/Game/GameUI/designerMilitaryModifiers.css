@@ -13,13 +13,13 @@
 .oh-mod-editor small { font-size:.7rem; color:var(--oh-grey-muted); line-height:1.4 }
 .oh-mod-pair { display:grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap:.5rem }
 .oh-mod-effects { display:grid; gap:.4rem }
-.oh-mod-effects > div { display:grid; align-items:center; gap:.4rem; grid-template-columns:minmax(0,1fr) 5rem 4rem 2rem }
+.oh-mod-effects > div { display:grid; align-items:center; gap:.4rem; grid-template-columns:minmax(0,1fr) 8rem 2rem 2rem }
 .oh-mod-effects > button { justify-self:start }
 .oh-mod-guide { display:grid; gap:.18rem }
 .oh-mod-guide strong, .oh-mod-preview b { color:var(--ef-accent,var(--oh-ui-accent)) }
 .oh-mod-preview { grid-column:1 / -1; line-height:1.2; margin-bottom:.2rem }
 .oh-mod-preview:empty { display:none }
-.oh-mod-preview b { margin-right:.45rem; white-space:nowrap; font-variant-numeric:tabular-nums }
+.oh-mod-preview b { margin-right:.45rem; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .oh-mod-editor fieldset > button { justify-self:end }
 @container (max-width: 24rem) {
   .oh-mod-pair { grid-template-columns:minmax(0,1fr) }

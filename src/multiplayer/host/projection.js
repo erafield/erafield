@@ -134,6 +134,9 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   "activeCatalyst", "idleDiplomacyUsage",
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
   "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "navalRefits", "notes",
+  // Keep the simulation's raw outcomes and election schedule on the host.
+  // Shared views use filtered political actors and visible events.
+  "politicalRecords", "politicalElectionCalendar",
   // Internal force records and correspondence are never sent as raw ledgers.
   "warArchive", "maritimeOrders", "maritimeTraffic", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",

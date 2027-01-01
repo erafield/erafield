@@ -184,6 +184,26 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
   assert.deepEqual(missing, [], "classify these world keys in projection.js");
 });
 
+test("political records and the election calendar stay on the host while public political profiles remain visible", () => {
+  const docs = state();
+  const entry = { polityKey: RUSSIA, date: docs.game.gameDate, status: "partial" };
+  docs.world.politicalRecords = [{ ...entry, kind: "election", id: "CANARY-ELECTION-RECORD" }];
+  docs.world.politicalElectionCalendar = { records: [{ ...entry, id: "CANARY-ELECTION-CALENDAR" }] };
+  const full = normalizeWorldState(docs.world);
+  assert.equal(full.politicalRecords[0].id, "CANARY-ELECTION-RECORD");
+  assert.equal(full.politicalElectionCalendar.records[0].id, "CANARY-ELECTION-CALENDAR");
+  for (const key of ["politicalRecords", "politicalElectionCalendar"]) {
+    assert.ok(HOST_ONLY_WORLD_KEYS.includes(key));
+  }
+  for (const viewer of [LATVIA, RUSSIA, ESTONIA]) {
+    const view = projectForViewer(docs, viewer);
+    assert.equal(Object.hasOwn(view.world, "politicalRecords"), false);
+    assert.equal(Object.hasOwn(view.world, "politicalElectionCalendar"), false);
+    assert.doesNotMatch(text(view), /CANARY-ELECTION-/);
+    assert.equal(view.world.politicalActors.byPolity[RUSSIA].goals[0], "a public goal");
+  }
+});
+
 test("fleet refits and raw campaign ledgers stay off every projected map", () => {
   const docs = state();
   for (const key of ["navalRefits", "forces", "forcesWarLog", "formerUnits", "institutionCorrespondence"]) {
@@ -841,7 +861,7 @@ test("Military reforms show only a seat's own revealed conditions and net public
   docs.world.warSettings = {
     militaryModifiers: [own, { ...own, id: "recent", activation: "event" },
       { ...own, id: "surprise", name: "Secret crisis", activation: "event" },
-      { ...own, id: "elsewhere", owner: LATVIA, name: "Private issue", effects: { attack: -4, land: 3 } },
+      { ...own, id: "elsewhere", owner: LATVIA, name: "Private issue", effects: { attack: 10000, land: 10002 } },
       { ...own, id: "second", owner: LATVIA, effects: { readiness: -7, land: -2 } }],
     projectedMilitaryEffects: { [LATVIA]: { land: 30 } },
   };
@@ -855,7 +875,7 @@ test("Military reforms show only a seat's own revealed conditions and net public
   const view = projectForViewer(docs, RUSSIA).world;
   assert.deepEqual(view.warSettings.militaryModifiers.map(row => row.id), ["own", "recent"]);
   assert.deepEqual(view.militaryModifierChanges.map(row => row.ref), ["triggered"]);
-  assert.deepEqual(view.warSettings.projectedMilitaryEffects, { [LATVIA]: { land: 1, readiness: -7 } });
+  assert.deepEqual(view.warSettings.projectedMilitaryEffects, { [LATVIA]: { land: 10000, readiness: -7 } });
   assert.equal(view.warSettings.projectedMilitaryEffectsDate, docs.game.gameDate);
   assert.doesNotMatch(JSON.stringify(view), /Private issue|Secret crisis|elsewhere|secret-(foreign|future)/);
   assert.equal(docs.world.warSettings.militaryModifiers.length, 5);

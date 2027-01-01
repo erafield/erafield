@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addGameDays } from "./gameDates.js";
 import {
-  activeMilitaryModifiers, applyMilitaryRatingEffects, militaryCalendar, militaryEffects,
+  activeMilitaryModifiers, applyMilitaryRatingEffects, militaryCalendar, militaryEffects, divisionUpkeep,
   normalizeMilitaryModifierChanges, normalizeMilitaryModifiers, withMilitaryModifier,
 } from "./militaryModifiers.js";
 import { normalizeWarSettings } from "./warSettings.js";
@@ -20,28 +20,53 @@ const modifier = (effects, extra = {}) => ({ owner, id: "staff", name: "Staff co
 const settings = (...militaryModifiers) => ({ militaryModifierStartDate: startDate, warSettings: { militaryModifiers } });
 const saved = value => JSON.parse(JSON.stringify(value));
 
-test("war settings preserve only bounded definitions, once, and old scenarios have no modifier data", () => {
-  const valid = modifier({ attack: 12, air: -8, source: 500, defence: -52, readiness: 2.5 });
+test("war settings preserve only valid definitions, once, and old scenarios have no modifier data", () => {
+  const valid = modifier({ attack: 12, air: -8, source: 500, defence: -52, readiness: 2.5, supplyUse: Infinity, deliveries: 2 ** 53 });
   const raw = [null, {}, { ...valid, owner: "" }, { ...valid, durationDays: -1 }, { ...valid, id: "__proto__" }, valid, valid];
   const clean = normalizeMilitaryModifiers(raw);
   assert.equal(clean.length, 1);
-  assert.deepEqual(clean[0].effects, { attack: 12, air: -8 });
+  assert.deepEqual(clean[0].effects, { attack: 12, air: -8, defence: -52 });
   assert.deepEqual(normalizeWarSettings({ militaryModifiers: raw }).militaryModifiers, clean);
   assert.ok(!Object.hasOwn(normalizeWarSettings({}), "militaryModifiers"));
 });
 
-test("calendar combines signed effects once and respects caps, start date, exclusive expiry and explicit absence", () => {
+test("calendar adds signed effects before applying rating floors and respects start date, exclusive expiry and explicit absence", () => {
   const world = settings(modifier({ land: -30, readiness: 10, attack: 45, supplyUse: -60 }, { durationDays: 3 }),
     modifier({ land: -30, attack: 45, supplyUse: -40 }, { id: "stock" }),
     modifier({ attack: -30 }, { id: "counter" }));
   const fx = militaryEffects(world, owner, date(2), date(2));
-  assert.deepEqual(fx, { land: -30, readiness: 10, attack: 50, supplyUse: -75 });
+  assert.deepEqual(fx, { land: -60, readiness: 10, attack: 60, supplyUse: -100 });
   assert.deepEqual(militaryEffects(world, owner, date(3), date(2)), { land: -30, attack: 15, supplyUse: -40 });
   assert.deepEqual(militaryEffects(world, owner, date(-1)), {});
   assert.deepEqual(militaryEffects(world, "Borduria", date(1)), {});
   assert.deepEqual(applyMilitaryRatingEffects({ land: 0, readiness: 98 }, fx), { land: 0, readiness: 100 });
   assert.deepEqual(applyMilitaryRatingEffects({ land: 15 }, fx), { land: 1 });
-  assert.deepEqual(applyMilitaryRatingEffects(null, fx), { land: 20 });
+  assert.deepEqual(applyMilitaryRatingEffects(null, fx), { land: 1 });
+});
+
+test("uncapped effects cancel before applying floors, including at the limits of number precision", () => {
+  const n = Number.MAX_SAFE_INTEGER;
+  const w = settings(modifier({ attack: n, supplyUse: -300, quality: 200 }),
+    modifier({ attack: 10000, supplyUse: 250, quality: -170 }, { id: "second", durationDays: 50000 }),
+    modifier({ attack: -n }, { id: "third" }));
+  const combined = militaryEffects(saved(w), owner, date(49999));
+  assert.deepEqual(combined, { attack: 10000, supplyUse: -50, quality: 30 });
+  assert.equal(applyMilitaryRatingEffects({ quality: 40 }, combined).quality, 70);
+  assert.equal(divisionUpkeep(20, combined), 10);
+  const expired = militaryEffects(w, owner, date(50000));
+  assert.deepEqual(expired, { supplyUse: -300, quality: 200 });
+  assert.equal(divisionUpkeep(20, expired), 0);
+  assert.equal(divisionUpkeep(20, { supplyUse: 10000 }), 2020);
+});
+
+test("a late removal is still respected after 8192 changes and reload", () => {
+  const world = settings(modifier({ defence: 10000 }));
+  world.militaryModifierChanges = Array.from({ length: 8192 }, (_, i) => ({
+    owner, id: "staff", date: startDate, op: i % 2 ? "activate" : "remove", ref: "event-" + i,
+  }));
+  const removed = withMilitaryModifier(world, { owner, id: "staff", op: "remove", ref: "last", date: date(1) });
+  assert.equal(removed.militaryModifierChanges.length, 8193);
+  assert.deepEqual(militaryEffects(saved(removed), owner, date(1)), {});
 });
 
 test("history is dated, immutable, instance-bound and idempotent after reload", () => {
@@ -115,6 +140,52 @@ test("a dated equipment delivery and replacement throughput survive split skips 
   const expired = campaign([20], effects, 4);
   assert.equal(expired.groundEquipment.stocks[0].received, 12);
   assert.equal(run.paid - expired.paid, 9);
+});
+
+test("large shipments survive ledger validation and extreme penalties never reverse deliveries or recruitment", () => {
+  const effects = { deliveries: 500000, reinforcement: 10000 };
+  const run = campaign([20], effects);
+  assert.equal(run.groundEquipment.stocks[0].received, 60012);
+  assert.deepEqual(campaign([11, 9], effects), run);
+  assert.ok(run.paid > 0);
+  const stopped = campaign([20], { deliveries: -500, reinforcement: -10000 }, 0);
+  assert.equal(stopped.groundEquipment.stocks[0].received, 0);
+  assert.equal(stopped.paid, 0);
+});
+
+test("Latvia's +10,000% reaches the battlefield and zero defence does not give immunity", () => {
+  const sheet = syntheticMap({ layout: Array(4).fill("AAAABBBB"), legend: { A: "Latvia", B: "Lithuania" },
+    west: 20, north: 52, step: 1, stepLat: .5, key: "military" });
+  function fight(attack, defence, sustainedCombat = false) {
+    const world = settings(modifier({ attack }, { owner: "Latvia" }),
+      modifier({ defence }, { owner: "Lithuania", id: "border" }));
+    world.warSettings.sustainedCombat = sustainedCombat;
+    let factors, held;
+    const out = runFronts(frontInput(sheet, { ...world,
+      wars: [{ id: "war-1", title: "Test", status: "active", sideA: ["Latvia"], sideB: ["Lithuania"] }],
+      mechanics: { military: true }, militaryOf: () => null, staff: true, troops: 1, days: 20, strengthOf: () => 4,
+      staffPolicy(battle, side) {
+        const advance = battle.sides[side][0] === "Latvia";
+        if (advance) factors ??= [battle.troops[side][0].punch, battle.troops[1 - side][0].guard];
+        return { order: advance ? "advance" : "hold", sector: "all" };
+      },
+      watch: seen => { held = seen.holders.filter(holder => holder === 0).length; },
+    }));
+    return { factors, held, contacts: out.battlefields[0].engagements.length };
+  }
+  const normal = fight(0, 0), boosted = fight(10000, 0), fortified = fight(0, 10000);
+  assert.deepEqual(normal.factors, [1, 1]);
+  assert.deepEqual(boosted.factors, [101, 1]);
+  assert.deepEqual(fortified.factors, [1, 101]);
+  assert.ok(boosted.held > normal.held && normal.held > fortified.held);
+  for (const mode of [false, true]) {
+    const exposed = fight(0, -10000, mode);
+    assert.deepEqual(exposed.factors, [1, 0]);
+    assert.ok(exposed.contacts > 0);
+    const stalled = fight(-10000, -10000, mode);
+    assert.deepEqual(stalled.factors, [0, 0]);
+    assert.ok(stalled.held < exposed.held);
+  }
 });
 
 test("native land combat uses rating, attack and defence modifiers independently", () => {

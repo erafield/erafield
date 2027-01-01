@@ -10,12 +10,13 @@ import {uiString} from "../../runtime/translator.js";
 const empty=()=>({owner:"",typeChoice:"",name:"",strength:"100",personnel:"",composition:"",note:"",lng:"",lat:""});
 const TYPE_NAMES={infantry:"Infantry",armor:"Armor",air:"Air",naval:"Naval",artillery:"Artillery",garrison:"Garrison"};
 
-export default function AdminFormationPanel({disabled,onFocus,template=null}) {
+export default function AdminFormationPanel({disabled,onFocus,template=null,initialOwner="",onDirty}) {
   const [context,setContext]=useState(null);
   const [draft,setDraft]=useState(()=>template?{
     ...empty(),owner:template.ownerCode,typeChoice:template.unitType?"own:"+template.unitType:template.type,
     composition:template.composition??"",personnel:String(template.personnel??template.frontService?.personnel??""),strength:String(template.strength),note:template.note??"",
-  }:empty());
+  }:{...empty(),owner:initialOwner});
+  const original=useRef(draft);
   const [review,setReview]=useState(null);
   const [receipt,setReceipt]=useState(null);
   const [working,setWorking]=useState(false);
@@ -26,6 +27,9 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
     const invalidate=()=>{epoch.current++;};
     return invalidate;
   },[]);
+  useEffect(()=>{
+    onDirty?.(working || (!receipt && (Boolean(review) || JSON.stringify(draft)!==JSON.stringify(original.current))));
+  },[draft,review,working,receipt,onDirty]);
   const locked=disabled||working;
   const stale=Boolean(context&&context.context.view!==unitAdminContextKey());
   const choices=context?.owners.find(row=>row.owner===draft.owner);
@@ -72,7 +76,7 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
     if(!review||uncertain||stale||receipt)return;
     try{
       const result=await applyAdminFormation(review);
-      if(valid()){setReceipt(result);setReview(null);}
+      if(valid()){original.current=draft;setReceipt(result);setReview(null);}
     }catch(failure){
       if(valid())setUncertain(true);
       throw failure;

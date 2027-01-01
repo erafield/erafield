@@ -505,10 +505,10 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
       )}
 
       {open && embeddedHost && createPortal(
-        PRIVATE_BUILD?<WorldForceManager key={context} context={context} registry={registry} owners={owners} labels={labels}
-          filters={activeFilters} setFilter={setFilter} allowedTypes={allowedTypes} disabled={turnRunning||readOnly||saving}
+        PRIVATE_BUILD?<WorldForceManager key={context} context={context} host={embeddedHost} ownership={ownership} owners={owners} labels={labels}
+          allowedTypes={allowedTypes} disabled={turnRunning||readOnly||saving}
           deploy={deployment} focus={flyTo} typeNames={TYPE_LABEL} postures={POSTURE_LABEL} statusNames={STATUS_LABEL}
-          create={template=>PRIVATE_BUILD&&<AdminFormationPanel key={context} template={template} disabled={turnRunning||readOnly||saving} onFocus={flyTo}/>}/>:
+          create={(template,initialOwner,onDirty)=>PRIVATE_BUILD&&<AdminFormationPanel key={context} template={template} initialOwner={initialOwner} onDirty={onDirty} disabled={turnRunning||readOnly||saving} onFocus={flyTo}/>}/>:
         <div className="oh-cheats-forces" data-oh-force-manager="">
           {deployment}
           <section className="ef-force-registry" aria-label="Formation registry">

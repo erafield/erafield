@@ -10,13 +10,15 @@ import {ToolFlag} from "./TerritoryTools.jsx";
 import "./worldToolsHome.css";
 
 const groups={"overview":"globe","gm-history":"book","countries-territory":"diplomatic","military":"military","simulation":"info","map":"settlement"};
-const icons={"master-ai":"spark",reminders:"chat",events:"event","interactive-event":"play","history-document":"book","roll-back-turn":"undo",forces:"military",difficulty:"sliders","edit-country":"institutions","annex-country":"globe","annex-regions":"route",regions:"search",groups:"social","add-country":"actions","edit-feature":"settlement","add-feature":"settlement"};
+const icons={ratings:"stats",modifiers:"sliders",supply:"social",equipment:"resource","master-ai":"spark",reminders:"chat",events:"event","interactive-event":"play","history-document":"book","roll-back-turn":"undo",forces:"military",difficulty:"sliders","edit-country":"institutions","annex-country":"globe","annex-regions":"route",regions:"search",groups:"social","add-country":"actions","edit-feature":"settlement","add-feature":"settlement"};
 const icon=id=><AtlasIcon name={icons[id]||groups[id]||"diplomatic"}/>;
 const descriptions={
     reminders:"Tell the AI what to remember.",events:"Add or edit timeline events.","interactive-event":"Play through an event as a scene.",
     "history-document":"Edit the AI's summary of past events.","roll-back-turn":"Return to an earlier turn.",
     "edit-country":"Edit identity, politics and finances.","annex-country":"Transfer a whole country.","annex-regions":"Transfer selected regions.",
     regions:"Check control, sovereignty and claims.",groups:"Manage groups and their territory.",puppets:"Manage subjects and their loyalty.",
+    ratings:"Change base ratings and see military potential.",modifiers:"Add, edit or remove bonuses and penalties.",
+    supply:"Adjust reserves, resources and war weariness.",equipment:"Edit spare stocks and formation requirements.",
     "add-country":"Create a new country.",forces:"Deploy, edit or reinforce units.",difficulty:"Choose how hard the game is.",
     "your-country":"Switch to another country.","edit-feature":"Edit cities, features and map layers.","add-feature":"Place a city or a new landmark.",
 };
@@ -70,7 +72,9 @@ export function WorldNavigation(props){
             <select aria-label="World Tools section" value={category} disabled={busy} onChange={e=>changeCategory(e.target.value)}>
                 {all.map(g=><option key={g.id} value={g.id}>{uiString(g.title)}</option>)}
             </select>
-            {tool&&<Search search={{...search,short:true}} busy={busy}/>}
+            {tool && category === "military" ? <select aria-label="Military tool" value={tool} disabled={busy} onChange={e=>choose(e.target.value)}>
+                {sections.find(g=>g.id===category)?.entries.map(t=><option key={t.id} value={t.id}>{uiString(t.title)}</option>)}
+            </select> : tool&&<Search search={{...search,short:true}} busy={busy}/>}
         </div>
         <div className="ef-home-side">
             {tool&&<Search search={{...search,short:true}} busy={busy}/>}

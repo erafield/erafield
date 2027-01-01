@@ -6,7 +6,7 @@ export const FORCE_ROW_LIMIT = 80;
 const fold = value => String(value ?? "").trim().toLowerCase();
 export const formationTypeKey = unit => unit.unitType ? OWN_TYPE + unit.unitType : unit.type;
 
-export function projectForceRegistry(groups, filters, labels) {
+export function projectForceRegistry(groups, filters, labels, limit=FORCE_ROW_LIMIT) {
     const query=fold(filters.query);
     const matches=unit => (!filters.owner || labels.ownerKey(unit)===filters.owner)
         && (!filters.type || formationTypeKey(unit)===filters.type || unit.type===filters.type)
@@ -16,7 +16,7 @@ export function projectForceRegistry(groups, filters, labels) {
             .some(value=>fold(value).includes(query)));
     const my=filters.ownership==="other" ? [] : groups.myUnits.filter(matches);
     const other=filters.ownership==="own" ? [] : groups.otherUnits.filter(matches);
-    return {myRows:my.slice(0,FORCE_ROW_LIMIT),otherRows:other.slice(0,FORCE_ROW_LIMIT),
+    return {myRows:my.slice(0,limit),otherRows:other.slice(0,limit),
         myCount:my.length,otherCount:other.length,total:groups.myUnits.length+groups.otherUnits.length};
 }
 export function forceOwners(groups, labels) {
@@ -40,7 +40,7 @@ export function formationTypeChoices(unit,types,allowed,ownerCode=unit.ownerCode
         custom:types.filter(type=>type.id===unit.unitType || (permits(type.base)&&mayFieldUnitType(type,ownerCode))),
     };
 }
-export function prepareFormationRepair(unit,draft,types,allowed,statuses,ownerCode=unit.ownerCode) {
+export function prepareFormationRepair(unit,draft,types,allowed,statuses,ownerCode=unit.ownerCode,{cancelOrder=false}={}) {
     const patch={};
     const name=String(draft.name??"").trim(), note=String(draft.note??"").trim();
     if(!name)throw new Error("Give the formation a name.");
@@ -64,6 +64,7 @@ export function prepareFormationRepair(unit,draft,types,allowed,statuses,ownerCo
             patch.type=draft.type;patch.unitType="";
         }
     }
-    if(!Object.keys(patch).length)throw new Error("No writable changes were found.");
+    if(draft.details&&Object.keys(draft.details).length)patch.details=draft.details;
+    if(!Object.keys(patch).length&&!cancelOrder)throw new Error("No writable changes were found.");
     return patch;
 }

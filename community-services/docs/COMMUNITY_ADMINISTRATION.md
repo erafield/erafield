@@ -38,6 +38,8 @@ Open Account to copy your ID or open Notices & badges. Under Community → Staff
 
 On launch or sign-in the current account check includes staff appointed before this update. It also picks up changes on the next account check. A staff member without a verified authenticator can choose Set up authenticator and confirm sign-out on desktop. Later leaves the player signed in and offers setup again on a future launch. If already paired, sign in with a fresh code to unlock Staff. Older clients receive the original account response.
 
+Any signed-in player with a complete profile and verified email can open **Account > Two-factor authentication > Set up authenticator** in the desktop game. The button also works after choosing **Later** or if the staff prompt never appeared. Confirm sign-out only after saving. Use the private setup window to pair an authenticator, then sign in again with a fresh code. Account shows **Verified for this sign-in** when the current session used two-factor authentication. Browser players can check this status and use the desktop game for setup.
+
 ### Changing an administrator in Supabase
 
 Use the approved database operator in the private SQL editor. Confirm the account ID, username, active status, current role and governance revision. Never choose by username alone. Replace the three placeholders below. For removal, swap the expected and new roles and check that another active administrator remains. To promote a moderator, change the expected role accordingly. The guard blocks removal of the final active administrator.

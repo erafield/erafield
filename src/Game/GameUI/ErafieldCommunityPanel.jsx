@@ -1,4 +1,5 @@
 import {CommunityAccess,CommunityLinks,CommunityDesk,AccountCommunityTools,useRefreshCommunityAccount} from "./ErafieldCommunityAdministration.jsx";
+import {AccountSetupButton} from "./StaffSetupPrompt.jsx";
 import FlagStudio from "./FlagStudio.jsx";
 import { GAME_LOADING_LOGO_URL } from "../../runtime/erafieldVersion.js";
 import DisclosureChevron from "./DisclosureChevron.jsx";
@@ -140,6 +141,22 @@ export function AccountStatus({controller}) {
     {signedIn&&<AccountCommunityTools/>}
    </div>
    {snapshot.phase!=="signed_out"&&!signedIn&&lifecycle&&<button type="button" className="ef-button ef-account-text-action" disabled={disabled} onClick={()=>void run("signOut")}>Sign out</button>}
+   {complete&&<section aria-label="Two-factor authentication" className="ef-account-authenticator">
+    <h3 className="ef-account-kicker">Two-factor authentication</h3>
+    <div className="ef-account-device-card">
+     <div className="ef-account-device-main">
+      <span className="ef-account-device-icon"><AccountGlyph kind="shield" size={22}/></span>
+      <div className="ef-account-identity-copy">
+       <strong>Authenticator app</strong>
+       {snapshot.assurance.mfaSatisfied
+        ?<p className="ef-account-signed-in"><span aria-hidden="true"/>Verified for this sign-in</p>
+        :<p className="ef-caption">Use a six-digit code from your phone when you sign in.</p>}
+      </div>
+      {snapshot.assurance.mfaSatisfied===false&&lifecycle&&epoch&&controller.eventDriven&&
+       <AccountSetupButton key={epoch} controller={controller} disabled={disabled}/>}
+     </div>
+    </div>
+   </section>}
    {security?.rememberSession&&<section aria-label="Remembered sessions"><h3 className="ef-account-kicker">This device</h3><div className="ef-account-device-card"><div className="ef-account-device-main"><span className="ef-account-device-icon"><AccountGlyph kind="device" size={22}/></span><div className="ef-account-identity-copy"><strong>Stay signed in</strong><p className="ef-caption">Stay signed in across restarts on this PC.</p></div>{signedIn?<button type="button" className="ef-button" disabled={disabled||snapshot.persistence==="remembered"} onClick={()=>void run("rememberSession")}>{snapshot.persistence==="remembered"?"On":"Turn on"}</button>:snapshot.phase==="signed_out"?<button type="button" className="ef-button" data-variant="primary" disabled={disabled} onClick={()=>void run("restoreRememberedSession")}>Resume session</button>:null}</div><button type="button" className="ef-button ef-account-text-action" disabled={disabled} onClick={()=>void run("forgetRememberedSession")}>Forget this device</button></div></section>}
    {complete&&security?.linkDiscord&&<section className="ef-account-connections" aria-label="Connected accounts">
     <h3 className="ef-account-kicker">Connected accounts</h3>
@@ -161,7 +178,7 @@ export function AccountStatus({controller}) {
     <h3 className="ef-account-kicker">Profile</h3>
     {editableName&&security.renameAccount&&<form onSubmit={submitUsername}><label>Username<input className="ef-community-input" value={username} maxLength={24} onChange={e=>setDraft({epoch,name:editableName,value:e.target.value})} disabled={disabled} autoComplete="off"/></label><p className="ef-caption">3-24 letters, numbers or underscores. Start and end with a letter or number.</p>{currentDetail&&currentDetail.nextRenameEpoch!==null&&Number.isFinite(new Date(currentDetail.nextRenameEpoch*1000).getTime())&&<p className="ef-caption">{"Next username change: "+new Date(currentDetail.nextRenameEpoch*1000).toLocaleString()}</p>}<button type="submit" className="ef-button" data-variant="primary" disabled={disabled||username.trim()===editableName||!validPresentedRename({expectedUsername:editableName,username:username.trim()})}>Save changes</button></form>}
     <details className="ef-account-security-details"><summary>Security details</summary><button type="button" className="ef-button" disabled={disabled} onClick={()=>void run("accountStatus")}>{currentDetail?"Refresh details":"Account details"}</button>{currentDetail&&detailDue&&<p className="ef-caption">Last verified details. Refresh to check for changes.</p>}
-    {currentDetail&&<><p className="ef-caption">Linked sign-in methods: {currentDetail.linkedProviders.map(p=>providerLabels[p]).join(", ")||"None reported"}.</p><p className="ef-caption">{snapshot.assurance.mfaSatisfied?"This sign-in used two-factor authentication.":"Two-factor authentication wasn't verified for this sign-in."}</p></>}
+    {currentDetail&&<p className="ef-caption">Linked sign-in methods: {currentDetail.linkedProviders.map(p=>providerLabels[p]).join(", ")||"None reported"}.</p>}
     </details>
    </section>}
 

@@ -63,8 +63,9 @@ const NEW_UPDATES = [
       items: [
         "Open Account to find your ID, choose your profile badges and review or appeal moderation decisions.",
         "Link Discord from Account on desktop using the same verified email you use for erafield.",
+        "Set up two-factor authentication from Account in the desktop game.",
         "Staff can browse registered players and search by username or account ID under Community → Staff → Accounts.",
-        "If you already moderate the Community or have just joined the team, the game will offer to help you set up two-factor authentication if you still need it.",
+        "New and existing staff will also see a setup prompt if they still need an authenticator.",
         "Private Discord moderation logs now include the reason for a decision when one was recorded.",
       ],
     }],

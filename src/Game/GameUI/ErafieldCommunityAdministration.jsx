@@ -713,7 +713,7 @@ function AccountNotices({onDismiss}) {
 function Profile() {
   const {self,account,staff} = useContext(Access);
   return <>
-    {(self.staffSetup || staffRole(self.role)) && !staff && <p className="ef-panel ef-com-case">To open Staff, sign out of erafield. If you haven't paired an authenticator, choose Set up authenticator in the desktop sign-in window. Then sign in with your email, password and a fresh code.</p>}
+    {(self.staffSetup || staffRole(self.role)) && !staff && <p className="ef-panel ef-com-case">To open Staff, sign in with a fresh authenticator code. If you haven't paired an authenticator, open Account in the desktop game and choose Set up authenticator.</p>}
     <div className="ef-com-columns">
       <div className="ef-com-list">
         <BadgeChoice key={self.accountId+"-"+self.badgeRevision}/>

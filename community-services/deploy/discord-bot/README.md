@@ -25,7 +25,13 @@ The private `discord-worker.json` contains the guild and bot binding, the last a
 
 Only successful individual role additions are recorded as owned. A role already on a member is left alone. An ambiguous addition, lost ledger or external manual reassignment of the same role may need human reconciliation. Discord supplies no atomic compare-and-set between membership reads and writes. The worker rechecks membership and the SQL profile before a change and checks Discord afterward. Preserve existing assignments if ownership cannot be established.
 
-Reports and appeals go to erafield-reports. Decisions, account actions, staff changes and badge awards/revocations go to erafield-log. Embeds use fixed titles, subject kind, an optional opaque case reference, timestamp and event number. With community_discord_names.sql, new private decisions show the affected erafield username and the acting staff username. Manual administrator changes show Supabase. Older rows still work. Reports and appeals omit all usernames. See the decision reason guidance below.
+Reports and appeals go to erafield-reports. Decisions, account actions, staff changes and badge awards/revocations go to erafield-log. With community_discord_names.sql, new private decisions show the affected erafield username and the acting staff username. Manual administrator changes show Supabase. Appeals omit all usernames.
+
+## Private report cards
+
+Deploy the worker, then apply `community-services/database/access/community_discord_reports.sql` once after `community_discord_reasons.sql`. The bridge adds a fixed category, the reported title, version where applicable and the current creator username. World titles use the last listing edit for the reported version at report time, falling back to that version's original title. Reviews show the world and review author. Flag packs use the title captured with the report. The bot omits reporter identities, explanations, review bodies and evidence. It keeps the case ID and event number for lookup.
+
+Older bridges and missing details still produce a generic card. This change adds no bot privileges and does not replay messages. Preserve the existing cursor when deploying or rolling back. The previous worker ignores the additional fields.
 
 Nonces and a durable pending marker protect retries. For an ambiguous response the worker checks up to 100 recent messages in the pinned private destination, using the bot author and event marker. If it cannot establish a safe retry because history is inaccessible or truncated, review the pending event before resuming. Delivery cannot be guaranteed exactly once across provider failures.
 

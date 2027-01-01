@@ -148,6 +148,44 @@ test("refuse malformed snapshots and invalid state without edits",async t=>{
   await assert.rejects(f.bot().runOnce(),/STATE_UNREADABLE/);
   assert.equal(f.writes().length,0);
 });
+test("private report cards identify the target and category without reporter data or private text",()=>{
+  const details={title:"Horse Mod",version:1,creator:"CreatorQA",category:"content",
+    reporter:"ReporterQA",explanation:"private explanation",body:"private review"};
+  const row={...event(10),actorUsername:"ReporterQA",targetUsername:"WrongUser",decisionReason:"private",
+    scenarioTitle:"Wrong title",scenarioOrdinal:9,reportDetails:details};
+  for(const [kind,title,field,owner] of [
+    ["scenario","New world report","World","Creator"],["flag","New flag report","Flag","Creator"],
+    ["pack","New flag pack report","Flag pack","Creator"],["review","New review report","Review of","Author"]
+  ]){
+    const body=renderEvent({...row,category:kind});
+    assert.deepEqual(body.allowed_mentions,{parse:[]});
+    assert.equal(body.nonce,"ef-10");
+    const [embed]=body.embeds;
+    assert.equal(embed.title,title);
+    assert.deepEqual(embed.fields.map(f=>[f.name,f.value]),[
+      [field,"`Horse Mod`"],...(["scenario","review"].includes(kind)?[["Version","1"]]:[]),
+      [owner,"`CreatorQA`"],["Category","Inappropriate content"],["Case",row.caseId]
+    ]);
+    assert.doesNotMatch(JSON.stringify(body),/ReporterQA|private|Wrong|@/);
+  }
+  for(const [category,label] of Object.entries({rights:"Rights or attribution",metadata:"Misleading listing",
+    harassment:"Harassment",spam:"Spam",other:"Other"})){
+    const {fields}=renderEvent({...row,reportDetails:{category}}).embeds[0];
+    assert.deepEqual(fields.map(f=>f.value),[label,row.caseId]);
+  }
+  for(const reportDetails of [undefined,null,{}, {...details,category:"__proto__"},{...details,category:"private"}]){
+    const body=renderEvent({...row,reportDetails});
+    assert.deepEqual(body.embeds[0].fields.map(f=>f.value),["World",row.caseId]);
+  }
+  const appeal=renderEvent({...row,type:"appeal"});
+  assert.doesNotMatch(JSON.stringify(appeal),/Horse Mod|CreatorQA|ReporterQA|private|Wrong|Category/);
+  const malicious=renderEvent({...row,reportDetails:{...details,creator:"@everyone",version:-1,
+    title:"\n`<@1234> @everyone \u202e https://example.invalid name@example.invalid "+"\u{1F40E}".repeat(600)}});
+  const [first]=malicious.embeds[0].fields;
+  assert.ok(first.value.length<=1024&&first.value.isWellFormed());
+  assert.doesNotMatch(JSON.stringify(malicious),/everyone|1234|@|example|https|\u202e|Version|Creator/);
+});
+
 test("event kinds route to redacted embeds, only stable case UUIDs and no mentions",()=>{
   for(const type of ["report","appeal","remove","dismiss","direct_remove","uphold","restore","reverse",
     "appoint_moderator","revoke_moderator","appoint_administrator","revoke_administrator","restrict_publishing",
@@ -185,6 +223,18 @@ test("lost reply recovers by private history, cursor survives terminal page and 
   f.events.push(event(4,"direct_remove"));
   assert.equal((await f.bot().runOnce()).events,1);
   assert.deepEqual(f.messages.map(x=>x.nonce),["ef-4","ef-3","ef-2","ef-1"]);
+});
+test("upgrading a pending report does not repost it, and new cards reach the reports channel",async t=>{
+  const f=await fixture(t);f.desired=[];f.events=[event(1)];f.lose=true;
+  await assert.rejects(f.bot().runOnce(),/DISCORD_NETWORK/);
+  const reportDetails={title:"Example",version:2,creator:"CreatorQA",category:"metadata"};
+  f.events[0].reportDetails=reportDetails;
+  f.events.push({...event(2),reportDetails});
+  assert.equal((await f.bot().runOnce()).recovered,1);
+  assert.equal((await f.bot().runOnce()).events,0);
+  assert.deepEqual(f.messages.map(m=>[m.channel_id,m.nonce,m.embeds[0].title]),[
+    [config.reportsChannelId,"ef-2","New world report"],[config.reportsChannelId,"ef-1","New report"]
+  ]);
 });
 test("recheck isolation immediately before delivery, halt if a channel becomes public",async t=>{
   const f=await fixture(t);f.desired=[];f.events=[event(1)];

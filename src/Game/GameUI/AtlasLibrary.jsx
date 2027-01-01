@@ -45,7 +45,7 @@ export function AtlasCollection({ children, controls, description, emptyText, ti
   );
 }
 
-export function AtlasLibraryDossier({ record, kind, onClose, onAction, onSelect, onCloud, onDelete, actionLabel, disabled }) {
+export function AtlasLibraryDossier({ record, kind, onClose, onAction, onSelect, onCloud, onDelete, actionLabel, disabled, workshop, onAlternate, updateNote }) {
   const headingRef=React.useRef(null);
   useEffect(()=>{const el=headingRef.current;if(el){el.scrollIntoView({block:"start"});el.focus({preventScroll:true});}},[record?.id]);
   if (!record) return null;
@@ -61,6 +61,10 @@ export function AtlasLibraryDossier({ record, kind, onClose, onAction, onSelect,
           <dl><dt>{game?"Current date":"Starting date"}</dt><dd>{formatGameDateShort(date,getStoredLanguage())||date||"Unavailable"}</dd>
           {game?<><dt>Round</dt><dd>{record.round??"-"}</dd><dt>Events</dt><dd>{record.eventCount??"-"}</dd><dt>Actions</dt><dd>{record.pendingActions??"-"}</dd>{record.difficulty&&<><dt>Difficulty</dt><dd>{record.difficulty}</dd></>}</>:<><dt>Campaigns</dt><dd>{record.gameCount??"-"}</dd></>}
           </dl>
+          {workshop && <p className="ef-caption">{workshop.source}</p>}
+          {workshop?.update && <p className="ef-caption">Updating keeps this copy and its campaigns.</p>}
+          {workshop && (updateNote || workshop.note) && <p role="status">{updateNote || workshop.note}</p>}
+          {workshop?.update && <button type="button" className="ef-button" onClick={onAlternate} disabled={disabled}>{record.workshopEdited?"Update world":"Play installed version"}</button>}
           {onSelect&&<button type="button" className="ef-button" onClick={onSelect} disabled={disabled}>Set as starting world</button>}
           {game && onCloud && <button type="button" className="ef-button" onClick={()=>onCloud(record.id)} disabled={disabled}>Back up campaign</button>}
           {game && onDelete && <button type="button" className="ef-button" data-variant="danger" onClick={onDelete} disabled={disabled}>Delete campaign</button>}

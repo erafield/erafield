@@ -2090,7 +2090,10 @@ function workshopDisplayInfo(id) {
     const marker=connectedJson(file,65536);
     if(marker.schema!=="erafield-native-workshop-file/1" || marker.localScenarioId!==id ||
        !qaCommunityUuid(marker.versionId) || !qaCommunityUuid(marker.scenarioId) || !qaCommunityDigest(marker.sha256))return {};
-    return {workshopRevision:marker.versionId.slice(0,8)};
+    // The short label isn't an identity. Expose only the two public IDs from
+    // the native install receipt, never its local profile or transfer data.
+    return {workshopRevision:marker.versionId.slice(0,8),
+      workshopScenarioId:marker.scenarioId,workshopVersionId:marker.versionId};
   } catch {return {};}
 }
 

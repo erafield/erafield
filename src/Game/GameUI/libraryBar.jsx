@@ -119,6 +119,9 @@ import {
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
 import PortableSaves from "./PortableSaves.jsx";
+import {ordinaryWorkshopBridge} from "../../runtime/erafieldOrdinaryWorkshop.js";
+import {getNativeWorkshopPresentation} from "../../runtime/erafieldNativeWorkshopPresentation.js";
+import {installWorldUpdate, workshopCards, workshopChecks} from "../../runtime/workshopUpdates.js";
 import ErafieldCommunityPanel, {AccountStatus, MenuCommunityAccess, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
@@ -1046,9 +1049,10 @@ const UPDATE_UNCHECKED_NOTE = "This copy was downloaded before the community hub
 // only ever asked for the old link, and keeps New Game: its Update is a button
 // of its own beside the reason, and asks before it replaces their changes
 // (handleScenarioUpdate).
-const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false, onInspect, inspected = false }) => {
+const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false, onInspect, inspected = false, workshop, onCheck }) => {
   const updateAvailable = Boolean(updateReason);
-  const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt;
+  const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt && !scenario.workshopEdited;
+  const status = updateNote || workshop?.note;
   const isBuiltIn = scenario.id === "default";
   const cardImageUrl = scenario.coverImageUrl || DEFAULT_SCENARIO_COVER;
   const touch = useTouchPrimary();
@@ -1066,7 +1070,7 @@ const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUp
         <h3 title={scenario.heroTitle||scenario.name}>{scenario.heroTitle||scenario.name}</h3>
         <div className="oh-menu-meta" title={scenario.subtitle}>{PRIVATE_BUILD?(formatGameDateShort(scenario.startDate,getStoredLanguage())||scenario.startDate||"Undated scenario"):scenario.subtitle}</div>
         {PRIVATE_BUILD && <div className="ef-copy-id" title={scenario.id}>
-          {scenarioSource(scenario,updateReason,post)}{duplicate && <> · <bdi data-no-translate="">{scenario.id.startsWith("workshop-") ? scenario.id.slice(9,17) : scenario.id}</bdi></>}
+          {workshop?.source ?? scenarioSource(scenario,updateReason,post)}{duplicate && <> · <bdi data-no-translate="">{scenario.id.startsWith("workshop-") ? scenario.id.slice(9,17) : scenario.id}</bdi></>}
         </div>}
         {!compact && <div className="oh-menu-scenario-origin">
           {!PRIVATE_BUILD && <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>}
@@ -1081,15 +1085,23 @@ const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUp
             disabled={updating}
             onClick={() => (updateIsPrimary ? onUpdate(scenario) : onPlay(scenario))}
             style={touchFit({...themeButtonStyle, ...(updating||updateIsPrimary ? {background:"#1d7f4ccc",borderColor:"#27a663dd"} : {})},touch)}
-            title={updating||updateIsPrimary ? (updateReason==="unchecked"?UPDATE_UNCHECKED_NOTE:UPDATE_NEWER_TITLE) : undefined}
+            title={workshop?.update && updateIsPrimary ? "Install the latest version and keep this copy and its campaigns." : updating||updateIsPrimary ? (updateReason==="unchecked"?UPDATE_UNCHECKED_NOTE:UPDATE_NEWER_TITLE) : undefined}
             type="button"
           >
-            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"New campaign":"New Game"}</>}
+            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> {workshop ? "Update world" : "Update"}</> : <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"New campaign":"New Game"}</>}
           </button>
           {!PRIVATE_BUILD&&<button type="button" className="oh-tap-row oh-menu-quiet" style={touchFit(themeButtonStyle,touch)} onClick={()=>onEdit(scenario.id)}><ButtonIcon kind="edit" /> Edit</button>}
           <details className="oh-menu-scenario-more">
             <summary aria-label={`More for ${scenario.name}`} title={`More for ${scenario.name}`}><ButtonIcon kind="menu" /></summary>
-            <div className="oh-menu-scenario-more-panel">{PRIVATE_BUILD&&<button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={event=>{event.currentTarget.closest("details").open=false;onEdit(scenario.id);}}><ButtonIcon kind="edit" /> Edit scenario</button>}
+            <div className="oh-menu-scenario-more-panel">
+              {workshop && <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} disabled={updating || workshop.pending}
+                onClick={event=>{event.currentTarget.closest("details").open=false;onCheck(scenario);}}><ButtonIcon kind="refresh" /> Check for updates</button>}
+              {workshop?.update && <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} disabled={updating}
+                onClick={event=>{event.currentTarget.closest("details").open=false;updateIsPrimary ? onPlay(scenario) : onUpdate(scenario);}}>
+                <ButtonIcon kind={updateIsPrimary?"play":"update"} /> {updateIsPrimary?"Play installed version":"Update world"}</button>}
+              {workshop?.latestId && <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)}
+                onClick={event=>{event.currentTarget.closest("details").open=false;onInspect(workshop.latestId);}}><ButtonIcon kind="play" /> View latest version</button>}
+              {PRIVATE_BUILD&&<button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={event=>{event.currentTarget.closest("details").open=false;onEdit(scenario.id);}}><ButtonIcon kind="edit" /> Edit scenario</button>}
               <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={(event)=>{event.currentTarget.closest("details").open=false;onClone(scenario);}}><ButtonIcon kind="clone" /> Clone Scenario</button>
             </div>
           </details>
@@ -1107,7 +1119,7 @@ const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUp
             )}
           </div>
         )}
-        {updateNote && updateAvailable && !updating && (<div className="oh-menu-update-note" role="status" title={updateNote}>{updateNote}</div>)}
+        {status && (workshop || updateAvailable) && !updating && (<div className="oh-menu-update-note" role="status" title={status}>{status}</div>)}
       </div>
     </article>
   );
@@ -2648,12 +2660,22 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     };
   }, [menuOpen, activeTab, scenarios]);
 
-  // Why a scenario's card asks for an Update, or null. An edited copy is never
-  // overwritten for a newer file: its player suggests their changes to the
-  // post instead, and keeps their copy. Only an old link reaches one. The
-  // Community tab's cards ask the same question (runtime/hubPosts.js).
-  const scenarioUpdateReason = (scenario) =>
-    hubUpdateReason(scenario, scenario.hubOrigin ? hubPostById?.[scenario.hubOrigin.postId] : null);
+  // Workshop entries carry native receipts. Keep them out of the legacy hub's
+  // replace-in-place flow, including while the public service is offline.
+  const workshopApi = ordinaryWorkshopBridge();
+  const revisions = useSyncExternalStore(workshopChecks.subscribe, workshopChecks.snapshot, workshopChecks.snapshot);
+  const worldCards = useMemo(() => workshopApi ? workshopCards(scenarios, revisions) : new Map(), [workshopApi, scenarios, revisions]);
+  useEffect(() => {
+    if (workshopApi && menuOpen && activeTab === "scenarios") void workshopChecks.check(scenarios);
+  }, [menuOpen, activeTab, scenarios, workshopApi]);
+  const checkWorld = scenario => {
+    scenarioUpdates.clearNote(scenario.id);
+    void workshopChecks.check([scenario], {manual:true});
+  };
+  const scenarioUpdateReason = React.useCallback(scenario =>
+    worldCards.has(scenario.id) ? (worldCards.get(scenario.id).update ? "workshop" : null) :
+      hubUpdateReason(scenario, scenario.hubOrigin ? hubPostById?.[scenario.hubOrigin.postId] : null),
+  [worldCards, hubPostById]);
 
   // The scenarios being updated now: each one's cards (it can sit on both
   // shelves) show it and cannot be pressed again until it lands or fails.
@@ -2668,6 +2690,43 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // tokens" warning is up (its prompts bypass the length limit).
   const [bypassWarning, setBypassWarning] = useState(null);
 
+  // Don't pull someone back to Worlds if they left while the file was in flight.
+  const worldPage = useRef(null);
+  useEffect(() => {
+    worldPage.current = menuOpen && activeTab === "scenarios" ? {} : null;
+    return () => { worldPage.current = null; };
+  }, [menuOpen, activeTab, scenarioInspectId]);
+  const installNewVersion = async scenario => {
+    const page = worldPage.current;
+    const head = worldCards.get(scenario.id)?.update;
+    if (!page || !head || !scenarioUpdates.begin(scenario.id)) return;
+    let note = "";
+    try {
+      const result = await installWorldUpdate({
+        world: scenario, head, api: workshopApi, transfer: getNativeWorkshopPresentation(accountController),
+        refresh: refreshLibraryCatalog, current: () => page === worldPage.current &&
+          workshopChecks.snapshot().get(head.scenarioId)?.head?.versionId === head.versionId,
+      });
+      if (result?.phase === "installed") {
+        if (page === worldPage.current) setScenarioInspectId(result.localScenarioId);
+      } else if (result?.phase === "refresh_needed") {
+        note = "Update installed. Refresh Worlds to see it.";
+      } else if (result?.phase === "not_available") {
+        checkWorld(scenario);
+      } else if (result?.phase === "busy") {
+        note = "Another transfer is running. Try again when it finishes.";
+      } else if (result?.phase === "outcome_unknown") {
+        note = "Refresh Worlds to check whether the update finished.";
+      } else {
+        note = "Could not install this update. Your existing copy is still available.";
+      }
+    } catch {
+      note = "Could not install this update. Your existing copy is still available.";
+    } finally {
+      scenarioUpdates.end(scenario.id, note);
+    }
+  };
+
   // Pull the post's current bundle and replace this scenario in place. The
   // scenario keeps its local id, so existing games keep pointing at it; the
   // fresh hubOrigin stamp flips the card back to New Game on refresh. A failed
@@ -2680,6 +2739,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // already looked the post up (Suggest changes, which can be open while the
   // Scenarios tab, and so hubPostById, is not).
   const handleScenarioUpdate = async (scenario, { replaceEdits = false, post: knownPost = null } = {}) => {
+    if (worldCards.has(scenario.id)) return installNewVersion(scenario);
     const post = knownPost ?? (scenario.hubOrigin ? hubPostById?.[scenario.hubOrigin.postId] : null);
     if (post?.bundleUrl && scenario.hubOrigin?.editedAt && !replaceEdits) {
       setReplaceEditsTarget({ scenario, post });
@@ -4300,7 +4360,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     const query = scenarioSearch.trim().toLowerCase();
     let base = scenarios;
     if (scenarioView === "yours") base = scenarios.filter((scenario) => yourScenarioIds.has(scenario.id));
-    else if (scenarioView === "community") base = scenarios.filter((scenario) => Boolean(scenario.hubOrigin));
+    else if (scenarioView === "community") base = scenarios.filter((scenario) => Boolean(scenario.hubOrigin || scenario.workshopRevision));
     else if (scenarioView === "updates") base = scenarios.filter((scenario) => scenarioUpdateReason(scenario));
     base = filterScenarioEra(base,scenarioEraFilter);
     let filtered = query
@@ -4316,10 +4376,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const rankB = recentRank.has(b.id) ? recentRank.get(b.id) : Number.MAX_SAFE_INTEGER;
       return rankA - rankB || String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""));
     });
-  }, [recentScenarios, scenarioSearch, scenarioSort, scenarioView, scenarios, yourScenarioIds, scenarioEraFilter]);
+  }, [recentScenarios, scenarioSearch, scenarioSort, scenarioView, scenarios, yourScenarioIds, scenarioEraFilter, scenarioUpdateReason]);
   const inspectedGame = [...visibleGames,...archivedGames].find(game=>game.id===gameInspectId);
   const inspectedScenario = scenarios.find(scenario=>scenario.id===scenarioInspectId);
-  const inspectedScenarioUpdate = inspectedScenario && scenarioUpdateReason(inspectedScenario) && !inspectedScenario.hubOrigin?.editedAt;
+  const inspectedWorld = worldCards.get(inspectedScenario?.id);
+  const inspectedScenarioUpdate = inspectedScenario && scenarioUpdateReason(inspectedScenario) && !inspectedScenario.hubOrigin?.editedAt && !inspectedScenario.workshopEdited;
 
   // The countries the map open in the drawer offers: the scenario's, or the
   // game's own world (polities founded in play included).
@@ -5192,7 +5253,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               <AtlasHome game={continueGames[0]} loaded={loaded} busy={isBusy} paused={paused || setupOpen || !!journey || settingsOpen || debugOpen || historyOpen}
                 onDetails={id=>{selectLibraryTab("games"); setGameInspectId(id);}} onPath={followPath} onContinue={handleGameActivate}
                 updateCheck={PRIVATE_DESKTOP_BUILD && <DesktopUpdateCheck home/>}/>
-            ) : PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
+            ) : PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} workshop={inspectedWorld}
+              updateNote={scenarioUpdateNotes.get(inspectedScenario.id)}
+              onAlternate={()=>inspectedScenarioUpdate ? handleScenarioPlay(inspectedScenario) : handleScenarioUpdate(inspectedScenario)}
+              actionLabel={inspectedScenarioUpdate ? (inspectedWorld ? "Update world" : "Update") : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
@@ -5292,6 +5356,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         onUpdate={handleScenarioUpdate}
                         scenario={scenario}
                         selected={scenario.id === selectedScenarioId}
+                        workshop={worldCards.get(scenario.id)}
+                        onCheck={checkWorld}
                         updateReason={scenarioUpdateReason(scenario)}
                         updateNote={scenarioUpdateNotes.get(scenario.id) ?? ""}
                         updating={updatingScenarioIds.has(scenario.id)}
@@ -5342,6 +5408,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         onUpdate={handleScenarioUpdate}
                         scenario={scenario}
                         selected={scenario.id === selectedScenarioId}
+                        workshop={worldCards.get(scenario.id)}
+                        onCheck={checkWorld}
                         updateReason={scenarioUpdateReason(scenario)}
                         updateNote={scenarioUpdateNotes.get(scenario.id) ?? ""}
                         updating={updatingScenarioIds.has(scenario.id)}

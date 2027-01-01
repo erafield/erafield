@@ -121,5 +121,5 @@ test("the scenario card shows what the last Update left to say, on every shelf",
   assert.equal(source.split('updateNote={scenarioUpdateNotes.get(scenario.id) ?? ""}').length - 1, 2, "both shelves");
   assert.match(source, /scenarioUpdates\.end\(scenario\.id, outcome\);/);
   assert.match(source, /tell\(`Update failed: \$\{nextError\.message\}`\);/);
-  assert.match(source, /\{updateNote && updateAvailable && !updating && \(/, "only while the card still offers Update, and not under the ring");
+  assert.match(source, /\{status && \(workshop \|\| updateAvailable\) && !updating && \(/, "show manual Workshop results even for current copies, keep legacy errors on Update cards and hide during installation");
 });

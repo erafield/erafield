@@ -51,6 +51,7 @@ export const createWorkInProgress = () => {
       publish();
     },
     running: () => running,
+    clearNote(id) { if (withNote(id, "")) publish(); },
     notes: () => notes,
     subscribe(listener) {
       listeners.add(listener);

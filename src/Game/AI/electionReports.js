@@ -1,6 +1,6 @@
 /*! erafield - public election reports from settled returns. AGPL-3.0-or-later. */
 import { getPoliticalProfile, politicalSystemTypeOf } from "../../runtime/politicalActors.js";
-import { isPublicPoliticalEvidence } from "../../runtime/politicalConsequences.js";
+import { isPublicPoliticalEvidence, visiblePoliticalObservation as visible } from "../../runtime/politicalVisibility.js";
 import { canonicalTurnEventRound } from "../../runtime/eventIdentity.js";
 import { normalizeEventPlace, normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { uiString } from "../../runtime/translator.js";
@@ -137,18 +137,39 @@ const expectedKind = new Map([
 ]);
 const legacyBallot = row => row?.kind === "legacy" && row.result?.op === "election";
 
+// Only a published ballot can settle a warning or make a same-day match
+// ambiguous. A nested subject may carry the identity of an unresolved count.
+export const visibleBallotRecord = row => visible(row,row?.date) &&
+  (!row.result || visible(row.result,row.date) && (!row.result.subject || visible(row.result.subject,row.date)));
+
 function unsettledContest(event) {
   const rows = list(event?.politicalOutcomes);
   const elections = rows.filter(row => row?.kind === "election");
   const legacy = rows.filter(legacyBallot);
   if (elections.length > 1 || legacy.length > 1) return null;
   const ballot = elections[0] || legacy[0];
-  if (!ballot?.polityKey || event.scriptedBeat || !isPublicPoliticalEvidence(event)) return null;
-  const {polityKey, result} = ballot;
-  const id = result?.subject?.electionId || result?.id;
-  let kind = result?.kind || result?.subject?.electionKind;
+  if (!ballot?.polityKey || event.scriptedBeat || !visible(event,event.date)) return null;
+  const {polityKey} = ballot;
+  let id,kind;
+  for (const {result} of [...elections,...legacy]) {
+    const subject = result?.subject;
+    // A party's own unfinished business is not a missing national count.
+    if ([result,subject].some(item=>item && (item.scope && item.scope !== "national" ||
+        item.actorId || item.partyId || item.actionId || item.issue))) return null;
+    for (const value of [result?.id,subject?.electionId]) {
+      if (!value) continue;
+      if (id && value !== id) return null;
+      id = value;
+    }
+    for (const value of [result?.kind,subject?.electionKind]) {
+      if (!value) continue;
+      if (kind && value !== kind) return null;
+      kind = value;
+    }
+  }
   for (const row of rows) {
-    if (row?.polityKey !== polityKey || row.actionId || !["pending", "partial"].includes(row.status)) return null;
+    if (row?.polityKey !== polityKey || !visibleBallotRecord(row) || row.actionId ||
+        !["pending", "partial"].includes(row.status)) return null;
     if (row === ballot || legacyBallot(row)) continue;
     const subject = row.result?.subject;
     // A refused attempt to install this very winner may accompany the
@@ -240,7 +261,7 @@ const present = value => Array.isArray(value) ? value.length > 0 : Boolean(value
 function standalone(event, polityKey, {protectedIds, generatedTimeline}) {
   // Only a freshly generated segment can omit the fields added by normalization.
   const generated = generatedTimeline === true;
-  if (!event.politicalOutcomeIncomplete || protectedIds?.has(event.id)
+  if (protectedIds?.has(event.id)
       || ["draft","proposed","rejected"].includes(event.status)
       || (event.source !== "ai" && !(generated && event.source == null))
       || (!["world", "politics"].includes(event.kind) && !(generated && event.kind == null))
@@ -276,25 +297,126 @@ function referencedByAnother(events, source) {
   return events.some(event => event !== source && JSON.stringify(event)?.includes(id));
 }
 
+// Generated prose is not proof of an election. One narrowly addressed
+// duplicate can nevertheless claim victory for a losing party without
+// filing a political claim. Suppress only the unsupported second account,
+// never alter returns, or infer a vote, office or legal act from language.
+const words = text => typeof text === "string" ? text.normalize("NFC").toLowerCase()
+  .match(/[\p{L}\p{M}\p{N}]+/gu)?.join(" ") || "" : "";
+const containsName = (text,name) => (" "+text+" ").includes(" "+name+" ");
+
+// A party-first headline must assert a national win. Require the same
+// contender as the subject or beneficiary of a second result statement.
+// A name alone, a repeated title or a projected outcome cannot corroborate it.
+const nationalVote = /\b(?:national|general|parliamentary|legislative) elections?\b/u;
+const victory = /^(?:wins|won|secures|secured|takes|took|sweeps|swept) (?:a |an |the )?(?:(?:landslide|decisive|historic|sweeping|clear|outright|absolute|parliamentary) )?(?:victory|majority|win)\b/u;
+function partyFirstVictory(title,lead,digest,labels) {
+  const subject = labels.find(label => title.startsWith(label+" ") && victory.test(title.slice(label.length+1)));
+  if (!subject || !/^(?: in| at) (?:[\p{L}\p{M}]+ ){0,6}(?:national|general|parliamentary|legislative) elections?$/u.test(
+    title.slice(subject.length+1).replace(victory,""))) return false;
+  const reports = [lead,digest].filter(text => text && text !== title);
+  if (!reports.length || reports.some(text => !labels.some(label => containsName(text,label)))) return false;
+  return reports.every(text => labels.some(label => {
+    const start = (" "+text+" ").indexOf(" "+label+" ");
+    if (start < 0) return false;
+    const prefix = text.slice(0,start).trim();
+    const predicate = text.slice(start+label.length+1);
+    // Name folding turns a possessive apostrophe into a word boundary.
+    if (!prefix || prefix === "the" || /^(?:\p{L}+ ){1,5}s$/u.test(prefix)) return victory.test(predicate);
+    return nationalVote.test(prefix) &&
+      /\b(?:victory|majority|win) for(?: the)?$/u.test(prefix) &&
+      /\belections? (?:concluded|ended|resulted|delivered|gave|produced|yielded|confirmed|have confirmed)\b/u.test(prefix);
+  }));
+}
+
+function contradictedLegislativeReport(event, ballot, world) {
+  const {result,polityKey} = ballot;
+  if (result.scope !== "national" || result.simulated !== true || result.kind !== "legislative" ||
+      !result.id || result.unopposed || !Number.isSafeInteger(result.legislatureSeats) || result.legislatureSeats < 1) return false;
+  const rows = list(result.results);
+  const parties = list(getPoliticalProfile(world,polityKey)?.parties);
+  if (!parties.length || rows.length < 2 || new Set(rows.map(row => row?.partyId)).size !== rows.length ||
+      rows.some(row => !isPublicPoliticalEvidence(row) || !row.partyId ||
+        !Number.isSafeInteger(row.seats) || row.seats < 0) ||
+      rows.reduce((count,row) => count + row.seats,0) + (result.legislatureIndependentSeats ?? 0) +
+        (result.legislatureVacancies ?? 0) !== result.legislatureSeats) return false;
+  const title = words(event.title), lead = words(event.description?.split(/[.!?]\s/u,1)[0]), digest = words(event.digest);
+  const copy = [title,lead,digest].join(" ");
+  if (!title || (!lead && !digest) || event.title.includes("?") ||
+      /\b(?:local|municipal|state|locality|constituency|subnational|provincial|regional|district|mayoral|county|city|primary|primaries|presidential|referendum|by elections?|mock|polls?|polling|exit polls|forecast|projections?|projected|projecting|predicts|expected|could|would|may|might|if|unless|claims?|claimed|denies|denied|not|false|rumou?rs?|alleged|disputed|recount)\b/u.test(copy)) return false;
+  const labels = party => [party?.name,party?.shortName,party?.nameNative,party?.shortNameNative].map(words)
+    .filter(label => label.length >= 3);
+  const matches = parties.filter(party => labels(party).some(label => containsName(title,label)));
+  if (matches.length !== 1 || !isPublicPoliticalEvidence(matches[0]) || matches[0].residual) return false;
+  const party = matches[0], row = rows.find(item => item.partyId === party.id);
+  if (!row || !rows.some(other => other.seats > row.seats)) return false;
+  if (partyFirstVictory(title,lead,digest,labels(party))) return true;
+  // A mention, a poll, a campaign event, a denial or a discussion about a
+  // result is insufficient. Require a direct, affirmative result claim in
+  // independent fields about that same contender. Other copy stays intact.
+  return labels(party).some(label => {
+    if (!containsName(title,label) || !containsName(lead,label) || !containsName(digest,label)) return false;
+    if (!digest.startsWith(label+" ")) return false;
+    const statement = digest.slice(label.length+1);
+    // Election- and office-specific scope must come from the return.
+    // These copy checks are a veto only. Default to keeping the report.
+    const verdict = /^(?:wins|won|secures|secured) (?:a |an |the )?((?:\p{L}+ )?(?:victory|majority))\b/u.exec(statement);
+    if (!verdict || !title.endsWith(label+" "+verdict[1])) return false;
+    const prefix = title.slice(0,-(label+" "+verdict[1]).length).trim();
+    const national = /\b(?:national|general|parliamentary) elections?\b/u;
+    return /\belections? (?:confirm|confirms|yield|yields|give|gives)$/u.test(prefix) &&
+      /^(?:the )?(?:final |official )?results of /u.test(lead) && national.test(lead) && national.test(statement);
+  });
+}
+
 // Pass only accepted native reports as generated. Preserve partial counts
 // and unresolved contests as evidence against a guess based on date alone.
 export function reconcileElectionTimeline(events, generated, options = {}) {
   const sources = list(events);
   const receipts = list(generated);
-  const confirmed = receipts.filter(event => isPublicPoliticalEvidence(event)
-    && !["draft","proposed","rejected"].includes(event.status)
+  const published = event => visible(event,event?.date) && !["draft","proposed","rejected"].includes(event.status);
+  const confirmed = receipts.filter(event => published(event)
     && !event.scriptedBeat && !event.politicalOutcomeIncomplete && event.politicalOutcomes?.length === 1
-    && held(event.politicalOutcomes[0]));
+    && held(event.politicalOutcomes[0]) && visibleBallotRecord(event.politicalOutcomes[0]));
   const alternatives = [...list(options.contests)];
-  for (const event of [...sources,...receipts]) {
-    for (const row of list(event?.politicalOutcomes)) {
-      if (row?.kind !== "election" || !row.result?.id) continue;
-      alternatives.push({...row.result, polityKey:row.polityKey, latestDate:row.date});
+  for (const event of new Set([...sources,...receipts])) {
+    if (!published(event)) continue;
+    for (const row of list(event.politicalOutcomes)) {
+      if (row?.kind !== "election" || !visibleBallotRecord(row)) continue;
+      const id = row.result?.id || row.result?.subject?.electionId;
+      if (!id) continue;
+      alternatives.push({id, kind:row.result.kind || row.result.subject?.electionKind,
+        polityKey:row.polityKey, latestDate:row.date, receipt:held(row) ? event : null});
     }
   }
   const replacements = new Map();
   const retained = sources.flatMap(event => {
-    if (!event?.politicalOutcomeIncomplete || (options.retainPlaces && present(event.places))) return [event];
+    if (!event || (options.retainPlaces && present(event.places))) return [event];
+    if (!event.politicalOutcomeIncomplete) {
+      // Only a new, unbound, standalone dispatch may be absorbed. Preserve
+      // independent acts, ambiguous dates, local contests and cited sources.
+      if (!options.generatedTimeline || options.displayOnly || !options.world ||
+          !published(event) || event.visibleTo?.length || event.scriptedBeat || event.politicalScriptId ||
+          event.playerRelated || !event.id || event.politicalClaims || list(event.politicalOutcomes).length ||
+          list(event.politicalDevelopments).length || list(event.concerns).length !== 1 ||
+          !(event.kind === "politics" && !list(event.tags).length ||
+            list(event.tags).length === 1 && event.tags[0] === "Politics") ||
+          !standalone(event,event.concerns[0],options)) return [event];
+      const [polity] = event.concerns;
+      const matches = confirmed.filter(item => item.date === event.date && item.concerns?.length === 1 &&
+        item.concerns[0] === polity && item.politicalOutcomes[0].polityKey === polity);
+      if (matches.length !== 1) return [event];
+      const [target] = matches, [proof] = target.politicalOutcomes;
+      if (target.id === event.id || target.visibleTo?.length || target.kind !== "politics" ||
+          target.source !== "ai" || proof.eventId !== target.id || proof.date !== target.date ||
+          alternatives.some(row => row.polityKey === polity && row.latestDate === event.date &&
+            (row.id !== proof.result.id || row.receipt && row.receipt !== target)) ||
+          !contradictedLegislativeReport(event,proof,options.world) || referencedByAnother(sources,event)) return [event];
+      const updated = transferPlaces(event,replacements.get(target) || target);
+      if (!updated) return [event];
+      if (updated !== target) replacements.set(target,updated);
+      return [];
+    }
     const contest = unsettledContest(event);
     if (!contest || !standalone(event, contest.polityKey, options)) return [event];
     const matching = confirmed.filter(item => sameBallot(event, contest, item.politicalOutcomes[0]));
@@ -304,9 +426,13 @@ export function reconcileElectionTimeline(events, generated, options = {}) {
     if (matching.length !== 1) return [event];
     const [target] = matching;
     const proof = target.politicalOutcomes[0];
+    // Another reported count can be mixed with a pending reaction. It is
+    // not a clean replacement, but it prevents treating this proof as unique.
+    if (alternatives.some(row=>row.receipt && row.receipt !== target && row.polityKey === contest.polityKey &&
+        row.latestDate === proof.date && row.id === proof.result.id)) return [event];
     if (!contest.id && alternatives.some(row => row.polityKey === contest.polityKey
         && row.latestDate === event.date && row.id !== proof.result.id
-        && (!contest.kind || row.kind === "unspecified" || contest.kind === row.kind))) return [event];
+        && (!contest.kind || !row.kind || row.kind === "unspecified" || contest.kind === row.kind))) return [event];
     if (options.displayOnly) {
       const round = canonicalTurnEventRound(event);
       if (round == null || canonicalTurnEventRound(target) !== round || target.date !== event.date

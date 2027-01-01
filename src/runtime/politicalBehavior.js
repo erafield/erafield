@@ -34,7 +34,7 @@ function direction(actor, records, friction, date) {
     (row.kind === "government" || row.kind === "leadership" || row.kind === "succession") &&
     (row.result.headOfGovernment || row.result.headOfState));
   if (cabinet && recent(cabinet.date,date) && view.chamber?.standing !== "caretaker")
-    return {priority:7,reason:"New leadership. Recheck inherited negotiating positions and honour existing commitments unless separately changed."};
+    return {priority:7,transfer:true,reason:"New leadership. Recheck inherited negotiating positions and honour existing commitments unless separately changed."};
   if (view.chamber?.standing === "caretaker")
     return {priority:0,reason:"Caretaker cabinet. Prefer interim steps and verify authority for lasting commitments."};
   if (view.chamber?.standing === "minority")

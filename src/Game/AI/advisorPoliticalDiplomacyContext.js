@@ -26,13 +26,17 @@ export {
  * private; the advisor sees only public/intelligence projections elsewhere.
  * This projection is read-only and never creates sovereign consent.
  */
-export const buildAdvisorPoliticalDiplomacyContext = ({ world = {}, playerPolity = "", chats = [], allowPersonalCorrespondence = false } = {}) => {
+export const buildAdvisorPoliticalDiplomacyContext = ({ world = {}, asOf, authorityWorld = world, playerPolity = "", chats = [], allowPersonalCorrespondence = false } = {}) => {
   const polity = String(playerPolity ?? "").replace(/\s+/g, " ").trim();
   if (!polity) return formatAdvisorPoliticalDiplomacyContext({ playerPolity: "" });
 
   const politicalContext = buildPoliticalDecisionContext(world, polity, {
     maxChars: ADVISOR_POLITICAL_DECISION_MAX_CHARS,
     limits: ADVISOR_POLITICAL_LIMITS,
+    includeChamber: true,
+    diplomacy: true,
+    authorityWorld,
+    asOf,
   });
   // Institutions are first-class canonical state. Project the same structured
   // diplomacy view the UI uses so the Advisor knows the institution's identity,

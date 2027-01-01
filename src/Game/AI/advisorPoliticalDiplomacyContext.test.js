@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContext.js";
 
 import { ADVISOR_DIPLOMACY_OPTIONS_MAX_CHARS, formatAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContextCore.js";
 
@@ -212,4 +213,48 @@ test("lifecycle cases and threads the caller left out are counted", () => {
   assert.match(built.diplomacyText, /Baltic Union \[baltic-union\] — founding-invitation \/ pending/);
   assert.match(built.diplomacyText, /- 2 more pending lifecycle cases omitted from this brief\./);
   assert.match(built.diplomacyText, /- 29 more diplomatic threads omitted from this brief\./);
+});
+
+test("advice distinguishes a custom diplomatic office from the titleholder and keeps foreign goals private", () => {
+  const government = {
+    headOfState: { name: "Crown", id: "royal" },
+    officePeople: [{ name: "Seaward", id: "envoy" }],
+    officePersonIds: { foreignCouncil: "envoy" },
+    officeRules: [{ slot: "foreignCouncil" }],
+    officeDefinitions: {
+      headOfState: { powers: ["speech"] },
+      foreignCouncil: { powers: ["diplomacy"], collective: true },
+    },
+    rulingPartyIds: ["trade"],
+  };
+  const world = { politicalActors: { byPolity: {
+    Home: { government, parties: [{ id: "trade", name: "Guild", publicForeignPolicy: ["Open markets"] }] },
+    Abroad: { goals: ["SECRET_FOREIGN_GOAL"] },
+  } } };
+  const before = structuredClone(world);
+  const result = buildAdvisorPoliticalDiplomacyContext({ world, playerPolity: "Home", asOf: "1750-09-10" });
+  assert.match(result.politicalText, /collective foreignCouncil: Seaward holder \(diplomacy\)/);
+  assert.match(result.politicalText, /Crown holder \(speech\)/);
+  assert.match(result.politicalText, /Governing Guild - public foreign policy: Open markets/);
+  assert.doesNotMatch(result.text, /SECRET_FOREIGN_GOAL|requires ratification/);
+  assert.deepEqual(world, before);
+});
+
+test("a custom envoy can bargain without signing and a crowded briefing keeps the mandate whole", () => {
+  const government = {
+    officePeople: [{ name: "Rana", id: "envoy" }],
+    officePersonIds: { legate: "envoy" },
+    officeRules: [{ slot: "legate" }],
+    officeDefinitions: { legate: { powers: ["bargain"] } },
+    rulingPartyIds: ["a", "b", "c"],
+  };
+  const parties = government.rulingPartyIds.map(id => ({
+    id, name: "Party " + id, publicForeignPolicy: ["Export ".repeat(45), "Treaty ".repeat(45)],
+    goals: ["Trade ".repeat(45)], privateGoal: "Internal ".repeat(28),
+  }));
+  const world = { politicalActors: { byPolity: { Home: { government, parties } } } };
+  const { politicalContext } = buildAdvisorPoliticalDiplomacyContext({ world, playerPolity: "Home", asOf: "1750-09-10" });
+  assert.match(politicalContext.text, /May negotiate provisional terms/);
+  assert.match(politicalContext.text, /legate: Rana holder \(bargain\)/);
+  assert.ok(politicalContext.text.length <= 4200);
 });

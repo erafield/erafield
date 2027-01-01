@@ -206,6 +206,11 @@ test("private institutional correspondence is never sent with the public institu
   }
 });
 
+test("the authority ledger and outstanding decisions stay on the host", () => {
+  for (const key of ["politicalAuthority","politicalRecords","politicalElectionCalendar"])
+    assert.ok(HOST_ONLY_WORLD_KEYS.includes(key));
+});
+
 test("optional national treasury cash stays host-only in multiplayer projections", () => {
   assert.ok(HOST_ONLY_WORLD_KEYS.includes("nationalTreasury"), "new cash records must be classified as host-only");
   const docs = state();

@@ -400,11 +400,18 @@ test("a war record opens its war whatever its event says, an exercise included",
   }
 });
 
-test("an event tagged with a war no record opens: two combatants open it; else only the tag goes", () => {
+test("a fresh tag needs a war record even when both combatants are named", () => {
   const opened = {
     events: [{ id: "e1", date: "2027-05-10", title: "Estonia and Russia trade fire at Narva", description: "", kind: "military", warId: "war-estonia-russia-2027", combatants: ["Estonia", "Russia"] }],
-    warUpdates: "",
+    warUpdates: "war-estonia-russia-2027~start~Estonia~Russia~1~",
   };
+  const report = { events: structuredClone(opened.events), warUpdates: "" };
+  const receipt = settled(report);
+  assert.deepEqual(receipt.unbound, [opened.events[0].title]);
+  assert.equal(receipt.notes[0].key, "warLinkRemoved");
+  assert.deepEqual(report.events, [{ ...opened.events[0], warId: "", combatants: [] }]);
+  assert.deepEqual(merged(report).wars, []);
+
   assert.deepEqual(settled(opened).notes, []);
   const war = byId(merged(opened).wars, "war-estonia-russia-2027");
   assert.deepEqual([war.sideA, war.sideB], [["Estonia"], ["Russia"]]);

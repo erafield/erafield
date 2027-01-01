@@ -127,6 +127,9 @@ import {
   POLITICAL_ACTORS_SCHEMA_VERSION,
 } from "./politicalActors.js";
 import { normalizePoliticalRecords, normalizePoliticalOutcomes } from "./politicalDecisionRecords.js";
+import { readAuthority,renameAuthority,politicalOriginKey } from "./politicalAuthority.js";
+import { advancePoliticalTurn } from "./politicalDevelopments.js";
+import { humanCountriesOf } from "./humanPolities.js";
 import { normalizeElectionCalendar } from "./politicalElectionCalendar.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
@@ -3904,7 +3907,7 @@ export const normalizeEventEntry = (entry, index = 0) => {
   // A generated event can still be waiting for its permanent event ID.
   const campaignId = typeof entry.campaignId === "string" && entry.campaignId.length <= 240
     && entry.campaignId === entry.campaignId.trim() ? entry.campaignId : "";
-  const historyEvidenceExcluded = entry.historyEvidenceExcluded
+  const historyEvidenceExcluded = entry.historyEvidenceExcluded || entry.stale
     || (entry.campaignId != null && !campaignId)
     || (entry.visibility != null && entry.visibility !== "public")
     || (entry.audience != null && (!Array.isArray(entry.audience) || (entry.audience.length && !audience.length)))
@@ -3939,6 +3942,8 @@ export const normalizeEventEntry = (entry, index = 0) => {
     // Native admission evidence, not an AI-writable political record.
     ...(typeof entry.politicalScriptId === "string" && entry.politicalScriptId.trim() &&
       entry.politicalScriptId.length <= 256 ? {politicalScriptId:entry.politicalScriptId} : {}),
+    ...(Array.isArray(entry.politicalDevelopments) && entry.politicalDevelopments.length ?
+      {politicalDevelopments:entry.politicalDevelopments.slice(0,12)} : {}),
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
       ...(Array.isArray(entry.politicalOutcomes) ? { politicalOutcomes:normalizePoliticalOutcomes(entry.politicalOutcomes) } : {}),
     ...(entry.politicalOutcomeIncomplete === true && typeof entry.orderClaimEvidence?.polityKey === "string" &&
@@ -4680,6 +4685,8 @@ export const normalizeWorldState = (world) => {
     identityIndex: diplomaticIdentityIndexOf(diplomaticIdentityWorld),
   };
   const reparations=normalizeReparations(nextWorld.reparations);
+  if (Object.hasOwn(nextWorld,"politicalAuthority") && !readAuthority(nextWorld.politicalAuthority))
+    delete nextWorld.politicalAuthority;
 
   return {
     ...WORLD_DEFAULTS,
@@ -5842,6 +5849,40 @@ const STATE_OUTSIDE_THE_TURN = ["simulationReminders", "gmChanges", "spySeal", "
 // and the date of the last event shown. With nothing unseen everything comes
 // back as given; without a restore point the finished world is kept, less the
 // papers the unseen events wrote.
+// Resolve by the same durable identity used by the dated office records.
+// Never substitute a restore point's host for the current multiplayer seat.
+// This projection cannot rename the saved game or the archived messages.
+export function visiblePoliticalSeats(finalWorld,seenWorld,game,chats) {
+  const aliases=finalWorld?.politicalAuthority?.originalKeys;
+  if (!aliases || !seenWorld?.politicalActors?.byPolity) return {game,chats};
+  const profiles=Object.keys(seenWorld.politicalActors.byPolity);
+  const seats=new Map();
+  for (const [current,origin] of Object.entries(aliases)) {
+    if (!finalWorld.politicalActors?.byPolity?.[current]) continue;
+    const matches=profiles.filter(k=>politicalOriginKey(seenWorld.politicalAuthority,k)===origin);
+    if (matches.length===1 && matches[0]!==current) seats.set(current,matches[0]);
+  }
+  if (!seats.size) return {game,chats};
+  // One pass over the original keys. Sequential string substitution could
+  // accidentally address two independent seats as the same participant.
+  const key=name=>seats.get(name) || name;
+  if (game) game={...game,country:key(game.country),
+    ...(Array.isArray(game.humanCountries) && {humanCountries:game.humanCountries.map(key)}),
+    ...(Array.isArray(game.playerControl?.formerCountries) && {playerControl:{...game.playerControl,
+      formerCountries:game.playerControl.formerCountries.map(key)}})};
+  const badge=p=>typeof p==="string" ? key(p) : p && typeof p==="object" ?
+    {...p,...(p.name && {name:key(p.name)}),...(p.code && {code:key(p.code)})} : p;
+  const author=m=>!m || typeof m!=="object" ? m : {...m,
+    ...(m.by && {by:key(m.by)}),...(m.speaker && {speaker:key(m.speaker)}),
+    ...(m.writtenBy && {writtenBy:key(m.writtenBy)})};
+  if (Array.isArray(chats)) chats=chats.map(c=>!c ? c : {...c,
+    ...(c.player && {player:key(c.player)}),
+    ...(Array.isArray(c.countries) && {countries:c.countries.map(badge)}),
+    ...(Array.isArray(c.messages) && {messages:c.messages.map(author)}),
+    ...(Array.isArray(c.events) && {events:c.events.map(author)})});
+  return {game,chats};
+}
+
 export const viewAsSeen = async ({ world, events, chats, game } = {}, { unseen = null } = {}) => {
   const hidden = unseen instanceof Set ? unseen : unseenEvents.unseenFor(world);
   if (!hidden.size) return { world, events, chats, game, unseen: hidden };
@@ -5851,18 +5892,25 @@ export const viewAsSeen = async ({ world, events, chats, game } = {}, { unseen =
     .filter((id) => !hidden.has(id))
     .map((id) => byId.get(id))
     .filter(Boolean);
+  const seenDate = normalizeOptionalString(seenTurnEvents.at(-1)?.date) || normalizeOptionalString(turn.fromDate);
   let seenWorld = null;
   try {
     // The one restore point the turn started from, shared, not the archive of
     // twelve: only its world is copied, since applying events to it may change it.
     const snap = await loadTurnRestorePoint({ fromDate: turn.fromDate, toDate: turn.toDate || turn.date });
     if (snap) {
-      const staged = applyEventImpactsToWorld({
-        colors: {},
-        events: normalizeEvents(seenTurnEvents),
-        motion: { originDate: snap.fromDate || turn.fromDate || "", round: Number(turn.round) || Number(snap.round) || 0, tick: 0 },
-        world: normalizeWorldState(cloneValue(snap.state.world)),
-      }).world;
+      const originWorld = normalizeWorldState(cloneValue(snap.state.world));
+      const originDate = snap.fromDate || turn.fromDate || "";
+      const retained = normalizeEvents(seenTurnEvents);
+      const merged = applyEventImpactsToWorld({
+        colors: {}, events: retained,
+        motion: { originDate, round: Number(turn.round) || Number(snap.round) || 0, tick: 0 },
+        world: originWorld,
+      });
+      const staged = advancePoliticalTurn(merged.world,retained,{
+        originWorld,originDate,targetDate:seenDate,players:humanCountriesOf(game || snap.state.game),
+        renames:merged.renamedPolities,partialReveal:true,
+      });
       const stolenBy = new Map(normalizeArray(world?.reports).map((report) => [report?.id, report?.interceptedBy]));
       seenWorld = {
         ...staged,
@@ -5873,15 +5921,14 @@ export const viewAsSeen = async ({ world, events, chats, game } = {}, { unseen =
       };
     }
   } catch { /* no restore point to stage from: the finished world, less the unseen papers */ }
-  const seenDate = normalizeOptionalString(seenTurnEvents.at(-1)?.date) || normalizeOptionalString(turn.fromDate);
   return {
     // A finished map is a display fallback only. A speaker must never
     // attribute its contents to an earlier reveal date.
     revealIncomplete: !seenWorld || !seenDate,
     world: seenWorld ?? { ...world, reports: withoutUnseenReports(world?.reports, hidden) },
     events: withoutUnseenEvents(events, hidden),
-    chats: withoutUnseenChats(chats, hidden),
-    game: game && seenDate ? { ...game, gameDate: seenDate } : game,
+    ...visiblePoliticalSeats(world,seenWorld,game && seenDate ? { ...game, gameDate: seenDate } : game,
+      withoutUnseenChats(chats, hidden)),
     unseen: hidden,
   };
 };
@@ -6338,7 +6385,7 @@ const applyPolityAndTerritoryImpacts = ({
     if (change.name && !samePolity(code, change.name)) {
       try {
         const result = renamePolityInWorld(world, code, change.name);
-        Object.assign(world, result.world);
+        Object.assign(world, renameAuthority(result.world,result.from,result.to));
         const nextColors = renamePolityInColors(colors, result.from, result.to);
         for (const key of Object.keys(colors)) delete colors[key];
         Object.assign(colors, nextColors);
@@ -6689,10 +6736,11 @@ export const applyEventImpactsToWorld = ({
   // it is brought across first, the same way, so this turn and every prompt
   // after it see one name for one country.
   const renamedPolities = [];
+  const eventRenames = [];
   for (const { from, to } of displayNameMigrations(nextWorld, { isReserved: isRealCountryName })) {
     try {
       const result = renamePolityInWorld(nextWorld, from, to);
-      Object.assign(nextWorld, result.world);
+      Object.assign(nextWorld, renameAuthority(result.world,result.from,result.to));
       nextColors = renamePolityInColors(nextColors, result.from, result.to);
       renamedPolities.push({ from: result.from, to: result.to });
       console.info(`[polity lifecycle] "${result.from}" is keyed by its name "${result.to}" from now on.`);
@@ -6838,6 +6886,7 @@ export const applyEventImpactsToWorld = ({
     }
     if (renamedHere.length) {
       renamedPolities.push(...renamedHere);
+      for (const {from,to} of renamedHere) eventRenames.push({from,to,eventId:event.id});
     }
     if (renamedHere.length || event.impacts.polityChanges?.length) {
       // Rebuild from committed polityOverrides so both applied renames and any
@@ -6871,9 +6920,10 @@ export const applyEventImpactsToWorld = ({
         if (canRenameGroup(nextWorld.groups, key, op.newName)) {
           try {
             const result = renamePolityInWorld(nextWorld, key, op.newName);
-            Object.assign(nextWorld, result.world);
+            Object.assign(nextWorld, renameAuthority(result.world,result.from,result.to));
             nextColors = renamePolityInColors(nextColors, result.from, result.to);
             renamedPolities.push({ from: result.from, to: result.to });
+            eventRenames.push({from:result.from,to:result.to,eventId:event.id});
             resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
             name = findGroupKey(nextWorld.groups, result.to) || key;
           } catch (error) {
@@ -7114,6 +7164,7 @@ export const applyEventImpactsToWorld = ({
   return {
     colors: nextColors,
     renamedPolities,
+    ...(eventRenames.length ? {eventRenames} : {}),
     appliedScriptedPoliticalOutcomes,
     ...(formationDecisions.length ? {formationDecisions} : {}),
     // Stamp the turn as the engine's. A save last written by the old classic

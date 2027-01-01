@@ -2,6 +2,8 @@
 import { getPoliticalProfileKey } from "../../runtime/politicalActors.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { electionObligationOf } from "../../runtime/electionSchedule.js";
+import { datedPoliticalActor } from "../../runtime/politicalAuthority.js";
+import { visiblePoliticalObservation as visible } from "../../runtime/politicalVisibility.js";
 
 const list = value => Array.isArray(value) ? value : [];
 const text = value => typeof value === "string" ? value.trim() : "";
@@ -24,22 +26,22 @@ export const politicalReferenceKey = (world, polity) => {
   return text(world?.polityOverrides?.[key]?.status).toLowerCase()==="dissolved" ? "" : key;
 };
 
-const entity = (row, party, compact) => {
+const entity = (row, party, compact, asOf) => {
   const out = pick(row, ["id", "name", "shortName", ...(compact ? [] : ["role", "kind", "ideology"]), ...(party ? ["seats",...(!compact?["ideologyFamily","subideology","politicalPosition"]:[])] : [])]);
   const aliases = list(row?.aliases);
   if (!compact && aliases.length) out.aliases = aliases.slice(0,6);
   const omitted = aliases.length - (out.aliases?.length || 0);
   if (omitted) out.aliasesOmitted = omitted;
   if (Object.hasOwn(row ?? {}, "leader")) out.leader = holder(row.leader);
-  for (const key of ["support", "influence"]) if (Object.hasOwn(row ?? {},key)) out[key] = metric(row[key]);
+  for (const key of ["support", "influence"]) if (Object.hasOwn(row ?? {},key) && (row[key]==null || visible(row[key],asOf))) out[key] = metric(row[key]);
   return out;
 };
 
 // Bounded pages, whole rows and exact IDs. Unknown stays absent/null; zero is
 // a real reading. Each page carries government and election context.
-export const readPoliticalReferencePage = (world, polity, {partyOffset=0,blocOffset=0,partyLimit=12,blocLimit=8,maxChars=3000,compact=false}={}) => {
+export const readPoliticalReferencePage = (world, polity, {partyOffset=0,blocOffset=0,partyLimit=12,blocLimit=8,maxChars=3000,compact=false,asOf=world?.politicalSimulation?.lastProcessedDate}={}) => {
   const key = politicalReferenceKey(world,polity);
-  const actor = key && world?.politicalActors?.byPolity?.[key];
+  const actor = key && datedPoliticalActor(world,key,asOf,world?.politicalActors?.byPolity?.[key]);
   if (!actor) return {error:"No unambiguous canonical Political Actor for this polity.",polity:text(polity)};
   const parties=list(actor.parties),blocs=list(actor.powerBlocs),g=actor.government??{};
   const startP=integer(partyOffset,0,parties.length),startB=integer(blocOffset,0,blocs.length);
@@ -56,7 +58,7 @@ export const readPoliticalReferencePage = (world, polity, {partyOffset=0,blocOff
     for(const [family,rows,start,end,party] of [["parties",parties,startP,endP,true],["powerBlocs",blocs,startB,endB,false]]){
       const target=out[family];
       if((party?blockedP:blockedB)||start+target.length>=end)continue;
-      target.push(entity(rows[start+target.length],party,compact));page();
+      target.push(entity(rows[start+target.length],party,compact,asOf));page();
       if(size(out)>cap){target.pop();page();if(party)blockedP=true;else blockedB=true;}
     }
   }
@@ -65,9 +67,9 @@ export const readPoliticalReferencePage = (world, polity, {partyOffset=0,blocOff
 
 // Caller supplies priority order (human seats, elections, authored effects,
 // then attention). This does not read arbitrary narrative for actor names.
-export const buildPoliticalReferenceContext = (world, polities, {maxChars=7000,maxActorChars=3000,lookups=false,lookupName="political_actor"}={}) => {
+export const buildPoliticalReferenceContext = (world, polities, {maxChars=7000,maxActorChars=3000,lookups=false,lookupName="political_actor",asOf=world?.politicalSimulation?.lastProcessedDate}={}) => {
   const cap=integer(maxChars,7000,24000);
-  const keys=[...new Set(list(polities).map(polity=>politicalReferenceKey(world,polity)).filter(Boolean))];
+  const keys=[...new Set(list(polities).map(polity=>politicalReferenceKey(world,polity)).filter(key=>key && visible(world?.politicalActors?.byPolity?.[key],asOf)))];
   if(!keys.length)return "";
   const header=["[Canonical Political World references - private engine data]",
     "Reuse exact IDs for existing parties/blocs; create only genuinely new entities. Offices, governing membership, election obligations, seats, support and influence are distinct. Read-only evidence, never authority or consent.",
@@ -78,7 +80,7 @@ export const buildPoliticalReferenceContext = (world, polities, {maxChars=7000,m
     const prefix="POLITY: "+key+"\n";
     const room=cap-lines.join("\n").length-prefix.length-90;
     if(room<=0)break;
-    const record=readPoliticalReferencePage(world,key,{maxChars:Math.min(room,maxActorChars),compact:true});
+    const record=readPoliticalReferencePage(world,key,{maxChars:Math.min(room,maxActorChars),compact:true,asOf});
     if(record.error)continue;
     lines.push(prefix+JSON.stringify(record));shown++;
   }

@@ -172,7 +172,7 @@ test("an event that cites a queued order is that order's answer, in any language
   }
 });
 
-test("citing an order authorizes the choice it is cited for, whatever the order's words", () => {
+test("a cited domestic order cannot start a war against an unaddressed country", () => {
   const poland = {
     polityOverrides: {
       Poland: { code: "Poland", name: "Poland", status: "active" },
@@ -184,7 +184,14 @@ test("citing an order authorizes the choice it is cited for, whatever the order'
     events: [event("Poland Declares War on Germany", "Poland declares war on Germany.", { playerRelated: true, impacts: { actionIds: ["act-1"] } })],
     warUpdates: [{ id: "pl-de", op: "start", actors: ["Poland"], opponents: ["Germany"], eventIndexes: [0], eventIds: [] }],
   };
-  const binding = bindWorldEventAuthorityRefs(candidate, { world: poland, gameCountry: "Poland", actions, chats: [] });
+  const options = { world: poland, gameCountry: "Poland", actions, chats: [] };
+  const denied = bindWorldEventAuthorityRefs(candidate, options);
+  assert.equal(denied.unresolved[0].reason, "player-fresh-sovereign-choice-without-authority");
+  assert.equal(candidate.events[0].agency, undefined);
+  // A fresh cited order addressing this exact opponent still stands.
+  const binding = bindWorldEventAuthorityRefs(candidate, {
+    ...options, actions: [{ ...actions[0], text: "Declare war on Germany" }],
+  });
   assert.deepEqual(binding.unresolved, []);
   assert.equal(candidate.events[0].agency.authority, "player-order");
   assert.equal(candidate.events[0].agency.authorityRef, "act-1");

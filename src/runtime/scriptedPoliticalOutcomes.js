@@ -1,5 +1,6 @@
 /*! Open Historia - source-bound scripted Political World outcomes. AGPL-3.0-or-later. */
 import { getPoliticalProfile, normalizeOfficeholder } from "./politicalActors.js";
+import { isCollectivePoliticalOffice } from "./politicalTransitions.js";
 import { resolveScriptedPolityIdentity } from "./polityIdentity.js";
 import { assessPoliticalLegislativeCoverage } from "./politicalLegislature.js";
 import { isScriptedPartyImpact, isScriptedPoliticalImpact } from "../../server/scriptedImpacts.js";
@@ -50,13 +51,18 @@ export const verifyScriptedPoliticalTarget = (req, world, operationPolity) => {
 
 // An ID takes precedence over a display name even when two holders share a name.
 export const scriptedIncumbentMatches = (world, polity, office, expected) => {
-  const holder = normalizeOfficeholder(getPoliticalProfile(world, polity)?.government?.[office]);
-  const identity = typeof holder === "string" ? holder : holder?.id || holder?.name;
+  const government = getPoliticalProfile(world, polity)?.government;
+  const holder = normalizeOfficeholder(government?.[office]);
+  if (!holder) return false;
+  const linked = government.officePersonIds?.[office];
+  const identity = linked ?? (typeof holder === "string" ? holder : holder.id || holder.name);
   return Boolean(identity && identity === expected);
 };
 
 export const verifyScriptedPoliticalPrecondition = (req, world, operationPolity) => {
   const polity = verifyScriptedPoliticalTarget(req, world, operationPolity);
+  // A scalar script target cannot identify a seat of a collective body.
+  if (req.office && isCollectivePoliticalOffice(world, polity, req.office)) fail(req);
   if (req.type === "vacate_office" && req.expectedIncumbent !== undefined
     && !scriptedIncumbentMatches(world, polity, req.office, req.expectedIncumbent)) fail(req);
   if (isScriptedPartyImpact(req.type) && !exactScriptedParty(world, polity, req.partyId)) fail(req);
@@ -79,6 +85,7 @@ export const verifyScriptedPoliticalState = (req, world, { eventComplete = false
     }
     return;
   }
+  if (isCollectivePoliticalOffice(world, polity, req.office)) fail(req);
   const value = normalizeOfficeholder(actor?.government?.[req.office]);
   const name = typeof value === "string" ? value : value?.name;
   if (req.type === "appoint_officeholder" ? name !== req.leader : Boolean(name)) fail(req);

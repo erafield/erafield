@@ -233,3 +233,126 @@ test("two thirds is arithmetic for any chamber, without a country or an AI claim
   assert.doesNotMatch(electionReport(world,counts(132)).title,/two-thirds/);
   assert.match(electionReport(world,counts(132)).title,/parliamentary majority/);
 });
+
+test("a same-day count cannot settle another scope, party, actor or contradictory ballot identity",()=>{
+  const [article,result]=storedPair();
+  const bare=article.politicalOutcomes[0];
+  const claim={...bare,kind:"election",result:{subject:{electionId:"general"}}};
+  const keep=rows=>{
+    const incoming={...article,politicalOutcomes:rows};
+    const events=[incoming,result];
+    assert.equal(projectElectionTimeline(events),events);
+    assert.deepEqual(reconcileElectionTimeline([incoming],[result]).retained,[incoming]);
+  };
+  for (const result of [{scope:"local"},{subject:{scope:"local"}},{partyId:"farmers"},
+    {subject:{actorId:"union"}},{kind:"head-of-state",subject:{electionKind:"legislative"}},
+    {id:"different",subject:{electionId:"general"}}]) {
+    keep([{...claim,result}]);
+  }
+  keep([claim,{...bare,result:{op:"election",subject:{electionId:"other"}}}]);
+  keep([{...bare,result:{op:"election",subject:{partyId:"labour"}}}]);
+  keep([bare,{...bare,kind:"reaction",result:{subject:{actorId:"labour"}}}]);
+  const exact={...article,politicalOutcomes:[claim]};
+  assert.equal(projectElectionTimeline([exact,result]).length,1);
+});
+
+test("incomplete competing cards count toward ambiguity, private evidence cannot settle or obstruct a public ballot",()=>{
+  const [article,result]=storedPair();
+  const id="event-ai-r0004-20140406-009";
+  const record=result.politicalOutcomes[0];
+  const pending={...article.politicalOutcomes[0],kind:"election",eventId:id,result:{subject:{electionId:"other"}}};
+  const different={...article,id,politicalOutcomes:[pending]};
+  const mixed={...result,id,politicalOutcomeIncomplete:true,politicalOutcomes:[
+    {...record,eventId:id},{...pending,kind:"reaction",result:{subject:{actorId:"farmers"}}}]};
+  for (const third of [different,mixed]) {
+    const events=[article,result,third];
+    assert.equal(projectElectionTimeline(events),events);
+    assert.equal(projectElectionTimeline([article,result,{...third,private:true}]).length,2);
+  }
+  for (const change of [{private:true},{stale:true},{result:{...record.result,hidden:true}}]) {
+    const events=[article,{...result,politicalOutcomes:[{...record,...change}]}];
+    assert.equal(projectElectionTimeline(events),events);
+  }
+  const secret={...article,politicalOutcomes:[{...article.politicalOutcomes[0],private:true}]};
+  assert.deepEqual(projectElectionTimeline([secret,result]),[secret,result]);
+});
+
+test("a sole national return displaces a contradictory unbound result bulletin only at admission", () => {
+  const count = {...confirmed(),eventId:"certified"};
+  const result = {...notice(count),kind:"politics",source:"ai",concerns:[polityKey]};
+  const dispatch = {id:"dispatch",date,kind:"world",source:"ai",tags:["Politics"],concerns:[polityKey],
+    title:"East Elections Confirm Farmers Landslide Victory",
+    description:"The final results of the general elections have confirmed a decisive victory for Farmers.",
+    digest:"Farmers wins a landslide victory in the general elections.",impacts:{}};
+  const options = {world,generatedTimeline:true};
+  const run = (input,target=result,extra={}) => reconcileElectionTimeline([input],[target],{...options,...extra});
+  const before = structuredClone([dispatch,result]);
+  assert.deepEqual(run(dispatch),{retained:[],generated:[result]});
+  assert.deepEqual([dispatch,result],before);
+  assert.deepEqual(projectElectionTimeline([dispatch,result]),[dispatch,result]);
+  for (const change of [
+    {title:"Farmers criticise election reforms"}, {title:"Farmers denies a landslide victory"},
+    {title:"Municipal ballot gives Farmers a local victory"}, {title:"Farmers holds a press conference"},
+    {digest:"A poll predicts Farmers will win a majority."}, {description:"Protesters complain about delays."},
+    {title:"East Elections Confirm Farmers2 Landslide Victory"},
+    {date:"2014-04-05"}, {concerns:["West"]}, {concerns:[polityKey,"West"]},
+    {tags:["Politics","Diplomacy"]}, {agency:{principal:"East"}}, {source:"manual"},
+    {impacts:{politicalPressureSignals:[{}]}}, {impacts:{actionIds:["order"]}},
+    {scriptedBeat:"official"}, {playerRelated:true}, {visibleTo:["East"]}, {private:true},
+  ]) {
+    const input = {...dispatch,...change};
+    assert.deepEqual(run(input).retained,[input],JSON.stringify(change));
+  }
+  for (const change of [{eventId:"retired"},{date:"2014-04-07"},{private:true},
+      {result:{...count.result,scope:"local"}},{result:{...count.result,simulated:false}},
+      {result:{...count.result,legislatureSeats:9}},
+      {result:{...count.result,results:[{partyId:"a",seats:8},{partyId:"b",seats:2}]}}]) {
+    const target = {...result,politicalOutcomes:[{...count,...change}]};
+    assert.deepEqual(run(dispatch,target).retained,[dispatch]);
+  }
+  for (const extra of [{protectedIds:new Set(["dispatch"])},{generatedTimeline:false},{world:null},
+    {contests:[{polityKey,id:"another",latestDate:date}]}])
+    assert.deepEqual(run(dispatch,result,extra).retained,[dispatch]);
+});
+
+test("a party-first bulletin requires an independent national result assertion and one public chamber count",()=>{
+  const check = ({key,party,day,title,digest,description}) => {
+    const localWorld = {politicalActors:{byPolity:{[key]:{polityKey:key,parties:[
+      {id:"a",...party},{id:"b",name:"Civic Alliance"},{id:"c",name:"Labour"},{id:"d",name:"Reform"},
+    ]}}}};
+    const count = {...confirmed({legislatureSeats:543,results:[
+      {partyId:"a",seats:127},{partyId:"b",seats:184},{partyId:"c",seats:123},{partyId:"d",seats:109},
+    ]}),eventId:"certified",polityKey:key,date:day};
+    const receipt = {...notice(count),date:day,kind:"politics",source:"ai",concerns:[key]};
+    const dispatch = {id:"dispatch",date:day,kind:"politics",source:"ai",tags:[],concerns:[key],
+      title,digest,description,impacts:{}};
+    const run = (input,targets=[receipt])=>reconcileElectionTimeline([input],targets,{world:localWorld,generatedTimeline:true});
+    for (const fields of [{},{digest:""},{description:""},{tags:["Politics"]}]) {
+      assert.deepEqual(run({...dispatch,...fields}),{retained:[],generated:[receipt]});
+    }
+    for (const fields of [
+      {kind:"world"},{tags:["Diplomacy"]},{digest:"",description:title},{digest:"",description:""},
+      {concerns:[]},{concerns:["Different"]},{date:"2011-02-01"},{source:"manual"},
+      {description:"Protesters discussed a result."},{digest:"Labour wins a landslide victory."},
+      {title:title.replace(party.shortName,party.shortName+"2")},{title:title+"?"},
+      {title:title.replace("Elections","Elections in Municipal Districts")},
+      {title:"If "+title},{title:party.shortName+" Denies Victory in General Elections"},
+      {title:title.replace("Victory","Victory in Local Races")},{digest:"A survey predicts "+digest},
+      {description:"A regional poll suggests "+description},{digest:"It is not true that "+digest},
+      {impacts:{politicalActorOps:[{}]}},{playerRelated:true},{scriptedBeat:"official"},
+    ]) {
+      const input = {...dispatch,...fields};
+      assert.deepEqual(run(input).retained,[input],JSON.stringify(fields));
+    }
+    assert.deepEqual(run(dispatch,[]).retained,[dispatch]);
+    assert.deepEqual(run(dispatch,[receipt,receipt]).retained,[dispatch]);
+  };
+  check({key:"Republic of India",day:"2014-05-31",party:{name:"Bharatiya Janata Party",shortName:"BJP"},
+    title:"BJP Secures Landslide Victory in Indian General Elections",
+    digest:"Narendra Modi\u2019s BJP wins a landslide victory in India, ending years of coalition-dependent governance.",
+    description:"The Indian legislative elections concluded with a historic victory for the Bharatiya Janata Party (BJP) led by Narendra Modi."});
+  check({key:"Meridia",day:date,party:{name:"New Union",shortName:"NUP"},
+    title:"NUP Wins Decisive Victory in Parliamentary Elections",
+    digest:"New Union secured an outright majority.",
+    description:"The national elections ended with a clear victory for New Union."});
+});

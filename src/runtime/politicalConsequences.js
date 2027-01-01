@@ -15,7 +15,10 @@ function summaryOf(record) {
   const result = record.result;
   if (!result || !visible(result)) return "";
   switch (record.kind) {
-    case "decision": return result.disposition === "enacted" && text(result.name) ? "Enacted " + text(result.name) : "";
+    case "decision": {
+      const action = {enacted:"Enacted",drafted:"Drafted",submitted:"Submitted"}[result.disposition];
+      return typeof action === "string" && text(result.name) ? action+" "+text(result.name) : "";
+    }
     case "confidence": {
       const motion = {"no-confidence":"No-confidence motion",confidence:"Confidence motion",investiture:"Investiture vote"}[result.act];
       if (!motion || !Number.isSafeInteger(result.yes) || !Number.isSafeInteger(result.no)) return "";

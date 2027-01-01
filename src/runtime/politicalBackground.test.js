@@ -285,3 +285,53 @@ test("monthly responses retain generated provenance and never launder a campaign
   assert.equal(changed.support.basis,"generated-estimate");
   assert.deepEqual(fixed.support,opp.support);
 });
+
+test("daily, weekly and long turns agree at each response tick and retain only dated exposure", async () => {
+  const {addGameDays} = await import("./gameDates.js");
+  const start = "2016-01-01";
+  const run = async (stride, closingInflation) => {
+    let world = makeWorld(), ticks = 0, dropped = 0;
+    for (let day=0;day<366;day+=stride) {
+      const stop = Math.min(366,day+stride);
+      const closing = structuredClone(world);
+      if (closingInflation && stop===366) closing.countryStats.A.economy.inflation = closingInflation;
+      const result = await advancePoliticalBackgroundSimulation({
+        world:closing,previousWorld:world,fromDate:addGameDays(start,day),toDate:addGameDays(start,stop),backgroundAdvance,
+      });
+      assert.equal(result.skipped,false);
+      ticks += result.plan.responseTicks;
+      dropped += result.plan.droppedResponseTicks;
+      world = JSON.parse(JSON.stringify(result.world));
+    }
+    const a = world.politicalActors.byPolity.A;
+    return {ticks,dropped,issues:a.politicalPressures.issues,support:a.parties.map(p=>p.support.percent)};
+  };
+  const full = await run(366,false);
+  assert.equal(full.ticks,12);
+  assert.equal(full.dropped,0);
+  for (const stride of [1,7,30]) assert.deepEqual(await run(stride,false),full);
+  const slight = await run(366,15);
+  assert.deepEqual(await run(7,15),slight);
+  assert.ok(slight.issues.cost_of_living.strain > full.issues.cost_of_living.strain);
+  assert.ok(slight.issues.cost_of_living.strain < full.issues.cost_of_living.strain+1);
+  const shock = await run(366,35);
+  for (const stride of [1,7,30]) assert.deepEqual(await run(stride,35),shock);
+  // Replace only the last day's normal signal by the single measured jump.
+  const finalDay = Math.round(8.2*(1-0.78**(12/365.2425))/(1-0.78)*1e6)/1e6;
+  assert.ok(Math.abs(shock.issues.cost_of_living.strain-full.issues.cost_of_living.strain+finalDay-18)<1e-6);
+});
+
+test("a closing assessment cannot change earlier response ticks", async () => {
+  const previousWorld = makeWorld();
+  previousWorld.countryStats.A.economy.inflation = 1;
+  const result = await advancePoliticalBackgroundSimulation({
+    previousWorld,world:makeWorld(),fromDate:"2015-01-01",toDate:"2016-01-01",backgroundAdvance,
+  });
+  assert.equal(result.plan.responseTicks,11);
+  assert.equal(result.committedResponseEntities,0);
+  const shock = result.world.politicalActors.byPolity.A.politicalPressures.issues.cost_of_living;
+  assert.equal(shock.salience,13);
+  assert.equal(shock.strain,18);
+  assert.equal(shock.recentSources.length,1);
+  assert.equal(shock.recentSources[0].date,"2016-01-01");
+});

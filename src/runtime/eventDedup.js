@@ -29,8 +29,9 @@ export const eventContentKey = (event) =>
 // their distinct native outcomes, while still dropping a replay with a new
 // event id. Never use speculative prose or generated proposal ids for this.
 function politicalEvidenceKey(event) {
-  if (!event?.politicalOutcomes?.length || !Array.isArray(event.politicalOutcomes)) return "";
-  return "\u0000" + stableSerialize(event.politicalOutcomes.map(row => ({
+  const developments=Array.isArray(event?.politicalDevelopments) ? stableSerialize(event.politicalDevelopments.map(row=>row?.id)) : "";
+  if (!event?.politicalOutcomes?.length || !Array.isArray(event.politicalOutcomes)) return developments;
+  return developments + "\u0000" + stableSerialize(event.politicalOutcomes.map(row => ({
     kind:row.kind, polity:row.polityKey, status:row.status, actionId:row.actionId,
     subject:row.kind === "election" ? row.id : undefined,
     evidence:row.result, reason:row.reason,

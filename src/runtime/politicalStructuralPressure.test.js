@@ -356,3 +356,32 @@ test("B2 a first transfer of baked land is a loss, but removing a redundant over
   world.regionOwnershipOverrides={};
   assert.deepEqual(derivePoliticalStructuralSignals(world,{...opts,regionCatalog}),{});
 });
+
+test("daily structural exposure has a bounded tail, with a single aggregate prefix for long skips", async () => {
+  const {politicalPressureDays} = await import("./politicalStructuralPressure.js");
+  const {buildPoliticalClockPlan} = await import("./politicalClock.js");
+  const world = baseWorld();
+  world.countryStats.A = {economy:{inflation:16}};
+  const prior = structuredClone(world);
+  const plan = buildPoliticalClockPlan({fromDate:"1900-01-01",toDate:"2000-01-01"});
+  const days = politicalPressureDays(world,plan,{regionCatalog:[],groups:false});
+  assert.equal(days.count,731);
+  assert.equal(days.count+days.prefix,plan.elapsedDays);
+  assert.ok(days.opening.A.some(row=>row.issue==="cost_of_living" && row.salience<1));
+  assert.ok(days.earlier.A.some(row=>row.issue==="cost_of_living" && row.salience>1));
+  assert.deepEqual(world,prior);
+});
+
+test("do not aggregate any pressure days before the first skipped response tick", async () => {
+  const {politicalPressureDays} = await import("./politicalStructuralPressure.js");
+  const {buildPoliticalClockPlan} = await import("./politicalClock.js");
+  const {addGameDays} = await import("./gameDates.js");
+  const fromDate = "2014-02-22";
+  for (const n of [730,731,732,759,760,761]) {
+    const plan = buildPoliticalClockPlan({fromDate,toDate:addGameDays(fromDate,n)});
+    const days = politicalPressureDays(baseWorld(),plan);
+    assert.equal(days.count+days.prefix,n);
+    assert.equal(plan.droppedResponseTicks,n===761?1:0);
+    assert.equal(days.prefix>0,plan.droppedResponseTicks>0);
+  }
+});

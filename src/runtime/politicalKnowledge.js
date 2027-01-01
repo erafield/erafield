@@ -84,6 +84,8 @@ const cleanStringArray = (value, limit = 24) => {
   return out;
 };
 
+import { datedPoliticalActor,livePoliticalActor,politicalAuthorityView } from "./politicalAuthority.js";
+
 const publicOfficeholder = (value, asOf) => {
   if (!visible(value,asOf)) return "";
   if (typeof value === "string") return clean(value);
@@ -289,11 +291,9 @@ export const buildPublicPoliticalViewOfActor = (actor, polityKey) => (actor && p
   ? buildPublicPoliticalView({ politicalActors: { byPolity: { [polityKey]: actor } } }, polityKey)
   : null);
 
-export const buildPublicPoliticalView = (world, polityKey) => {
-  const actor = getPoliticalProfile(world, polityKey);
+export const buildPublicPoliticalView = (world, polityKey, asOf=world?.politicalSimulation?.lastProcessedDate) => {
+  const actor = datedPoliticalActor(world,polityKey,asOf,getPoliticalProfile(world, polityKey));
   if (!actor || typeof actor !== "object" || Array.isArray(actor)) return null;
-
-  const asOf = world?.politicalSimulation?.lastProcessedDate;
   if (!visible(actor,asOf)) return null;
   const government = visible(actor.government,asOf) ? publicGovernment(actor.government,asOf) : {};
   const politicalSystem = publicPoliticalSystem(actor.politicalSystem);
@@ -310,9 +310,11 @@ export const buildPublicPoliticalView = (world, polityKey) => {
   const polity = clean(actor.polityKey || polityKey);
   const name = clean(actor.name);
   const leader = publicOfficeholder(actor.leader,asOf);
+  const offices=politicalAuthorityView(world,polityKey,asOf || world.politicalAuthority?.history?.at(-1)?.date).offices;
 
   return {
     ...(polity ? { polityKey: polity } : {}),
+    ...(offices.length ? {offices} : {}),
     ...(name ? { name } : {}),
     ...(Object.keys(government).length ? { government } : {}),
     ...(Object.keys(politicalSystem).length ? { politicalSystem } : {}),
@@ -329,6 +331,7 @@ export const buildPoliticalKnowledgeView = (
   polityKey,
   {
     level = POLITICAL_KNOWLEDGE_LEVELS.PUBLIC,
+    asOf = world?.politicalSimulation?.lastProcessedDate,
     intelligenceAssessment = null,
   } = {},
 ) => {
@@ -344,11 +347,11 @@ export const buildPoliticalKnowledgeView = (
   if (normalizedLevel === POLITICAL_KNOWLEDGE_LEVELS.GM) {
     return {
       level: POLITICAL_KNOWLEDGE_LEVELS.GM,
-      canonical: cloneValue(actor),
+      canonical: cloneValue(livePoliticalActor(datedPoliticalActor(world,polityKey,asOf,actor))),
     };
   }
 
-  const publicView = buildPublicPoliticalView(world, polityKey);
+  const publicView = buildPublicPoliticalView(world, polityKey,asOf);
   if (!publicView) return null;
 
   const assessment = normalizedLevel === POLITICAL_KNOWLEDGE_LEVELS.PUBLIC

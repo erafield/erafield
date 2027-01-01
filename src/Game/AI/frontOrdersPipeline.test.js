@@ -76,9 +76,13 @@ test("the skip hands the orders the merge carries on to the apply, which keeps a
   const finish = gameplay.slice(gameplay.indexOf("const finishTimelineJump = async"));
   const result = finish.slice(finish.indexOf("const result = {"), finish.indexOf("const applyArgs = {"));
   assert.match(result, /\bfrontOrders: merged\.frontOrders\b/, "frontOrders is not handed to the apply");
-  assert.match(gameplay, /const keptFrontOrders = filterBoundLedgerUpdatesToKeptEvents\(result\.frontOrders, dedupedEvents, curatedEvents\);/);
+  assert.match(gameplay, /const survivingOrders = filterBoundLedgerUpdatesToKeptEvents\(result\.frontOrders, dedupedEvents, effectiveEvents\);/);
+  assert.match(gameplay, /const reported = authorizeFrontOrders\(survivingOrders, scope\);/);
+  assert.match(gameplay, /keptFrontOrders = reported\.kept;/);
+  assert.match(gameplay, /const forecast = authorizeFrontOrders\(normalizeArray\(result\.frontsGiven\), \{ \.\.\.scope, given:true \}\);/);
   assert.match(gameplay, /const frontOrders = remapLedgerEventIds\(normalizeArray\(keptFrontOrders\), canonicalEventIdentity\.idMap\);/);
-  assert.match(gameplay, /payload\.frontOrders = filterBoundLedgerUpdatesToKeptEvents\(payload\?\.frontOrders, taggedEvents, screened\.events\);/);
+  assert.match(gameplay, /Object\.assign\(payload, admission\.payload\);/);
+  assert.match(gameplay, /for \(const key of \["relationUpdates", "puppetUpdates", "frontOrders"\]\)\s+payload\[key\] = filterBoundLedgerUpdatesToKeptEvents\(payload\[key\], taggedEvents, payload\.events\);/);
   assert.match(gameplay, /return frontsOn\(\) \? withWarFigures\(withFrontOrders\(shown\)\) : shown;/, "the contract carries the field only while fronts are on");
 });
 

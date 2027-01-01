@@ -686,16 +686,16 @@ test("an agreement started again under its id is an update whatever language its
   }
 });
 
-test("chat deals become agreements, and an agreement's due terms are carried out (#798)", async () => {
+test("chat is not player consent, and an agreement's due terms are carried out (#798)", async () => {
   const { readFileSync } = await import("node:fs");
   const gameplay = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
   // The rules, stated once in the skip's static part (buildJumpStaticRules), and the directive that points at them.
   const directive = gameplay.slice(gameplay.indexOf("const diplomaticLedgerRules"), gameplay.indexOf("const IDLE_RELATION_DECISION_MODEL"));
   assert.match(directive, /\$\{rulesAbove \? `Relations, agreements and client states are recorded as \$\{DIPLOMATIC_LEDGER_RULES_HEADING\} above says\.` : diplomaticLedgerRules\(playerName\)\}/);
-  assert.match(directive, /A deal both sides accepted in a chat is an agreement from the moment it is made/);
+  assert.match(directive, /An offer, refusal or exploratory chat is not consent\. The ledger records signed player treaties\. A new player commitment in this period needs that player's matching government order cited on its event/);
   assert.match(directive, /The terms of an active agreement are commitments/);
   assert.match(directive, /an impacts\.regionTransfers entry for land/);
-  assert.match(directive, /an agreementUpdates start records it, naming by number the event that reports it/);
+  assert.match(directive, /Record deals reached independently between AI governments with the actual terms and founding event/);
   const { buildBoundedDiplomaticContext } = await import("./nativeDiplomaticDirector.js");
   const terms = `Timor-Leste joins the Indonesian Federation on 1 March 2027 after a referendum. ${"Detail. ".repeat(100)}`;
   const text = buildBoundedDiplomaticContext({

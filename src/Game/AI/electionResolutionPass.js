@@ -1,5 +1,6 @@
 /*! erafield - scheduled national ballots, public receipts and optional contest clarification. AGPL-3.0-or-later. */
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { electionBackground } from "../../runtime/politicalElectionBackground.js";
 import { planPoliticalElections } from "../../runtime/politicalElectionCalendar.js";
 import { isPublicPoliticalEvidence } from "../../runtime/politicalConsequences.js";
 import { ELECTION_CONDITIONS, electionInterpretations } from "../../runtime/electionAssessment.js";
@@ -205,7 +206,7 @@ function announcePending(row,reason,id,revisitOn) {
 // Apply only the political prefix visible on polling day. Later campaigning,
 // polls and decisions in a long skip cannot influence a ballot retroactively.
 export async function runElectionResolutionPass({world,originDate,targetDate,people=[],round=0,seed="",
-  segmentIndex=0,priorEvents=[],payload={},state={},budget,signal,execute,finalSegment=true}) {
+  segmentIndex=0,priorEvents=[],payload={},state={},budget,signal,execute,finalSegment=true,background}) {
   const events = list(payload.events), result = {events,generated:[],requested:0,attempted:false,unresolved:[]};
   signal?.throwIfAborted?.();
   const timeline = [...events].sort(chronological);
@@ -222,6 +223,7 @@ export async function runElectionResolutionPass({world,originDate,targetDate,peo
   const queued = list(end.politicalElectionCalendar?.records).some(row=>row.status==="partial" && row.runoffDate)
     ? dueRunoffs(end) : [];
   if (!plan.length && !queued.length) return result;
+  const forecast = electionBackground(background,priorEvents,signal);
   const prefixes = new Map([[targetDate,end]]);
   const jobs = [], questions = [];
   // Large scenarios can place hundreds of deadlines on one day. Keep
@@ -242,7 +244,7 @@ export async function runElectionResolutionPass({world,originDate,targetDate,peo
       timeline.filter(e=>compareGameDates(e.date,date)<=0),originDate,date));
     // Never use developments during this jump to reconstruct a missed vote.
     // Where later political changes are recorded, leave the old count open.
-    const at = row.status==="overdue" ? world : prefixes.get(date);
+    let at = row.status==="overdue" ? world : prefixes.get(date);
     if (row.status==="overdue" && (list(end.politicalRecords).some(item=>
       item.polityKey===row.polityKey && item.status==="confirmed" &&
       compareGameDates(item.date,row.latestDate)>0 && item.kind!=="decision")
@@ -250,6 +252,7 @@ export async function runElectionResolutionPass({world,originDate,targetDate,peo
     const open = at === end ? row : planPoliticalElections(at,{polityKey:row.polityKey,originDate,targetDate:date})
       .find(x=>address(x)===address(row));
     if (!open || hasReturn(open.partial)) continue;
+    if (forecast) at = await forecast(at,open,date,timeline);
     const simulation = simulateElection(at,open,{targetDate:date,seed});
     const job = {row:open,date,at,simulation,identityRetry:row.identityRetry};
     jobs.push(job);
@@ -379,8 +382,9 @@ export async function runElectionResolutionPass({world,originDate,targetDate,peo
     const finals = [];
     for (const row of dueRunoffs(at).filter(r=>scheduledRunoff(r)===date)) {
       if (performance.now() >= resume) await yieldToUi();
-      const simulation = simulateElection(at,row,{targetDate:date,seed});
-      const event = simulation.proposal && sourceEvent(at,row,simulation,nextId(),date);
+      const polling = forecast ? await forecast(at,row,date,prefix) : at;
+      const simulation = simulateElection(polling,row,{targetDate:date,seed});
+      const event = simulation.proposal && sourceEvent(polling,row,simulation,nextId(),date);
       if (event && !earlier.some(e=>e.date===date && eventContentKey(e)===eventContentKey(event))) finals.push(event);
       else result.unresolved.push({polityKey:row.polityKey,id:row.id,reason:simulation.reason || "Unverified runoff."});
     }
@@ -393,7 +397,7 @@ export async function runElectionResolutionPass({world,originDate,targetDate,peo
     }
   }
   const {retained, generated:reports} = reconcileElectionTimeline(events, accepted, {
-    generatedTimeline:true, protectedIds:protectedEventIds(payload,events), contests:plan,
+    world, generatedTimeline:true, protectedIds:protectedEventIds(payload,events), contests:plan,
   });
   const pending = [];
   for (const issue of result.unresolved) {

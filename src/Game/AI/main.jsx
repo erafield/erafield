@@ -208,6 +208,7 @@ import { createConversationGeneration, removeEntry } from "./liveConversation.js
 import { createAdvisorSessionRegistry } from "./advisorSessions.js";
 import { buildDiplomaticPoliticalContext } from "./diplomaticPoliticalContext.js";
 import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContext.js";
+import { politicalAdviceEvents } from "./politicalDevelopmentWire.js";
 import { describeWeatherForAdvisor } from "./advisorWeather.js";
 import { describeWarsForAdvisor } from "./advisorWars.js";
 import { describeLeaderStanding, describeOurFigures, describeTerritoryForConversation } from "./standingContext.js";
@@ -3738,7 +3739,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
             actionData,
             advisorData,
             chatData,
-            eventData,
+            eventData:politicalAdviceEvents(worldData,eventData),
             gameData,
             pastTalks,
             worldData,
@@ -3786,6 +3787,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     const groupsListed = groupLookups ? "" : await describeAdvisorGroups({ world: worldData, player: gameData?.country || "" });
     const advisorPoliticalDiplomacy = buildAdvisorPoliticalDiplomacyContext({
         world: worldData,
+        asOf: gameData?.gameDate,
         playerPolity: gameData?.country || "",
         chats: chatData,
         allowPersonalCorrespondence: !isSharedMultiplayerSession(),
@@ -4211,6 +4213,10 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     );
     const politicalDecision = buildDiplomaticPoliticalContext({
         world: worldData,
+        // Consult only the public mandate at the revealed date. The speaker's
+        // normal context stays filtered to its own knowledge.
+        authorityWorld: seen.world,
+        asOf: gameData?.gameDate || gameData?.startDate,
         speakingAs: speaker,
         playerCountry: playerCountry || gameData?.country || "",
     });
@@ -4546,7 +4552,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     // `catchUp` is what the world did since this thread last spoke, written by
     // the panel and kept on the player's message (conversationCatchUp.js
     // buildThreadCatchUp); the leader reads it ahead of what the player typed.
-    const { chatId = "", catchUp = "", proposal = false, ...opts } = options || {};
+    const { chatId = "", catchUp = "", proposal = false, deferTreatyMemory = false, ...opts } = options || {};
     // The thread this reply is for, its history and the memory it was asked
     // with, taken before the first await: the player may open another thread
     // before the reply lands (liveConversation.js).
@@ -4587,11 +4593,9 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
         const memorySummary = generatedMemorySummary || priorMemory;
-        const stillOpen = diplomaticConversation.isCurrent(conversation);
-        if (memorySummary && stillOpen) {
-            diplomaticMemorySummary = memorySummary;
-            if (generatedMemorySummary && generatedMemorySummary !== priorMemory) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
-        }
+        // The panel settles a structured treaty against the current world
+        // before any acceptance enters the conversation's rolling memory.
+        // Never install a delayed response in a different or newer thread.
         // Both the parsed reply and the reaction the REACTION: line carried. A
         // trailing "REACTION:🙂" that ends up in the bubble instead of on the
         // emoji is a parseReaction bug, and telling that from a model that never
@@ -4603,12 +4607,23 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // A reply that was only its PEACE line is remembered as that line, as the model wrote it, so the thread knows
         // what was decided.
         const remembered = reply || (treaty ? `TREATY:${treaty}` : "") || String(raw ?? "").match(/^[ \t]*PEACE[ \t]*:.*$/im)?.[0]?.trim() || "";
-        if (stillOpen) diplomaticHistory.push({ role: "model", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "leader", speaker: speakingAs, text: remembered, time: opts.messageTime || identity.gameDate }, formatDateReadable) }] });
+        let rememberedOnce = false;
+        const rememberReply = () => {
+            if (rememberedOnce || !diplomaticConversation.isCurrent(conversation) || diplomaticHistory !== history) return;
+            rememberedOnce = true;
+            if (memorySummary) {
+                diplomaticMemorySummary = memorySummary;
+                if (generatedMemorySummary && generatedMemorySummary !== priorMemory) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
+            }
+            diplomaticHistory.push({ role: "model", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "leader", speaker: speakingAs, text: remembered, time: opts.messageTime || identity.gameDate }, formatDateReadable) }] });
+        };
+        const deferred = deferTreatyMemory && (treaty || proposal);
+        if (!deferred) rememberReply();
         // `peace`: what the leader decided of peace with the player, its hidden
         // PEACE line, "" for nothing (the panel carries it out: gameplay.js answerPeaceInChat).
         // `treaty`: what the leader decided of a treaty and the treaty itself, its hidden TREATY line
         // (gameplay.js answerTreatyInChat).
-        return { reply, reaction, memorySummary, peace, treaty, replyKey: identity.replyKey, replyActor: identity.replyActor };
+        return { ...(deferred && { rememberReply }), reply, reaction, memorySummary, peace, treaty, replyKey: identity.replyKey, replyActor: identity.replyActor };
     } catch (err) {
         if (diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
         logDebugEvent("diplomacy", `${speakingAs} failed to reply after ${elapsedSeconds(startedAt)} — the message was rolled back off the history.`, err);

@@ -10,6 +10,19 @@ const date="1912-02-04",round=6,governments=["Greece","Bulgaria","Serbia","Monte
 const treaty={type:"mutual_defense",title:"Balkan Convention",parties:governments.slice(0,4),terms:"Mutual defence",effects:{onSign:[{type:"reputation",party:"Greece",change:5}]}};
 const base=()=>normalizeWorldState({customRegions:true,regionOwnershipOverrides:Object.fromEntries([...governments,"Italy"].map((p,i)=>["r"+i,p])),agreements:[],internationalReputation:{Greece:50,France:50}});
 const roster={aiParticipants:governments,humanParticipants:["Italy"],polls:[{id:"poll-1912-02-04-5",question:"Adopt?",options:[{id:"poll-1912-02-04-5-o1",label:"Adopt and sign"},{id:"poll-1912-02-04-5-o2",label:"Reject"}],votes:{Italy:"poll-1912-02-04-5-o1"}}]};
+test("a restricted participant cannot sign for other governments or block an independent agreement",()=>{
+  const world=base();
+  world.politicalActors={byPolity:{Greece:{polityKey:"Greece",government:{
+    headOfGovernment:{name:"Delegate"},officeDefinitions:{headOfGovernment:{powers:["speech"]}}
+  }}}};
+  const other={type:"trade_economic",title:"Separate deal",parties:["France","Germany"],terms:"Trade"};
+  const result=run(world,[treaty,other]);
+  assert.equal(result.rejected[0].blockedParty,"Greece");
+  assert.deepEqual(result.next.agreements.map(row=>row.title),[other.title]);
+  assert.equal(world.agreements.length,0);
+  world.politicalActors.byPolity.Greece.government.headOfState={name:"President"};
+  assert.equal(run(world,[treaty]).next.agreements.length,1);
+});
 const run=(world,treaties,outcome={applied:[],rejected:[],unansweredPolls:[]},overrides={})=>{
  const rejected=[];
  const next=writer(world,JSON.stringify(treaties),{governments,date,round,resolve:name=>name,resolveGroup:name=>name,outcome,rejected,...overrides});
@@ -80,6 +93,8 @@ test("N039: actual group-chat caller passes the native outcome and exposes treat
  const src=readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
  assert.match(src,/treatyRejected = await makeTableTreaties\([^;]+outcome, expectedCampaignId: campaign, fence/);
  assert.match(src,/tableTreatiesWorld\(world, raw, \{[\s\S]*?outcome, rejected,/);
+ assert.match(src,/makeTableTreaties\(payload\[TREATIES_FIELD\][^;]+date: savedGame\?\.gameDate[^;]+replyActor/);
+ assert.match(src,/changedCampaign\(\), \{ fence, strictRead: true, matchWorld: true,\s*expectedGameId: expectedCampaignId, expectedActor: replyActor/);
  assert.match(src,/combinedRejected = \[\.\.\.outcome\.rejected, \.\.\.formalRejected, \.\.\.lifecycleRejected, \.\.\.treatyRejected\]/);
 });
 

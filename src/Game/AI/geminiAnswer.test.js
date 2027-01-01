@@ -706,3 +706,23 @@ test("event stats decode only at declared composition paths and leave the input 
   assert.equal(decoded.label, stats.label);
   assert.equal(stats.customStats.religion.shares.groups, groups);
 });
+
+test("Flash Lite avoids the repeated near-limit skip refusal without changing the schema or smaller tasks",async()=>{
+  reset();
+  const large=structuredClone(SKIP);
+  large.schema.description="Large timeline";
+  large.schema.description+=" ".repeat(Math.max(0,29870-geminiDeclaredChars([large])));
+  // Use visible text since conversion may trim whitespace.
+  large.schema.description=large.schema.description.replace(/ /g,"x");
+  assert.ok(geminiDeclaredChars([large])>=29376);
+  const original=structuredClone(large);
+  const stats={population:42};
+  const {io,requests}=fakeGemini([textReply(JSON.stringify(ANSWER)),callsReply([[small.name,stats]])]);
+  assert.deepEqual((await askTask(io,"jumpForward",large)).toolInput,ANSWER);
+  assert.deepEqual(large,original);
+  assert.equal(requests[0].body.generationConfig.responseMimeType,"application/json");
+  assert.deepEqual((await askTask(io,"countryStats",small)).toolInput,stats);
+  assert.deepEqual(declaredNames(requests[1].body),[small.name]);
+  assert.equal(requests.length,2);
+  assert.equal(geminiFunctionCallRefusals.size,0);
+});

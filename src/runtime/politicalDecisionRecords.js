@@ -18,8 +18,10 @@ const token = (value, limit = 240) => typeof value === "string" && value.length 
 const decisionId = (polityKey, actionId) => "decision:" + JSON.stringify([polityKey, actionId]);
 
 function civilDecision(value) {
-  return token(value?.actionId) && ["programme", "policy"].includes(value?.decisionType) &&
-    value.scope === "national" && value.disposition === "enacted" &&
+  const adoption = ["programme", "policy"].includes(value?.decisionType) && value.disposition === "enacted";
+  const preparation = ["bill", "policy", "programme"].includes(value?.decisionType) &&
+    ["drafted", "submitted"].includes(value.disposition);
+  return token(value?.actionId) && (adoption || preparation) && value.scope === "national" &&
     token(value.name, 160) && value.name.length >= 2 && /[\p{L}\p{N}]/u.test(value.name);
 }
 
@@ -31,7 +33,7 @@ function publicEvent(event) {
     !event.draft && event.accepted !== false && !["proposed", "draft", "rejected"].includes(event.status);
 }
 
-function civilMandate(event, polityKey, actionId) {
+export function civilMandate(event, polityKey, actionId) {
   const { agency, impacts } = event;
   if (event.scriptedBeat || eventAgencyStructureReason(agency) ||
       agency?.principalKind !== "polity" || agency.principal !== polityKey ||
@@ -44,13 +46,74 @@ function civilMandate(event, polityKey, actionId) {
   return list(impacts.politicalActorOps).every(op => reactions.has(op?.op));
 }
 
-// The excerpt identifies the object of the decision. It does not infer a
-// mandate from the player's language or try to match the event's prose.
+// An order limits which separately reported act can satisfy it. A reference
+// to a bill never supplies a vote or enactment. An unclear order stays open.
+// Use the original player words; an advisor's title cannot change the stage.
+function addressesStage(action, result) {
+  const raw = action.rawInput ?? action.text;
+  if (typeof raw !== "string") return false;
+  // A separate prohibition on spending or enactment is compatible with
+  // filing a bill. It cannot grant an enactment or negate a stop condition.
+  const source = raw.trim().normalize("NFC");
+  const words = result.decisionType==="bill" && ["drafted","submitted"].includes(result.disposition) ?
+    source.replace(/([.!;]\s+)do not (?:spend|enact|pass|appropriate|implement)(?: or (?:spend|enact|pass|appropriate|implement))?(?: anything| it)?(?: yet)?[.!]?$/iu,"$1").trim() : source;
+  const name = result.name.normalize("NFC");
+  if (/^(?:(?:the|a) )?(?:bill|proposal|policy|programme|draft|law)$/iu.test(name)) return false;
+  const includesSubject = target => {
+    const wordsOf = s => " " + (s.match(/[\p{L}\p{N}\p{M}]+/gu) || []).join(" ") + " ";
+    return wordsOf(target.toLowerCase()).includes(wordsOf(name.toLowerCase()));
+  };
+  // Only an explicit direction in the primary clause can authorize the act.
+  if (/\?|(?:^|[^\p{L}])(?:unless|if|pending|after approval|subject to|provided that|conditional on|do not|never|veto|si|sauf|sous réserve|falls|sofern|wenn|jeśli|jeżeli|ja|vienīgi|если|якщо|se aprovado)(?:$|[^\p{L}])/iu.test(words)) return false;
+  const clause = words.split(/[,;.!?\r\n]/u,1)[0].trim();
+  if (/\b(?:not|never|unless|if|without|whether|except|reject|oppose|cancel|delay|consider|study|discuss|investigate|withdraw)\b/iu.test(clause))
+    return false;
+  const staged = [
+    ["drafted",/^(?:prepare a draft of|draft|rédiger|rédigez|redactar|entwerfen|opracować|sagatavot projektu|разработать проект|підготувати проєкт) (.+)$/iu],
+    ["submitted",/^(?:soumettre|déposer|présenter|presentar|einreichen|przedłożyć|iesniegt|внести|подать) (.+)$/iu],
+    ["enacted",/^(?:adopter|mettre en place|adoptar|establecer|einführen|beschließen|wprowadzić|ieviest|izveidot|создать|ввести|запровадити|створити) (.+)$/iu],
+  ];
+  for (const [stage,pattern] of staged) {
+    const match=clause.match(pattern);
+    if (!match) continue;
+    if (stage==="enacted" && /(?:^|[^\p{L}])(?:loi|ley|gesetz|ustaw\p{L}*|likum\p{L}*|закон\p{L}*|прое?кт\p{L}*|проєкт\p{L}*)(?:$|[^\p{L}])/iu.test(clause)) return false;
+    return result.disposition===stage && includesSubject(match[1]);
+  }
+  const prepare = clause.match(/^(?:(?:direct|instruct|order) [^,;.!?]{1,140}? to )?(draft|submit|table|introduce|present) (.+)$/iu);
+  if (prepare) {
+    const stage = prepare[1].toLowerCase() === "draft" ? "drafted" : "submitted";
+    return result.disposition === stage && includesSubject(prepare[2]);
+  }
+  if (result.disposition !== "enacted" || /\b(?:draft|bill|statute|law|legislation|proposal|propose|submit|submission|debate|consultation)\b/iu.test(clause))
+    return false;
+  const direct = clause.match(/^(?:adopt|enact|establish|create|implement|launch|institute|approve) (.+)$/iu);
+  // Legacy direct callers may supply a separate label without rawInput.
+  // Normalized queued orders always have rawInput; a title cannot override it.
+  if (direct) return includesSubject(direct[1]) || (!Object.hasOwn(action,"rawInput") && action.title === result.name);
+  return ["を創設","を設立","を制定","を導入"].some(ending=>clause === name + ending);
+}
+
+// A model may reorder the nouns in a descriptive bill title. Never use
+// that title as the adopted text. Reconstruct the subject from the player's
+// own first clause and recheck it at settlement and after curation.
+function filedSubject(action,proposal) {
+  if (proposal.decisionType!=="bill" || !["submitted","drafted"].includes(proposal.disposition) ||
+      typeof action.rawInput!=="string" || addressesStage(action,proposal)) return;
+  const clause=action.rawInput.normalize("NFC").trim().split(/[,;.!?\r\n]/u,1)[0].trim();
+  const match=clause.match(/^(?:draft|submit|table|introduce|present) ((?:a |the )?bill (?:to|for|on|concerning) .+)$/iu);
+  if (!match || !token(match[1],160) || !/\bbill$/iu.test(proposal.name)) return;
+  const words=s=>s.toLowerCase().normalize("NFC").match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+  const labels=words(proposal.name),source=words(match[1]);
+  if (new Set(labels.filter(word=>word.length>2 && word!=="bill")).size<2 ||
+      labels.some(word=>!source.includes(word))) return;
+  return match[1];
+}
+
 function orderMatches(action, polityKey, result, game) {
   return action?.status === "planned" && action.id === result.actionId &&
     (!action.kind || action.kind === "action") && !action.unitRevert &&
     (action.ownerCode || game?.country) === polityKey &&
-    [action.text, action.title].some(text => typeof text === "string" && text.includes(result.name));
+    addressesStage(action, result);
 }
 
 export function resolveGovernmentDecision(world, proposal, { date, event, actions, game } = {}) {
@@ -66,9 +129,12 @@ export function resolveGovernmentDecision(world, proposal, { date, event, action
   if (!actors || !Object.hasOwn(actors, polityKey) || !plain(actors[polityKey]) ||
       isDissolvedPolity(world, polityKey)) return pending("inactive-polity");
   const orders = list(actions).filter(row => row?.id === actionId);
-  if (orders.length !== 1 || !orderMatches(orders[0], polityKey, proposal, game))
-    return pending("unverified-order");
-  const prior = list(world.politicalRecords).find(row => row?.id === id && row.status === "confirmed");
+  if (orders.length!==1) return pending("unverified-order");
+  const subject=filedSubject(orders[0],proposal);
+  if (subject) proposal={...proposal,name:subject};
+  if (!orderMatches(orders[0], polityKey, proposal, game)) return pending("unverified-order");
+  const prior = list(world.politicalRecords).find(row => row?.status === "confirmed" &&
+    (row.id === id || (row.kind === "decision" && row.polityKey === polityKey && row.actionId === actionId)));
   if (prior) return pending("decision-already-recorded");
   const result = Object.fromEntries(decisionFields.map(key => [key, proposal[key]]));
   return { id, status: "confirmed", reason: "", operations: [], result };
@@ -86,7 +152,8 @@ export function decisionEvidenceMatches(event, row, action, game) {
 function validDecisionRow(row) {
   return civilDecision(row.result) && row.actionId === row.result.actionId &&
     Object.keys(row.result).every(key => decisionFields.includes(key)) &&
-    row.id === decisionId(row.polityKey, row.actionId);
+    (!row.recordedPolityKey || token(row.recordedPolityKey)) &&
+    row.id === decisionId(row.recordedPolityKey || row.polityKey, row.actionId);
 }
 
 // Results are bounded snapshots, never executable operations. Reject a damaged
@@ -126,6 +193,7 @@ function normalizeOutcome(row) {
   if (!result) return null;
   const reason = typeof row.reason === "string" ? row.reason.slice(0, 360) : "";
   return { id, kind, polityKey, date, status, reason, result,
+    ...(kind==="decision" && token(row.recordedPolityKey) ? {recordedPolityKey:row.recordedPolityKey} : {}),
     ...(actionId ? { actionId } : {}), ...(eventId ? { eventId } : {}) };
 }
 
@@ -161,6 +229,8 @@ export function applyPoliticalRecords(world, events) {
     for (const row of normalizePoliticalOutcomes(event.politicalOutcomes)) {
       if (row.date !== event.date || (row.eventId && row.eventId !== event.id)) continue;
       if (row.kind === "decision" && row.status === "confirmed" &&
+          (!row.eventId || !civilMandate(event, row.polityKey, row.actionId))) continue;
+      if (row.kind === "formation" && row.status === "confirmed" && row.actionId &&
           (!row.eventId || !civilMandate(event, row.polityKey, row.actionId))) continue;
       // A refused proposal cannot put somebody else's uncited order on hold.
       if (row.kind === "decision" && row.actionId && !list(event.impacts?.actionIds).includes(row.actionId)) continue;

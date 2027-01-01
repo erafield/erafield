@@ -60,6 +60,17 @@ test("a scripted founding can declare war in the same event, even when the model
  assert.throws(()=>verifyNativeScriptedRecords(records,candidate,world),/exact authored declaration/);
 });
 
+test("war admission rechecks human initiators after resolving a new polity and at binding", () => {
+ const civil = beat("found", [founder,civilWar]);
+ assert.equal(planScriptedEvents([civil],{world,playerPolities:["Denmark"]}).eligible.length,1);
+ assert.equal(prepareNativeScriptedOutcomes([civil],world,{regionCatalog,playerPolities:["Denmark"]}).length,1);
+ const war = beat("declared",[declaration]);
+ assert.throws(()=>prepareNativeScriptedOutcomes([war],world,{regionCatalog,playerPolities:["Germany"]}), /belongs to a player/);
+ const req = prepareNativeScriptedOutcomes([war],world,{regionCatalog,playerPolities:["Denmark"]});
+ const {candidate} = pipeline([war],{playerPolities:["Denmark"]});
+ assert.throws(()=>bindNativeScriptedOutcomes(candidate,[war],req,world,{playerPolities:["Germany"]}), /belongs to a player/);
+});
+
 test("only the chosen branch and the declaring event can supply the new identity",()=>{
  const branch=beat("choice",[civilWar],{outcomes:[
    {id:"yes",text:"Independence.",weight:1,impactRows:[founder]},
@@ -97,7 +108,7 @@ test("N031 structural rows survive normalization and selected outcome without wr
  const event=beat("branch",[declaration],{outcomes:[{id:"yes",text:"Protectorate installed.",weight:1,impactRows:[install]},{id:"no",text:"Nothing changes.",weight:0,impactRows:[{...install,polity:"Denmark"}]}]});
  assert.deepEqual(normalizeScriptedEvents([event]),[event]);
  assert.equal(event.impacts,undefined);
- const plan=planScriptedEvents([event],{world,random:()=>0});
+ const plan=planScriptedEvents([event],{ playerPolities: [],world,random:()=>0});
  assert.equal(plan.eligible[0].selectedOutcomeId,"yes");
  assert.deepEqual(nativeScriptedImpactRows(plan.eligible[0]).map(x=>x.row),[declaration,install]);
  assert.match(buildScriptedImpactsInstruction(plan.eligible),/Germany declares war on Denmark/);
@@ -224,14 +235,14 @@ test("N031 replanAfterSkippedScriptedBeats re-evaluates same-segment scripted_ev
   });
 
   const events = [drifted, dependentFired, dependentSkipped, unrelatedChance];
-  const initialPlan = planScriptedEvents(events, { world: live, random: () => 0.1 });
+  const initialPlan = planScriptedEvents(events, { playerPolities: [], world: live, random: () => 0.1 });
   assert.deepEqual(initialPlan.eligible.map((e) => e.id), ["drifted-war", "follows-war", "coin-flip"]);
 
   const partitioned = partitionPreparedNativeScriptedOutcomes(initialPlan.eligible, live, { regionCatalog });
   assert.equal(partitioned.skippedBeats.length, 1);
 
   // Replan with random=() => 0.99 to prove unrelatedChance keeps its cached 0.1 roll!
-  const reconciled = replanAfterSkippedScriptedBeats(events, initialPlan, partitioned.skippedBeats, {
+  const reconciled = replanAfterSkippedScriptedBeats(events, initialPlan, partitioned.skippedBeats, { playerPolities: [],
     world: live,
     random: () => 0.99,
   });
@@ -262,12 +273,12 @@ test("N031 replanAfterSkippedScriptedBeats preserves cached Chance/weighted roll
   const driftedLate = beat("drifted-late", [declaration], { date: "1914-03-25" });
 
   const events = [driftedEarly, dependentChance, driftedLate];
-  const initialPlan = planScriptedEvents(events, { world: live, random: () => 0.1 });
+  const initialPlan = planScriptedEvents(events, { playerPolities: [], world: live, random: () => 0.1 });
   const prePartition = partitionPreparedNativeScriptedOutcomes(initialPlan.eligible, live, { regionCatalog });
   assert.equal(prePartition.skippedBeats.length, 2);
 
   // Pre-prompt fixpoint replanning unlocks dependentChance with random=0.1 -> fired.
-  const preReconciled = replanAfterSkippedScriptedBeats(events, initialPlan, prePartition.skippedBeats, {
+  const preReconciled = replanAfterSkippedScriptedBeats(events, initialPlan, prePartition.skippedBeats, { playerPolities: [],
     world: live,
     random: () => 0.1,
   });
@@ -275,7 +286,7 @@ test("N031 replanAfterSkippedScriptedBeats preserves cached Chance/weighted roll
 
   // Auto mode stops at 1914-03-20 (between driftedEarly and driftedLate).
   // Re-running with random=0.99 and preservedPending MUST NOT re-roll dependentChance!
-  const earlyCommitPlan = replanAfterSkippedScriptedBeats(events, initialPlan, [prePartition.skippedBeats[0]], {
+  const earlyCommitPlan = replanAfterSkippedScriptedBeats(events, initialPlan, [prePartition.skippedBeats[0]], { playerPolities: [],
     world: live,
     random: () => 0.99,
     preservedPending: preReconciled.pendingState,
@@ -347,10 +358,10 @@ test("N031 priorRequirements partitions cross-segment relocate_capital conflicts
     trigger: { mode: "conditional", operator: "all", conditions: [{ type: "scripted_outcome_not_selected", eventId: "branched-war", outcomeId: "opt1" }] },
   });
   const events = [branchedDrifted, needsOpt1, needsNotOpt1];
-  const initialPlan = planScriptedEvents(events, { world: live, random: () => 0 });
+  const initialPlan = planScriptedEvents(events, { playerPolities: [], world: live, random: () => 0 });
   assert.deepEqual(initialPlan.eligible.map((e) => e.id), ["branched-war", "after-opt1"]);
   const part = partitionPreparedNativeScriptedOutcomes(initialPlan.eligible, live, { regionCatalog });
-  const replanned = replanAfterSkippedScriptedBeats(events, initialPlan, part.skippedBeats, { world: live });
+  const replanned = replanAfterSkippedScriptedBeats(events, initialPlan, part.skippedBeats, { playerPolities: [], world: live });
   assert.deepEqual(replanned.eligible.map((e) => e.id), ["after-not-opt1"]);
 });
 
@@ -363,7 +374,7 @@ test("a chosen scripted coalition reaches one war, with all members verified on 
   ] });
   assert.deepEqual(normalizeScriptedEvents([branch]), [branch]);
   assert.equal(prepare([{ ...branch, selectedOutcomeId:"peace" }]).length, 0);
-  const {eligible} = planScriptedEvents([branch], {world, random:()=>0.5});
+  const {eligible} = planScriptedEvents([branch], { playerPolities: [],world, random:()=>0.5});
   const result = pipeline(eligible, {
     events:[{id:"dispatch", date, title:"Fighting begins", description:"War.", scriptedBeat:"choice"}],
     warUpdates:[{id:"echo",op:"start",actors:["Belgium"],opponents:["France"],eventIds:["dispatch"]}],
@@ -647,4 +658,14 @@ test("generated duplicates cannot replace an authored truce with a wider settlem
   assert.equal(candidate.warUpdates.length, 1);
   assert.equal(result.wars.find(war => war.id === ours.id).status, "ceasefire");
   assert.equal(result.wars.find(war => war.id === other.id).status, "active");
+});
+
+test("even a fixed-date vacancy respects an authored incumbent and still permits unconditional vacancies",()=>{
+  const w=normalizeWorldState({...world,politicalActors:{byPolity:{Belgium:{polityKey:"Belgium",government:{
+    headOfState:{id:"current",name:"Current officeholder"}
+  }}}}});
+  const vacancy=expectedIncumbent=>prepare([beat("vacancy",[{type:"vacate_office",polity:"Belgium",office:"headOfState",expectedIncumbent}])],w);
+  assert.throws(()=>vacancy("other"),/expected officeholder/i);
+  assert.equal(vacancy("current")[0].expectedIncumbent,"current");
+  assert.equal(vacancy(undefined)[0].expectedIncumbent,undefined);
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { normalizeEvents, normalizeWorldState, applyEventImpactsToWorld } from "./gameState.js";
 import { normalizePoliticalActors } from "./politicalActors.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
-import { resolvePoliticalTransition, vetLegacyPoliticalOperations } from "./politicalTransitions.js";
+import { admittedCabinetChanges, resolvePoliticalTransition, vetLegacyPoliticalOperations } from "./politicalTransitions.js";
 
 const date = "2030-01-05", polityKey = "East";
 const world = (type = "parliamentary_republic", linked = false) => ({
@@ -39,6 +39,40 @@ const blocked = trial => {
   assert.ok(trial.reason);
   assert.deepEqual(trial.operations, []);
 };
+
+test("a confirmed cabinet with its own premier ends caretaker status, a reshuffle does not", () => {
+  const w = world();
+  actor(w).government.status="caretaker";
+  const accepted=compile(w,{ ...formation, kind:"coalition" });
+  assert.equal(accepted.status,"confirmed",accepted.reason);
+  const next=apply(w,accepted);
+  assert.notEqual(next.government.status,"caretaker");
+  const old=world();
+  actor(old).government.status="caretaker";
+  const reshuffle=compile(old,{kind:"coalition",act:"reshuffle",rulingPartyIds:["c"],coalitionPartyIds:["b"]});
+  assert.equal(apply(old,reshuffle).government.status,"caretaker");
+});
+test("legacy installed cabinet evidence requires both successful writes in one event", () => {
+  const w=world();
+  actor(w).government.status="caretaker";
+  const premier=pack("replace-leader",{office:"headOfGovernment",leader:"Lee"});
+  const cabinet=pack("form-coalition",{rulingPartyIds:["c"],coalitionPartyIds:["b"]});
+  const run=operations=>{
+    const copy=structuredClone(w);
+    apply(copy,{operations,status:"confirmed"});
+    return {world:copy,operations,refused:[]};
+  };
+  const full=run([cabinet,premier]);
+  const [change]=admittedCabinetChanges(w,full);
+  assert.equal(change.polityKey,"East");
+  assert.equal(change.release,true);
+  assert.deepEqual(change.result.rulingPartyIds,["c"]);
+  assert.deepEqual(admittedCabinetChanges(w,run([premier])),[]);
+  assert.deepEqual(admittedCabinetChanges(w,run([cabinet])),[]);
+  assert.deepEqual(admittedCabinetChanges(w,{...full,refused:[{polityKey}]}),[]);
+  assert.deepEqual(admittedCabinetChanges(w,run([cabinet,premier,pack("set-government",{patch:{status:"caretaker"}})])),[]);
+});
+
 const formation = { kind: "government", act: "investiture", headOfGovernment: "Lee", rulingPartyIds: ["Union"], coalitionPartyIds: ["b"] };
 
 test("a plurality, planned coalition, local appointment or unsupported result does not confer power", () => {

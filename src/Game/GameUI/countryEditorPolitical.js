@@ -4,11 +4,13 @@ import {
   getPoliticalProfile,
   getPoliticalProfileKey,
   normalizePoliticalActorRecord,
+  normalizePoliticalGovernment,
   normalizePoliticalActors,
 } from "../../runtime/politicalActors.js";
 import { normalizeArtwork } from "../../runtime/politicalArchitecture.js";
 import { derivePoliticalDispositionForActor } from "../../runtime/politicalDisposition.js";
 import { activeElectionOptions, archivedElectionOptions } from "../../runtime/electionSettings.js";
+import { officeDraftError, officeReferences } from "./politicalAuthorityUI.js";
 import { politicalRulesError } from "../../runtime/politicalConstitution.js";
 import { electionScheduleLabel, normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
 import { reconcilePoliticalAuthoringProvenance, samePoliticalAuthoringValue } from "../../runtime/politicalAuthoringReview.js";
@@ -68,8 +70,12 @@ const percentText = (value) => {
   return Number.isFinite(number) ? String(number) : "";
 };
 
-const partyToEditor = (party, index) => {
-  const sourceId = clean(party?.id) || `party-${index + 1}`;
+const partyId = (party, index) => clean(party?.id) || `party-${index + 1}`;
+const partyToEditor = (party, index, cabinet) => {
+  const sourceId = partyId(party, index);
+  const ruling = cabinet.rulingPartyIds.includes(sourceId);
+  const coalition = cabinet.coalitionPartyIds.includes(sourceId);
+  const priorRole = clean(party?.role);
   return {
     _editorKey: `party-editor:${sourceId}:${index}`,
     _sourceId: sourceId,
@@ -83,7 +89,8 @@ const partyToEditor = (party, index) => {
     ideologyFamily: clean(party?.ideologyFamily),
     subideology: clean(party?.subideology),
     politicalPosition: clean(party?.politicalPosition),
-    role: party?.ruling === true ? "governing" : party?.coalition === true ? "coalition" : clean(party?.role) || "opposition",
+    role: ruling ? "governing" : coalition ? "coalition" :
+      (["governing","coalition"].includes(priorRole) ? (party?.seats === 0 ? "extraParliamentary" : "opposition") : priorRole || "opposition"),
     seats: party?.seats == null || party?.seats === "" ? "" : String(party.seats),
     founded: clean(party?.founded),
     color: clean(party?.color),
@@ -94,8 +101,8 @@ const partyToEditor = (party, index) => {
     supportPercent: percentText(party?.support?.percent),
     influencePercent: percentText(party?.influence?.percent),
     influenceLabel: clean(party?.influence?.label),
-    ruling: party?.ruling === true,
-    coalition: party?.coalition === true,
+    ruling,
+    coalition,
   };
 };
 
@@ -124,6 +131,12 @@ export const politicalActorToEditorState = (actor) => {
   const source = actor && typeof actor === "object" && !Array.isArray(actor) ? actor : {};
   const government = source.government && typeof source.government === "object" ? source.government : {};
   const system = source.politicalSystem && typeof source.politicalSystem === "object" ? source.politicalSystem : {};
+  // World Designer opens raw scenario records. Resolve their cabinet IDs and
+  // legacy names before exposing membership checkboxes or saving other edits.
+  const parties = Array.isArray(source.parties) ? source.parties : [];
+  const cabinet = normalizePoliticalGovernment(government, parties.map((party,index)=>({
+    ...party, id:partyId(party,index),
+  })));
   return {
     exists: Boolean(actor),
     politicalArtwork: normalizeArtwork(source.politicalArtwork),
@@ -139,6 +152,13 @@ export const politicalActorToEditorState = (actor) => {
     nextElectionSchedule: typeof government.nextElection === "object" && government.nextElection !== null ? clone(government.nextElection) : null,
     nextElectionKind: clean(government.nextElectionKind),
     constitution: clone(government.constitution ?? null),
+    officeSchedule: clone(government.officeSchedule ?? []),
+    officeRules: clone(government.officeRules ?? []),
+    officePeople: clone(government.officePeople ?? []),
+    officePersonIds: clone(government.officePersonIds ?? null),
+    officeDefinitions: clone(government.officeDefinitions ?? null),
+    autonomyRules: clone(government.autonomyRules ?? null),
+    _officeReferences: officeReferences(source),
     electionRules: clone(government.electionRules ?? null),
     electionCalendar: clone(government.electionCalendar ?? []),
     electionSettings: clone((Array.isArray(government.electionSettings) ? government.electionSettings : [])
@@ -163,12 +183,18 @@ export const politicalActorToEditorState = (actor) => {
     ),
     traitsJson: prettyJson(source.traits),
     perceptionsJson: prettyJson(source.perceptions),
-    parties: (Array.isArray(source.parties) ? source.parties : []).map(partyToEditor),
+    parties: parties.map((party,index)=>partyToEditor(party,index,cabinet)),
     powerBlocs: (Array.isArray(source.powerBlocs) ? source.powerBlocs : []).map(blocToEditor),
   };
 };
 
-export const politicalEditorStateFromWorld = (world, polityKey) => politicalActorToEditorState(getPoliticalProfile(world, polityKey));
+// The in-campaign country editor cannot inspect or insert scheduled facts.
+// Only World Designer opens those through politicalActorToEditorState.
+export const politicalEditorStateFromWorld = (world, polityKey) => {
+  const state = politicalActorToEditorState(getPoliticalProfile(world, polityKey));
+  delete state.officeSchedule;
+  return state;
+};
 
 const optionalNumber = (value, { min = 0, max = 100 } = {}) => {
   if (value === "" || value === null || value === undefined) return null;
@@ -460,10 +486,21 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
   const stability = optionalNumber(editor?.politicalStability);
   if (approval == null) delete government.approval; else government.approval = approval;
   if (stability == null) delete government.stability; else government.stability = stability;
-  government.rulingPartyIds = rulingPartyIds;
-  government.coalitionPartyIds = coalitionPartyIds;
-  delete government.rulingParties;
-  delete government.coalition;
+  // Keep the original order of cabinet references and unresolved legacy
+  // names when neither membership nor party identity has changed.
+  const previous = normalizePoliticalGovernment(existing.government, [...existingParties.values()]);
+  const sameRoster = parties.length === existingParties.size &&
+    parties.every(party=>existingParties.get(party.id)?.name === party.name);
+  const unchanged = (prior, ids) => sameRoster && prior.length === ids.length && prior.every(id=>ids.includes(id));
+  const keepRuling = unchanged(previous.rulingPartyIds, rulingPartyIds);
+  const keepCoalition = unchanged(previous.coalitionPartyIds, coalitionPartyIds);
+  government.rulingPartyIds = keepRuling ? previous.rulingPartyIds : rulingPartyIds;
+  government.coalitionPartyIds = keepCoalition ? previous.coalitionPartyIds : coalitionPartyIds;
+  if (!keepRuling) {
+    delete government.rulingParties;
+    delete government.rulingParty;
+  }
+  if (!keepCoalition) delete government.coalition;
 
   const politicalSystem = clone(existing.politicalSystem) || {};
   replaceText(politicalSystem, "type", editor?.politicalSystemType);
@@ -488,6 +525,21 @@ export const applyPoliticalEditorStateToWorld = (world, polityKey, editor) => {
   // The standard panel and the full scenario designer share this transaction.
   // Leave previously stored rule extensions alone on unrelated legacy edits.
   const baseline = politicalActorToEditorState(existingActor);
+  for (const field of ["officeSchedule","officeRules","officePeople","officePersonIds","officeDefinitions","autonomyRules"]) {
+    if (!Object.hasOwn(editor ?? {},field) || samePoliticalAuthoringValue(editor[field],baseline[field])) continue;
+    const value = editor[field];
+    const error = officeDraftError(field,value,editor);
+    if (error) throw new Error(error);
+    if (value == null || !Object.keys(value).length) delete government[field];
+    else government[field] = clone(value);
+  }
+  // A changed identity or role must not orphan a previously valid scheduled
+  // fact. Legacy country-editor drafts intentionally omit the schedule.
+  if (Object.hasOwn(editor ?? {},"officeSchedule") && editor.officeSchedule?.length &&
+    samePoliticalAuthoringValue(editor.officeSchedule,baseline.officeSchedule)) {
+    const error = officeDraftError("officeSchedule",editor.officeSchedule,editor);
+    if (error && !officeDraftError("officeSchedule",baseline.officeSchedule,baseline)) throw new Error(error);
+  }
   let changed = false;
   for (const field of ["constitution", "electionRules", "confidenceRules", "electionCalendar", "electionSettings"]) {
     if (!Object.hasOwn(editor ?? {}, field) || samePoliticalAuthoringValue(editor[field], baseline[field])) continue;
@@ -551,9 +603,11 @@ export const politicalDebugSnapshotFromWorld = (world, polityKey) => {
     storedDisposition: null,
     derivedDisposition: null,
   };
+  const copy = clone(actor);
+  if (copy.government) delete copy.government.officeSchedule;
   return {
     polityKey: clean(polityKey),
-    actor: clone(actor),
+    actor: copy,
     traitCatalog: politicalTraitCatalogForActor(actor),
     decisionAuthority: derivePoliticalDecisionAuthority(actor),
     storedDisposition: clone(actor.behavioralDisposition || null),

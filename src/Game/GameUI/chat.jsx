@@ -68,6 +68,7 @@ import { deepEqual, getRuntimeSlice, refreshRuntimeState, subscribeRuntime } fro
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { hasActorControl, playerChatsFor, playerWriteOptions, mergeActorChatSnapshot } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
+import { useVisibleSeat } from "./useVisibleSeat.js";
 import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
 import InstitutionsWorkspace, { SmallPill as InstitutionPill } from "./InstitutionsWorkspace.jsx";
 import { isPrivateCouncilChat, filterChatsVisibleToPolity } from "../../runtime/institutionChatVisibility.js";
@@ -1366,6 +1367,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // reveal to reach that event (runtime/unseenEvents.js) — on screen and in
     // what the leader is sent. The stored thread keeps it all along.
     const unseen = useUnseenEventIds();
+    const playerLabel = useVisibleSeat(playerCountry, world);
     const [visibleMessageLimit, setVisibleMessageLimit] = useState(CHAT_INITIAL_RENDER_WINDOW);
     const [isLoading, setIsLoading]             = useState(false);
     // A shared game whose host has each player's own device answer for the
@@ -1946,8 +1948,27 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             try {
                 const expectedGameId = activeCampaignNow();
                 const expectedTerms = treatyReplyState(world, country.name, playerCountry);
-                const { reply, reaction, memorySummary, peace, treaty, replyKey, replyActor } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
+                const { reply, reaction, memorySummary, peace, treaty, replyKey, replyActor, rememberReply } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, deferTreatyMemory: !isGroup && treatyCounterpart && !isInstitutional, messageTime: repliedOn });
 
+                // Settle the structured decision before saving the reply or its
+                // memory. A refused signature must not become a diplomatic fact.
+                const treatyAttempt = (treaty || proposal) && !isGroup && treatyCounterpart && !isInstitutional;
+                const written = treatyAttempt && treaty ? await answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id,
+                    replyActor, expectedGameId, expectedTerms, requested: proposal?.effects?.defence ? proposal : null, proposal: proposal ? playerMessage : "" })
+                    .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on a treaty could not be carried out.`, error))
+                    : null;
+                if (written?.reason === "diplomatic-authority") {
+                    if (expectedGameId === activeCampaignNow() && chatRef.current?.id === chat.id) {
+                        const labels = { country: written.blockedParty };
+                        const text = written.attempted === "break"
+                            ? uiString("The treaty remains in force. {{country}} lacks authority to end it. Talks can continue.", labels)
+                            : uiString("No treaty was signed. {{country}} lacks authority to sign. Talks can continue.", labels);
+                        pushMessages([...messagesRef.current, { id: newThreadId("msg"), role: "system", speaker: "", text, time: repliedOn }]);
+                    }
+                    return;
+                }
+
+                if (written?.outcome) rememberReply?.();
                 // The thread's rolling durable memory rides on the reply that
                 // produced it, so a reopened thread, the advisor's one-off sends
                 // and the world director read the same continuity. Its id is set
@@ -1955,7 +1976,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 const leaderMessage = {
                     id: newThreadId("msg"),
                     role: "leader", speaker: country.name, code: country.code, text: reply, time: repliedOn,
-                    ...(memorySummary ? { memorySummary } : {}),
+                    ...(memorySummary && (!treatyAttempt || written?.outcome) ? { memorySummary } : {}),
                 };
 
                 if (reaction) {
@@ -1995,17 +2016,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     void answerPeaceInChat({ speaker: country.name, line: peace, replyKey, replyActor, expectedGameId, chatId: chat.id, messageId: leaderMessage.id })
                         .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
                 }
-                // What the leader decided of a treaty, its hidden TREATY line (AI/treatyTalk.js): the treaty
-                // written as the game models it, signed, put as a counter-offer, refused or broken. No request.
-                if ((treaty || proposal) && !isGroup && treatyCounterpart && !isInstitutional) {
-                    const written = treaty ? await answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id,
-                        replyActor, expectedGameId, expectedTerms, requested: proposal?.effects?.defence ? proposal : null, proposal: proposal ? playerMessage : "" })
-                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on a treaty could not be carried out.`, error))
-                        : null;
-                    if (!written?.outcome && expectedGameId === activeCampaignNow() && chatRef.current?.id === chat.id) {
-                        pushMessages([...messagesRef.current, { role: "error", speaker: "System",
-                            text: treatyReasonText(written?.reason || "unread"), time: repliedOn }]);
-                    }
+                if (treatyAttempt && !written?.outcome && expectedGameId === activeCampaignNow() && chatRef.current?.id === chat.id) {
+                    pushMessages([...messagesRef.current, { role: "error", speaker: "System",
+                        text: treatyReasonText(written?.reason || "unread"), time: repliedOn }]);
                 }
             } catch (err) {
                 pushMessages([...messagesRef.current, {
@@ -2229,7 +2242,11 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         messagesRef.current = viewMessagesOf(projected);
                     }
                     const plan = planChatReveal(newEvents);
-                    const [first, ...later] = committed && isInstitutionCouncil ? councilSteps(plan) : plan;
+                    // A treaty receipt belongs to the exchange. A system
+                    // message never needs its own moderated speaking turn.
+                    const treatyNotice = outcome.rejected?.some(item =>
+                        item.action?.type === "table_treaty" && item.blockedParty);
+                    const [first, ...later] = (committed && isInstitutionCouncil) || treatyNotice ? councilSteps(plan) : plan;
                     if (!first) {
                         if (committed) { setMessages(messagesRef.current); return true; }
                         throw new Error("The conversation returned no displayable events.");
@@ -2947,7 +2964,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ? <InstitutionRecord msg={msg} group={ballots?.get(index)} />
                         : msg.role === "system" && !String(msg.speaker || "").trim()
                         ? <InstitutionRecord msg={msg} label="" />
-                        : <MessageBubble msg={msg} councilPlayer={embeddedInstitution || PRIVATE_BUILD ? playerCountry : undefined} compact={compact} showTime={!groupedWithNext}
+                        : <MessageBubble msg={msg} councilPlayer={embeddedInstitution || PRIVATE_BUILD ? playerLabel : undefined} compact={compact} showTime={!groupedWithNext}
                             onRetry={msg.retry && !isLoading && index === messages.length - 1 ? () => handleRetry(index) : undefined} />}
                     {(pollPlacement.byMessage.get(String(msg.id ?? "")) ?? []).map(renderPoll)}
                     {(demandsByMessage.get(msg.id) ?? []).map(renderDemandCard)}

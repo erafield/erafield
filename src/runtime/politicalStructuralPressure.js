@@ -1,7 +1,8 @@
 /*! Open Historia — structural world-to-politics pressure derivation (Continuum) */
 
 import { getPoliticalProfileKey } from "./politicalActors.js";
-import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
+import { MAX_POLITICAL_RESPONSE_TICKS_PER_ADVANCE } from "./politicalClock.js";
+import { addGameDays, compareGameDates, compareGameDatesNewestFirst, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { NATIONAL_NATIVE_METRICS, validNativeReading } from "./statIndexDefinitions.js";
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "./ownerNames.js";
 import { normalizeWarRecords } from "./warRecord.js";
@@ -110,7 +111,9 @@ const economicSignal = (spec, months, persistentSeverity, shockSeverity) => {
     strain: spec.strain[0] + spec.strain[1] * severity,
   }, duration);
   const ongoing = make(persistentSeverity, months);
-  const shock = make(shockSeverity, Math.min(1, months));
+  // A measured jump is one bounded impulse at the observation, independent
+  // of the size of the last step. Only ongoing exposure scales with time.
+  const shock = make(shockSeverity, 1);
   if (!ongoing || !shock) return ongoing || shock;
   return { ...ongoing, salience: Math.max(ongoing.salience, shock.salience), strain: Math.max(ongoing.strain, shock.strain) };
 };
@@ -495,6 +498,7 @@ const puppetSignals = ({ world, months, updatedAt, signalsByPolity, polityKeyFor
 // A net loss is an observed transition, not an increase/decrease in the
 // number of override rows. An untagged legacy clock has no comparable map.
 const territoryLossSignals = ({ world, previousWorld, regionCatalog, months, updatedAt, signalsByPolity, polityKeyFor, ownerKeyFor, territory }) => {
+  if (previousWorld === world) return;
   const net = new Map();
   let beforeCounts = {};
   if (previousWorld) {
@@ -527,6 +531,37 @@ const territoryLossSignals = ({ world, previousWorld, regionCatalog, months, upd
     }, Math.min(1, months)));
   }
 };
+
+// The response clock retains at most 24 ticks. Use a fixed day as the
+// pressure integration interval for those ticks. Carry an older prefix as
+// one bounded exposure instead of walking every date in a century-long skip.
+// Closing readings are first observable on the closing day.
+export function politicalPressureDays(previousWorld, plan, { regionCatalog, groups, cache } = {}) {
+  if (!previousWorld || !plan.elapsedDays) return null;
+  // A 24th tick plus a partial month is still below the cap. Aggregating
+  // that fraction would already change the first retained response.
+  const count = plan.droppedResponseTicks
+    ? Math.min(plan.elapsedDays, Math.ceil(MAX_POLITICAL_RESPONSE_TICKS_PER_ADVANCE * MONTH_DAYS))
+    : plan.elapsedDays;
+  const prefix = plan.elapsedDays - count;
+  // A read-only ballot projection may reuse the same opening exposure for
+  // several countries. The cache belongs to one opening world and pass.
+  const territorySnapshot = cache?.territory || politicalTerritorySnapshot(previousWorld, regionCatalog);
+  if (cache) cache.territory = territorySnapshot;
+  const known = (days, updatedAt) => derivePoliticalStructuralSignals(previousWorld, {
+    months: days / MONTH_DAYS, fromDate: plan.effectiveFromDate, updatedAt, previousWorld,
+    regionCatalog, groups, territorySnapshot,
+  });
+  const firstDay = addGameDays(plan.toDate, 1-count);
+  const opening = firstDay === cache?.firstDay ? cache.opening :
+    count > 1 || cache ? known(1,firstDay) : {};
+  if (cache) Object.assign(cache,{firstDay,opening});
+  return {
+    count, prefix,
+    ...(prefix && { earlier: known(prefix, addGameDays(plan.toDate, -count)) }),
+    opening,
+  };
+}
 
 // This is a DERIVATION boundary only. It reads canonical world ledgers/stats and
 // emits already-structured pressure signals for existing Political Actors. It

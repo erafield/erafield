@@ -6,8 +6,10 @@
 // political world and just make it an enhancement of that", the owner,
 // 2026-11-03). A country whose parties lack them can have them filled in on
 // the player's asking (onCompile: Game/AI/gameplay.js assessPoliticalLandscape).
-import React, { useEffect, useMemo, useState, useRef, useId } from "react";
-import { rankedParties } from "./politicalWorldDashboard.js";
+import React, { useEffect, useMemo, useState, useRef, useId, useSyncExternalStore } from "react";
+import { readEventsState, readGameData, viewAsSeen } from "../../runtime/gameState.js";
+import { UNSEEN_EVENTS_CHANGED, unseenEvents } from "../../runtime/unseenEvents.js";
+import { dashboardProfile, executiveOfficeNames, rankedParties, revealedDashboard } from "./politicalWorldDashboard.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import PoliticalWorldDashboard from "./PoliticalWorldDashboard.jsx";
 import { createPortal } from "react-dom";
@@ -411,14 +413,18 @@ function Office({icon,label,children,absent=false}){
 const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader, view, chamber }) => {
   const government = profile?.government || {};
   const form = clean(government.form || profile?.politicalSystem?.label || fallbackGovernment).split(";")[0];
-  const {headOfState,headOfGovernment,leader} = buildExecutiveOfficePresentation(profile,fallbackLeader);
+  const {headOfState,headOfGovernment,leader} = executiveOfficeNames(
+    buildExecutiveOfficePresentation(profile,fallbackLeader),view.offices);
   const parties = buildGovernmentPartyPresentation(profile);
   const [title,summary]=cabinetSummary(chamber,profile,view);
   const caption=(office,alternative)=>clean(office?.title).split(";")[0]||alternative;
   const speaker=profile?.leader?.title && officeholderName(profile.leader);
-  const separate=!!speaker && ![headOfGovernment,headOfState,leader].includes(speaker);
+  const superseded = view.offices.some(office=>office.slot && office.slot===profile?.leader?.office);
+  const separate=!!speaker && !superseded && ![headOfGovernment,headOfState,leader].includes(speaker);
   const vacant=!headOfState && view.stateVacant;
-  const unconfirmed=!headOfState && !vacant && profile?.politicalSystem?.type==="semi_presidential_republic";
+  const unconfirmed=!headOfState && !vacant && (profile?.politicalSystem?.type==="semi_presidential_republic" ||
+    view.offices.some(office=>office.slot==="headOfState"));
+  const premier=!headOfGovernment && view.offices.find(office=>office.slot==="headOfGovernment");
   return <section className="ef-pw-government">
     <header className="ef-pw-lead">
       <small>{form || uiString("Government")}</small>
@@ -430,9 +436,12 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader, view,
       {vacant?uiString("Vacant"):uiString("No confirmed officeholder")}
     </Office>}
     {headOfGovernment&&<Office icon="brief" label={caption(government.headOfGovernment,uiString("Head of government"))}>{headOfGovernment}</Office>}
+    {premier&&<Office icon="brief" label={uiString("Head of government")} absent>
+      {premier.status==="vacant"?uiString("Vacant"):uiString("No confirmed officeholder")}
+    </Office>}
     {leader&&<Office icon="person" label={caption(profile?.leader,uiString("Leader"))}>{leader}</Office>}
     {separate&&<Office icon="parliament" label={caption(profile.leader,uiString("Leader"))}>{speaker}</Office>}
-    {!headOfState&&!headOfGovernment&&!leader&&!vacant&&!unconfirmed&&<p>No officeholders have been recorded.</p>}
+    {!headOfState&&!headOfGovernment&&!leader&&!vacant&&!unconfirmed&&!premier&&<p>No officeholders have been recorded.</p>}
     {parties.names.length>0&&<Office icon="parties" label={parties.names.length>1?uiString("Governing coalition"):uiString("Governing party")}>
       {parties.names.join(" · ")}
     </Office>}
@@ -570,8 +579,57 @@ const IntelligenceAssessment = ({ intelligence }) => {
   );
 };
 
+const subscribeToReveal = notify => {
+  window.addEventListener(UNSEEN_EVENTS_CHANGED,notify);
+  return ()=>window.removeEventListener(UNSEEN_EVENTS_CHANGED,notify);
+};
+
 export default function PoliticalOverview(props) {
-  return <PoliticalContents key={props.profile?.polityKey||props.polityKey||props.profile?.name} {...props}/>;
+  const {world,date,profile,identity,viewerPolity} = props;
+  const key = profile?.polityKey || props.polityKey || profile?.name;
+  const hidden = useSyncExternalStore(subscribeToReveal,
+    ()=>JSON.stringify([...unseenEvents.unseenFor(world)]),()=> "[]");
+  const [projection,setProjection] = useState(null);
+  useEffect(()=>{
+    if (hidden === "[]") return;
+    let active = true;
+    const publish = seen => {
+      if (active) setProjection({world,date,hidden,seen});
+    };
+    Promise.all([readEventsState({strict:true}), readGameData({strict:true})]).then(([events,game])=>
+      viewAsSeen({world,events,game},{unseen:new Set(JSON.parse(hidden))})
+    ).then(seen=>publish({world:seen.world,game:seen.game,revealIncomplete:seen.revealIncomplete}))
+      .catch(()=>publish(null));
+    return ()=>{active=false;};
+  },[world,date,hidden]);
+
+  // A turn can contain several transfers on the same day. The currently
+  // revealed event IDs, not just the date, determine which holders are known.
+  // Never reuse a result for a different turn, even during an async refresh.
+  const partial = hidden !== "[]";
+  const visible = partial ? revealedDashboard(projection,world,date,hidden) : {world,date};
+  const {world:visibleWorld,date:visibleDate} = visible;
+  // Stats is keyed to the completed turn. The player's country can still
+  // have a different name at the last card they have actually seen.
+  const viewer = visible.viewerPolity || viewerPolity;
+  const target = partial && identity?.isPlayer && viewer ? viewer : key;
+  const current = useMemo(()=>visibleWorld ? dashboardProfile(visibleWorld,target,visibleDate,partial ? null : profile)
+    : partial ? null : profile,[visibleWorld,target,visibleDate,partial,profile]);
+
+  // Stats supplies its end-of-turn title before it has loaded the world
+  // needed to determine which events, including renames, remain hidden.
+  if (!world && identity) return <p role="status">{uiString("Loading...")}</p>;
+  if (partial) {
+    if (visible.loading) return <p role="status">{uiString("Loading...")}</p>;
+    if (!visibleWorld || !visibleDate) return <p role="status">{uiString("Read the Events panel before planning your next turn.")}</p>;
+    // Stats, intelligence and institution summaries can already describe
+    // the end of the turn. Only show information available in the prefix.
+    return <PoliticalContents key={target} world={visibleWorld} date={visibleDate} profile={current}
+      polityKey={target} viewerPolity={viewer} identity={{name:target===key?identity?.name:target,
+        code:target===key?identity?.code:target,isPlayer:identity?.isPlayer}}/>;
+  }
+  if (!current && world?.politicalActors?.byPolity?.[key]) return <p role="status">{uiString("Not available")}</p>;
+  return <PoliticalContents key={key} {...props} profile={current}/>;
 }
 
 function PoliticalContents({ identity, world, polityKey: targetKey, viewerPolity, date, children, profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {

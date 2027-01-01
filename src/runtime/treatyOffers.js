@@ -22,6 +22,7 @@
 // (multiplayer/host/projection.js). Pure, and loads in plain Node.
 
 import { defenceError, normalizeDefence, readDefenceTerms } from "./defenceAgreements.js";
+import { missingDiplomaticMandate } from "./politicalDiplomaticAuthority.js";
 import { warBetween } from "./peaceTerms.js";
 import { GROUP_DEAL_TYPES, isGroupDealType } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
@@ -228,6 +229,9 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
   const day = clean(date, 40);
   const priorAgreements = list(world?.agreements);
   const parties = offer.parties?.length >= 2 ? offer.parties : [offer.from, offer.to];
+  // Recheck both governments when the offer is signed, including a delayed
+  // multiplayer answer. Keep an unratified offer open for continued talks.
+  if (missingDiplomaticMandate(world, [...new Set([offer.from, offer.to, ...parties])], day)) return nothing("diplomatic-authority");
   if (offer.effects?.defence) {
     if (parties.length !== 2 || ![offer.from, offer.to].every(name => parties.some(p => fold(p) === fold(name)))) return nothing("defence-invalid");
     if (turn < offer.round || turn - offer.round >= TREATY_OFFER_STANDS_ROUNDS) return nothing("not-open");

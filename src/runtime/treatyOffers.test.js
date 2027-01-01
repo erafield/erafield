@@ -7,6 +7,23 @@ import { defendersOf } from "./alliances.js";
 import { normalizeWorldState } from "./gameState.js";
 
 const PEOPLE = ["Aland", "Borduria", "Cisland"];
+
+test("both seats keep freedom to talk while the host rechecks powers before a delayed signature", () => {
+  for (const country of PEOPLE.slice(0,2)) {
+    const {world,offer} = put(base());
+    const date = "1915-01-12";
+    world.politicalActors = {byPolity:{[country]:{polityKey:country,government:{
+      headOfState:{name:"Temporary speaker"},officeDefinitions:{headOfState:{powers:["speech"]}}
+    }}}};
+    const options = {op:"sign",ref:offer.id,country:"Borduria",players:PEOPLE,date,round:8};
+    const refusal = answerTreaty(world,options);
+    assert.equal(refusal.error,"diplomatic-authority");
+    assert.equal(refusal.world,world);
+    assert.equal(world.agreements.length,0);
+    world.politicalActors.byPolity[country].government.officeDefinitions.headOfState.powers=["diplomacy"];
+    assert.equal(answerTreaty(world,options).agreement.status,"active");
+  }
+});
 const base = (extra = {}) => ({ wars: [], agreements: [], treatyOffers: [], ...extra });
 const put = (world, extra = {}) => proposeTreaty(world, { from: "Aland", to: "Borduria", type: "mutual_defense", title: "The Northern Pact", terms: "Each defends the other.\nFor ten years.", players: PEOPLE, date: "1915-01-10", round: 8, ...extra });
 

@@ -165,7 +165,7 @@ export const formatAdvisorPoliticalDiplomacyContext = ({
   const politicalText = political?.text
     ? [
       "[Private Government & Political Briefing — Advisor only]",
-      "This is the human player's own canonical Political Actor/PWv2 state. Use it to understand the government's real internal constraints, governing coalition, opposition, goals, fears, ambitions, leadership tendencies, pressure and current behavioral disposition when giving advice.",
+      "On foreign affairs, weigh the current government's aims and mandate against its commitments. Explain domestic pressures when they affect available choices. A party position alone gives no authority to speak or sign for the state.",
       "You are internal counsel, so this private state may inform your advice. Do not treat it as a new player order, do not convert preferences into sovereign consent, and do not claim that the government has taken an action merely because its PWv2 makes that action plausible.",
       "Foreign Political Actor private state is NOT provided here. Do not invent hidden foreign motives beyond public/intelligence evidence available elsewhere in the campaign.",
       political.text,

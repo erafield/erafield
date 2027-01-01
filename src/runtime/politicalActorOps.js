@@ -15,12 +15,14 @@ import {
   POLITICAL_ACTORS_SCHEMA_VERSION,
   POLITICAL_SYSTEM_TYPES,
   sameOfficeholder,
+  sameRecordedOfficeholder,
   politicalPartyMatches,
   politicalPowerBlocMatches,
 } from "./politicalActors.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { visiblePoliticalObservation as visibleAt } from "./politicalVisibility.js";
 import { normalizePoliticalPressureState } from "./politicalPressure.js";
+import { reconcilePoliticalOffices } from "./politicalAuthority.js";
 import { governmentApprovalInvalidated, GOVERNMENT_APPROVAL_BOUNDARY_OPS } from "./governmentApproval.js";
 import { validateElectionChangeShape, validateElectionScheduleChange } from "./electionSchedule.js";
 import { assessPoliticalLegislativeCoverage, LEGISLATIVE_EXTRA_SEAT_FIELDS, seatInteger } from "./politicalLegislature.js";
@@ -221,12 +223,47 @@ const normalizePartyIdList = (actor, input) => {
   return { ids: out, error: "" };
 };
 
+// Reaffirming an incumbent is not an edit of their identity. A terse
+// assignment must not erase public aliases or an observation boundary.
+function preserveIncumbent(before, office, patch, date) {
+  const prior = normalizeOfficeholder(before?.[office]);
+  const next = normalizeOfficeholder(patch[office]);
+  if (!prior || !next || !sameRecordedOfficeholder(before, office, next)) return "";
+  if (date && !visibleAt(prior, date)) return "The recorded officeholder is not public on this date.";
+  const name = typeof prior === "string" ? prior : prior.name;
+  const incoming = typeof next === "string" ? next : next.name;
+  const revised = name !== incoming && !sameOfficeholder(name, incoming)
+    && prior.nameNative !== incoming && !prior.aliases?.includes(incoming);
+  // An undated spelling edit against an explicit stable ID is allowed.
+  // A dated change of office is not an edit of the public roster.
+  if (revised && (date || !next.id || next.id !== prior.id)) {
+    return "An office assignment cannot rename the recorded person.";
+  }
+  if (typeof prior !== "string") {
+    const kept = { ...prior };
+    if (next.id && !prior.id) kept.id = next.id;
+    if (next.title) kept.title = next.title;
+    if (revised) kept.name = incoming;
+    patch[office] = kept;
+  }
+  return "";
+}
+
 // Record only observed transitions. Reaffirmation does not invent an
 // inauguration for an incumbent whose start date the scenario never gave.
 function recordOfficeTenure(actor, before, eventDate) {
   for (const office of ["headOfState", "headOfGovernment"]) {
     const current = actor.government[office];
-    if ((!before[office] && !current) || sameOfficeholder(before[office], current)) continue;
+    if ((!before[office] && !current) || sameRecordedOfficeholder(before, office, current)) continue;
+    // A standalone operation can precede ledger creation. Carry forward
+    // existing identity links only for the person now holding that title.
+    if (hasOwn(before.officePersonIds || {}, office)) {
+      const links = { ...actor.government.officePersonIds };
+      const incoming = current?.personId || current?.id;
+      if (incoming) links[office] = incoming;
+      else delete links[office];
+      actor.government.officePersonIds = links;
+    }
     const law = actor.government.constitution;
     if (law?.office === office && sameOfficeholder(law.heir, current)) delete law.heir;
     if (!objectPatch(actor.officeTenure)) delete actor.officeTenure;
@@ -423,6 +460,9 @@ export const validatePoliticalActorOperationShape = (operation, { allowNativeDer
   const knownOps = new Set(Object.values(POLITICAL_ACTOR_OPS));
   if (!knownOps.has(op)) return `Unsupported Political Actor operation: ${op}.`;
   if (op !== POLITICAL_ACTOR_OPS.SET_GOVERNMENT && hasOwn(operation, "electionResolution")) return "Only set-government may resolve an election obligation.";
+  if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT &&
+      ["officeSchedule","officePeople","officePersonIds","officeDefinitions","officeRules","autonomyRules","officeOrigins"].some(k=>hasOwn(operation.patch,k)))
+    return "An actor patch cannot author scenario offices, people or succession rules.";
   if (op === POLITICAL_ACTOR_OPS.SET_GOVERNMENT && hasOwn(operation.patch, "electionSettings")) {
     return "Only scenario authoring can set an election reference.";
   }
@@ -540,7 +580,7 @@ function responseSupport(actor,party,percent,date) {
   return next;
 }
 
-export const applyPoliticalActorOperation = (world, operation, { strictElectionTransitions = false, eventDate = "", responseDate = "" } = {}) => {
+const applyActorOperation = (world, operation, { strictElectionTransitions = false, eventDate = "", responseDate = "" } = {}) => {
   const op = clean(operation?.op);
   const polityKey = clean(operation?.polityKey || operation?.polity || operation?.country);
   if (!op) return result({ error: "Political Actor operation is missing op." });
@@ -784,6 +824,11 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
     if (operation.electionResolution?.outcome === "held" && operation.electionResolution.kind === "legislative") {
       for (const key of LEGISLATIVE_EXTRA_SEAT_FIELDS) if (seatInteger(current[key]) !== null && !hasOwn(patch, key)) return result({ op, error: `Held legislative election must explicitly update or clear ${key}.` });
     }
+    for (const office of ["headOfState", "headOfGovernment"]) {
+      if (!hasOwn(patch, office)) continue;
+      const error = preserveIncumbent(current, office, patch, eventDate || responseDate);
+      if (error) return result({ op, error });
+    }
     actor.government = { ...current, ...patch };
     recordOfficeTenure(actor, current, eventDate);
     // (A new head of government or of state in the patch takes the record's leader with it, where that was who held it.)
@@ -824,10 +869,14 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
       return result({ op, error: "replace-leader requires a leader name/object." });
     }
     const before = actor.government && typeof actor.government === "object" ? actor.government : {};
-    actor.government = { ...before, [office]: cloneValue(leader) };
+    const patch = { [office]: cloneValue(leader) };
+    const error = preserveIncumbent(before, office, patch, eventDate || responseDate);
+    if (error) return result({ op, error });
+    actor.government = { ...before, ...patch };
     recordOfficeTenure(actor, before, eventDate);
     // The head of state is the record's leader, and holds that office (politicalActors.js leaderOfOffices).
-    if (office === "headOfState") actor.leader = { ...(typeof leader === "string" ? { name: clean(leader) } : cloneValue(leader)), office };
+    if (office === "headOfState") actor.leader = { ...(typeof patch[office] === "string"
+      ? { name: clean(patch[office]) } : cloneValue(patch[office])), office };
     else if (actor.leader) actor.leader = leaderAfterOfficeChange(actor.leader, before, actor.government);
     return result({ applied: true, op, actor: commitActor(world, key, actor, operation) });
   }
@@ -883,6 +932,25 @@ export const applyPoliticalActorOperation = (world, operation, { strictElectionT
 
   return result({ op, error: `Unsupported Political Actor operation: ${op}.` });
 };
+
+export function applyPoliticalActorOperation(world,operation,options={}) {
+  const date=options?.eventDate || options?.responseDate;
+  if (!date || !world?.politicalAuthority || !["replace-leader","set-government","update-party",
+      "update-power-bloc","set-party-leader","dissolve-party"].includes(operation?.op))
+    return applyActorOperation(world,operation,options);
+  const key=getPoliticalProfileKey(world,operation.polityKey);
+  const old=world.politicalActors?.byPolity?.[key];
+  if (!old) return applyActorOperation(world,operation,options);
+  const trial={...world,politicalActors:{...world.politicalActors,byPolity:{...world.politicalActors.byPolity}}};
+  const answer=applyActorOperation(trial,operation,options);
+  if (!answer.applied) return answer;
+  const book=structuredClone(world.politicalAuthority);
+  if (reconcilePoliticalOffices(book,old,answer.actor,key,date)===false)
+    return result({op:operation.op,error:"The named successor is not eligible to take this office."});
+  world.politicalActors=trial.politicalActors;
+  world.politicalAuthority=book;
+  return answer;
+}
 
 export const applyPoliticalActorOperations = (world, operations, { stopOnError = true, responseDate = "" } = {}) => {
   const results = [];

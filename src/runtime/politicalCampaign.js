@@ -20,12 +20,26 @@ const byDate = (a,b) => compare(a.date,b.date);
 const pending = reason => ({status:"pending",reason,operations:[],result:null});
 const confirmed = result => ({status:"confirmed",reason:"",operations:[],result});
 const maxDate = "999999-12-31";
+// A partial public projection of a mixed or malformed count would
+// misstate totals. Legacy summaries may have no individual entries.
+const publicReturn = ({result,date}) => (result.heldDate == null ||
+  (valid(result.heldDate) && compare(result.heldDate,date) <= 0))
+  && (result.results === undefined || Array.isArray(result.results) && result.results.every(entry =>
+    entry && typeof entry === "object" && !Array.isArray(entry) && publicAt(entry,date)));
 const eligible = (row,date) => row?.status === "confirmed" && valid(row.date)
-  && compare(row.date,date) <= 0 && isPublicPoliticalEvidence(row) && isPublicPoliticalEvidence(row.result);
+  && publicAt(row,date) && publicAt(row.result,row.date)
+  && (row.result.polityKey == null || row.result.polityKey === row.polityKey)
+  && !["draft","proposed","rejected","partial","pending"].includes(row.result.status)
+  && (row.kind !== "election" || publicReturn(row));
 const nationalVote = row => row.kind === "election" && row.result.kind === "legislative"
   && row.result.scope === "national" && row.result.outcome === "held" && !row.result.unopposed;
 const cabinet = row => row.kind === "government" || row.kind === "leadership" && row.result.headOfGovernment;
 const sumSeats = rows => rows.reduce((n,row) => n + row.seats,0);
+
+// These are party statuses. A government abroad can still have an elected
+// chamber. A named independent caucus is distinct from a roster catch-all.
+export const parliamentaryParty = party => party && !party.residual &&
+  !["banned","exile","underground","extraParliamentary"].includes(party.role);
 
 // Reconcile the chamber before counting blocs. A gap is not a warrant to
 // invent an independent caucus, extra seats for a partner or vacant seats.
@@ -55,28 +69,62 @@ function chamberFor(actor, caretaker = false) {
       || list(gov.rulingParties).length > list(gov.rulingPartyIds).length
       || list(gov.coalition).length > list(gov.coalitionPartyIds).length) return chamber;
   const cabinet = parties.filter(p=>members.includes(p.id));
-  if (cabinet.some(p=>!count(p.seats) || p.residual || p.role==="banned")) return chamber;
+  if (cabinet.some(p=>!count(p.seats) || !parliamentaryParty(p))) return chamber;
   const governmentSeats = sumSeats(cabinet);
+  const outside = sumSeats(parties.filter(p=>!members.includes(p.id) && count(p.seats) && parliamentaryParty(p)));
   if (!complete) {
     if (governmentSeats >= majority) return {...chamber,governmentSeats,standing:"majority"};
-    const outside = sumSeats(parties.filter(p=>!members.includes(p.id) && count(p.seats) && !p.residual && p.role!=="banned"));
     if (outside >= majority) return {...chamber,governmentSeats,standing:"minority"};
     return chamber;
   }
-  return {...chamber,governmentSeats,oppositionSeats:seats-independents-vacancies-governmentSeats,
+  return {...chamber,governmentSeats,oppositionSeats:outside,
     standing:governmentSeats >= majority ? "majority" : "minority"};
 }
 
 export { chamberFor as politicalChamber };
 
+const nationalReturn = row => row?.kind === "election" && row.result?.scope === "national" && row.result.outcome === "held";
+const fingerprint = ({result:r,date}) => JSON.stringify([r.id,r.heldDate ?? date,r.winnerId,
+  r.legislatureSeats,r.legislatureIndependentSeats,r.legislatureVacancies,r.totalVotes,r.voteScale,r.unopposed,
+  list(r.results).map(p=>JSON.stringify([p?.partyId,p?.candidateId,p?.candidateName,p?.seats,p?.votes])).sort()]);
+
+// One public return must support both the campaign narrative and the act
+// of taking office. Equivalent copies keep the original position, even
+// if another receipt appears after the cabinet was sworn in.
+export function certifiedMandate(records,polityKey,date,id) {
+  if (!text(id) || !valid(date)) return;
+  const ballots = list(records).filter(row => nationalReturn(row) && row.polityKey === polityKey && eligible(row,date));
+  const target = ballots.find(row => row.result.id === id);
+  if (!text(target?.result.kind)) return;
+  for (const other of ballots) {
+    if (other === target) continue;
+    if (other.result.id === id && (other.date !== target.date || other.result.kind !== target.result.kind)) return;
+    if (other.result.kind !== target.result.kind) continue;
+    const cmp = compare(other.date,target.date);
+    if (cmp > 0 || cmp === 0 && (other.result.id !== id || fingerprint(other) !== fingerprint(target))) return;
+  }
+  return target;
+}
+
+// Campaign records are a dated, single-polity slice of the ledger.
+function currentReturn(records,kind) {
+  const last = records.findLast(row=>nationalReturn(row) && (!kind || row.result.kind === kind) && eligible(row,row.date));
+  return last && certifiedMandate(records,last.polityKey,records.at(-1).date,last.result.id);
+}
+
 function formationFor(records) {
-  const mandate = records.findLast(nationalVote);
-  if (!mandate) return null;
+  const mandate = currentReturn(records,"legislative");
+  if (!mandate || mandate.result.unopposed) return null;
   const electionId = mandate.result.id;
   const next = records.slice(records.lastIndexOf(mandate)+1);
   const installed = next.findLast(row => cabinet(row) && (!row.result.electionId || row.result.electionId === electionId));
   if (installed && installed.result.act !== "caretaker") return {status:"formed",date:installed.date,electionId};
-  const negotiations = next.findLast(row => row.kind === "formation" && row.result.electionId === electionId);
+  const negotiations = next.findLast(({kind,result}) => {
+    if (kind !== "formation" || result.electionId !== electionId) return false;
+    const parties = list(result.partyIds).map(text);
+    return parties.length >= (result.act === "agreement" ? 2 : 1)
+      && parties.every(Boolean) && new Set(parties).size === parties.length;
+  });
   if (negotiations) {
     const {act,partyIds,summary,seats,standing} = negotiations.result;
     return {status:act,date:negotiations.date,electionId,partyIds,summary,seats,standing};
@@ -113,6 +161,10 @@ function confidence(actor,proposal,chamber) {
   for (const vote of votes) {
     const party = politicalMember(actor,vote?.partyId);
     if (!party || counted.has(party.id) || !add(vote,party.seats)) return pending("The party roll-call does not reconcile.");
+    // Account for every seat, including an explicit full absence. Neither
+    // side nor the quorum can count a party with no right to participate.
+    if (!parliamentaryParty(party) && vote.absent !== party.seats)
+      return pending("Reconcile the party's eligibility and recorded seats before counting its members.");
     counted.add(party.id);
     roll.push({partyId:party.id,...Object.fromEntries(fields.map(key => [key,vote[key]]))});
   }
@@ -131,7 +183,7 @@ function confidence(actor,proposal,chamber) {
 export function resolveCampaignProposal(world,proposal,{date,event} = {}) {
   const {polityKey,actor} = resolvePoliticalIdentity(world,proposal?.polityKey) ?? {};
   if (!actor || !active(world,polityKey) || !valid(date) || event?.date !== date || !text(event.id)
-    || !isPublicPoliticalEvidence(event) || event.private || event.secret || event.hidden || event.classified || event.historyEvidenceExcluded
+    || !publicAt(event,date) || event.private || event.secret || event.hidden || event.classified || event.historyEvidenceExcluded
     || event.draft || event.accepted === false || event.public === false || ["draft","proposed","rejected"].includes(event.status)
     || (event.audience != null && (!Array.isArray(event.audience) || event.audience.length))
     || (event.visibility != null && event.visibility !== "public")) return pending("A public dated source is required.");
@@ -158,9 +210,10 @@ export function resolveCampaignProposal(world,proposal,{date,event} = {}) {
     return confirmed({act,electionId,partyIds,summary});
   }
   const records = list(world.politicalRecords).filter(row => row.polityKey === polityKey && eligible(row,date)).sort(byDate);
+  if (act === "agreement" && partyIds.length < 2) return pending("A coalition agreement requires at least two distinct parties.");
   const formation = formationFor(records);
   if (kind !== "formation" || !["talks","failed","agreement"].includes(act)
-    || formation?.electionId !== electionId || formation.status === "formed" || members.some(row => row.seats === 0)) {
+    || formation?.electionId !== electionId || formation.status === "formed" || members.some(row => !parliamentaryParty(row) || row.seats === 0)) {
     return pending("The current parliamentary result and represented parties are required.");
   }
   if (act === "failed" && (formation.status !== "talks" || partyIds.length !== formation.partyIds?.length
@@ -191,10 +244,10 @@ function publicContest(row,date) {
 // the public record even after the calendar no longer contains that contest.
 function awaitingInauguration(records) {
   for (const [kind,office] of [["head-of-state","headOfState"],["head-of-government","headOfGovernment"]]) {
-    const index = records.findLastIndex(row => row.kind === "election" && row.result.scope === "national"
-      && row.result.kind === kind && row.result.outcome === "held");
-    if (index < 0) continue;
-    const vote = records[index].result;
+    const mandate = currentReturn(records,kind);
+    if (!mandate) continue;
+    const index = records.indexOf(mandate);
+    const vote = mandate.result;
     if (!text(vote.winnerId) || !text(vote.id) || vote.office) continue;
     if (records.slice(index+1).some(row =>
       row.kind === "leadership" && row.result.act === "inauguration" && row.result.electionId === vote.id ||
@@ -215,7 +268,7 @@ export function electionVoteShare(result, votes) {
 
 function project(actor,records,contests) {
   const parliament = parliamentary(actor);
-  const last = records.findLast(row => row.kind === "election" && row.result.outcome === "held" && row.result.scope === "national");
+  const last = currentReturn(records);
   let lastElection = null;
   if (last) {
     const {id,kind,results,winnerId,heldDate,system,totalVotes} = last.result;

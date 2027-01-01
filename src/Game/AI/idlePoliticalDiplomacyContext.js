@@ -171,10 +171,11 @@ export const rankRelevantPolities = (bundle, { event = null, candidates = null }
 // read as the ones not to pick.
 export const buildIdleDiplomacyPoliticalDecisionSet = (
   bundle,
-  { event = null, maxActors = IDLE_BACKGROUND_LIMIT, speaker = "" } = {},
+  { event = null, maxActors = IDLE_BACKGROUND_LIMIT, speaker = "", authorityWorld = bundle?.world } = {},
 ) => {
   const world = bundle?.world || {};
   const player = clean(bundle?.game?.country);
+  const asOf = bundle?.game?.gameDate ?? world.politicalSimulation?.lastProcessedDate;
   const empty = { ...buildBoundedPoliticalDecisionContextSet(world, { actorPolities: [], maxActors: 0 }), listed: [], player, fetched: new Set(), open: false };
   if (!player) return empty;
   const names = eligiblePolities(world, player)
@@ -188,13 +189,16 @@ export const buildIdleDiplomacyPoliticalDecisionSet = (
   const shown = (relevant.length ? relevant : listed).slice(0, relevant.length ? cap : Math.min(cap, QUIET_BACKGROUND_COUNT));
   const set = buildBoundedPoliticalDecisionContextSet(world, {
     actorPolities: shown,
+    diplomacy: true,
+    asOf,
+    authorityWorld,
     counterpartByActor: Object.fromEntries(shown.map((actor) => [actor, player])),
     maxActors: shown.length,
     perActorMaxChars: CAPSULE_CHARS,
     maxTotalChars: CAPSULE_CHARS * Math.max(1, shown.length) + 2000,
     limits: CAPSULE_LIMITS,
   });
-  return { ...set, listed, player, fetched: new Set(), open: false };
+  return { ...set, listed, player, asOf, fetched: new Set(), open: false };
 };
 
 // The background a government's capsule gives, keyed by the list's name.
@@ -281,6 +285,8 @@ export const withGovernmentBackgroundFunction = (lookups, { world, decisionSet }
         if (!polity) return `No government called "${askedName}" is in the list.`;
         const context = buildPoliticalDecisionContext(world, polity, {
           counterpartPolity: decisionSet?.player || "",
+          diplomacy: true,
+          asOf: decisionSet?.asOf,
           limits: CAPSULE_LIMITS,
           maxChars: CAPSULE_CHARS,
         });

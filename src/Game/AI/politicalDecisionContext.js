@@ -1,5 +1,9 @@
 /*! Open Historia — shared Political Decision Context (Continuum Phase009A) */
 
+import { datedPoliticalActor,politicalAuthorityView,distinctOfficeholders } from "../../runtime/politicalAuthority.js";
+import { politicalDiplomaticAuthority } from "../../runtime/politicalDiplomaticAuthority.js";
+import { politicalChamber } from "../../runtime/politicalCampaign.js";
+import { compareGameDates as compareDates, isCanonicalGameDate as validDate } from "../../runtime/gameDates.js";
 import { domesticConstraint, politicalBehaviorIndex } from "../../runtime/politicalBehavior.js";
 import { visiblePoliticalObservation as visible } from "../../runtime/politicalVisibility.js";
 import {
@@ -90,6 +94,35 @@ const projectOfficeholder = (value) => {
     ...(clippedText(value.title || value.role, 160) ? { title: clippedText(value.title || value.role, 160) } : {}),
   };
 };
+
+// Use the same reconciliation as a division in the chamber. Never
+// reverse-engineer seat totals from popularity or assume a vote succeeded.
+function currentChamber(world,actor,key,date) {
+  const chamber=politicalChamber(actor);
+  if (!chamber || actor.government?.legislatureDissolved===true) return "";
+  if (validDate(date) && (validDate(world.politicalSimulation?.lastProcessedDate) &&
+        compareDates(world.politicalSimulation.lastProcessedDate,date)>0 ||
+        array(world.politicalRecords).some(row=>row.polityKey===key && row.kind==="election" &&
+          row.status==="confirmed" && validDate(row.date) && compareDates(row.date,date)>0))) return "";
+  const parts=["Recorded chamber"+(validDate(date)?" on "+date:"")+": "+chamber.seats+
+    " seats, absolute majority "+chamber.majority];
+  if (chamber.vacancies===null) return parts[0]+". Allocation incomplete.";
+  if (chamber.standing==="caretaker") parts.push("caretaker");
+  if (chamber.governmentSeats!==null) parts.push("governing parties "+chamber.governmentSeats);
+  if (chamber.independents) parts.push("independents "+chamber.independents);
+  if (chamber.vacancies) parts.push("vacant "+chamber.vacancies);
+  const parties=array(actor.parties).filter(p=>p.seats>0).sort((a,b)=>b.seats-a.seats);
+  for (const p of parties) {
+    const label=clippedText(p.shortName || p.name || p.id,42);
+    const entry=label+" "+p.seats;
+    if (parts.join(", ").length+entry.length>620) {
+      parts.push("some smaller groups omitted");
+      break;
+    }
+    parts.push(entry);
+  }
+  return parts.join(", ")+".";
+}
 
 const projectPoliticalSystem = (value) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -217,7 +250,7 @@ const normalizeLimits = (limits = {}) => {
   return out;
 };
 
-const selectEntityRows = (actor, limits, asOf) => {
+const selectEntityRows = (actor, limits, asOf, diplomacy, authority) => {
   const government = actor?.government && typeof actor.government === "object" ? actor.government : {};
   const rulingIds = new Set([
     ...array(government.rulingPartyIds).map(clean),
@@ -248,7 +281,9 @@ const selectEntityRows = (actor, limits, asOf) => {
   };
 
   const governingParties = parties.filter((party) =>
-    rulingIds.has(clean(party?.id)) || party?.ruling === true || party?.coalition === true,
+    rulingIds.has(clean(party?.id)) ||
+    (party?.ruling === true && (!diplomacy || !Array.isArray(government.rulingPartyIds))) ||
+    (party?.coalition === true && (!diplomacy || !Array.isArray(government.coalitionPartyIds))),
   );
   const oppositionParties = parties.filter((party) => !governingParties.includes(party));
 
@@ -263,16 +298,29 @@ const selectEntityRows = (actor, limits, asOf) => {
     return weight(right) - weight(left);
   };
 
-  // A power bloc governs when the head of state or the head of government
-  // leads it: the same name in both records, case and spacing aside. Never by
-  // the words of its name, kind or status ("Royal", "Military", "Ruling"),
-  // which named nothing in another language.
-  const headKey = (value) => lower(officeholderName(value));
-  const heads = new Set([government.headOfState, government.headOfGovernment].map(headKey).filter(Boolean));
+  // A bloc sharing a leader's name can belong to a different person.
+  // An explicit identity beats spelling, including when a name changes.
+  // In diplomatic contexts only an effective national mandate can give
+  // that officeholder's bloc a voice in external policy.
+  const heads = [government.headOfState, government.headOfGovernment].filter(Boolean);
+  const diplomats = authority?.offices.flatMap(office => office.holders)
+    .filter(holder => !holder.suspended && !holder.territory &&
+      holder.powers.some(power => power === "diplomacy" || power === "bargain"));
+  const leads = (bloc) => {
+    const leader = bloc?.leader;
+    if (!leader) return false;
+    const id = leader.personId || leader.id;
+    if (diplomats) return !!id && diplomats.some(holder => holder.personId === id);
+    return heads.some(head => {
+      const headId = head.personId || head.id;
+      if (id && headId) return id === headId;
+      return !!officeholderName(leader) && lower(officeholderName(leader)) === lower(officeholderName(head));
+    });
+  };
   const governing = [
     ...governingParties.sort(sortByVisibleWeight).map((entry) => entityRow(entry, "party")),
     ...powerBlocs
-      .filter((bloc) => heads.has(headKey(bloc?.leader)))
+      .filter(leads)
       .sort(sortByVisibleWeight)
       .map((entry) => entityRow(entry, "power_bloc")),
   ].filter((entry) => entry.name).slice(0, limits.governingEntities);
@@ -572,7 +620,55 @@ const dispositionLines = (disposition) => Object.entries(disposition)
   .filter(([key]) => key !== "updatedAt")
   .map(([key, value]) => `- ${titleCaseMetric(key)}: ${qualitativeBand(value)}`);
 
+// These are the current cabinet's positions and powers, not the starting
+// scenario's. A coalition can have competing aims. Attribute each separately
+// and keep diplomatic powers with public officeholders, never with a party.
+// The 900-character group path can drop detail, so each row stands alone.
+const foreignAffairsRows = (authority, date, entities) => {
+  const policies = [];
+  const otherPolicies = [];
+  const goals = [];
+  for (const entity of entities.governing) {
+    const [first, second] = entity.publicForeignPolicy;
+    if (first) policies.push(`Governing ${entity.name} - public foreign policy: ${first}`);
+    if (second) otherPolicies.push(`Governing ${entity.name} - public foreign policy: ${second}`);
+    const goal = entity.goals[0] || entity.publicPriorities[0];
+    if (goal && !entity.publicForeignPolicy.includes(goal)) {
+      goals.push(`Governing ${entity.name} - priority: ${goal}`);
+    }
+  }
+  const positions = [...policies, ...otherPolicies, ...goals];
+  if (!authority) return positions;
+
+  const mandate = authority.canCommit
+    ? "Diplomacy authorized. Binding steps still need actual consent and applicable procedures."
+    : authority.canNegotiate
+      ? "May negotiate provisional terms. No nationwide mandate to bind the state."
+      : "No nationwide negotiating mandate. Keep contacts exploratory and terms nonbinding.";
+  const roles = [];
+  for (const office of authority.offices) {
+    const label = [office.collective && "collective", office.slot,
+      office.status === "disputed" && "disputed"].filter(Boolean).join(" ");
+    if (!office.holders.length) roles.push({ rank: 3, text: `${label} ${office.status}` });
+    for (const holder of office.holders) {
+      const powers = holder.powers.filter(power => ["speech", "bargain", "diplomacy"].includes(power));
+      const rank = powers.includes("diplomacy") ? 0 : powers.includes("bargain") ? 1 : powers.length ? 2 : 3;
+      const terms = [`${label}: ${holder.name} ${holder.capacity} (${powers.join(", ") || "no diplomatic powers"})`,
+        holder.suspended && "suspended", holder.territory && `in ${holder.territory} only`,
+        holder.until && `expires ${holder.until}`];
+      roles.push({ rank: rank + (holder.territory ? 4 : 0), text: terms.filter(Boolean).join(" ") });
+    }
+  }
+  const names = roles.sort((a, b) => a.rank - b.rank).map(role => role.text);
+  return [`Foreign affairs on ${date}. ${mandate}`, ...names.slice(0, 1),
+    ...positions.slice(0, 1), ...names.slice(1, 5), ...positions.slice(1)];
+};
+
 const formatVerboseDecisionContextText = (context, { maxChars }) => {
+  // Leave room for chamber arithmetic and non-diplomatic powers in counsel.
+  // Never cut a named office halfway through its scope or expiry date.
+  const brief = [];
+  for (const row of array(context.political.foreignAffairs)) appendBoundedLine(brief, row, 1050);
   const government = context.political.government;
   const system = context.political.politicalSystem;
   const decisionAuthority = context.political.decisionAuthority;
@@ -585,6 +681,7 @@ const formatVerboseDecisionContextText = (context, { maxChars }) => {
     "This is a read-only projection. It does not authorize changing canonical political state by inference.",
     POLITICAL_DECISION_CURRENT_STATE_AUTHORITY_RULE,
     "",
+    ...brief,
     "GOVERNMENT & SYSTEM",
     `Political system: ${clean(system.type) || "unspecified"}${clean(system.representation) ? ` / ${clean(system.representation)}` : ""}`,
     `Government form: ${clean(government.form) || "unspecified"}`,
@@ -597,11 +694,16 @@ const formatVerboseDecisionContextText = (context, { maxChars }) => {
       ? [`Leverage/relevance add-ons: institutions +${Number(context.geopolitical?.institutionalLeverageScore) || 0}/18; current activity +${Number(context.geopolitical?.strategicActivityScore) || 0}/9`] : []),
     ...(clean(government.status) ? [`Government status: ${clean(government.status)}`] : []),
     `Government ideology: ${clean(government.ideology) || "not canonically specified"}`,
+    ...(context.political.distinctions || []),
+    ...(context.political.mandate ? [context.political.mandate] : []),
+    ...(context.political.chamber ? [context.political.chamber] : []),
     ...(decisionAuthority ? [
       `Primary political decision-maker (native): ${officeholderName(decisionAuthority.primary)} | ${clean(decisionAuthority.role)} | ${clean(decisionAuthority.model)} | confidence ${clean(decisionAuthority.confidence)}`,
     ] : []),
-    `Head of state: ${officeholderName(government.headOfState) || "not specified"}`,
-    `Head of government: ${officeholderName(government.headOfGovernment) || "not specified"}`,
+    ...(!context.political.mandate || officeholderName(government.headOfState)
+      ? [`Head of state: ${officeholderName(government.headOfState) || "not specified"}`] : []),
+    ...(!context.political.mandate || officeholderName(government.headOfGovernment)
+      ? [`Head of government: ${officeholderName(government.headOfGovernment) || "not specified"}`] : []),
     ...(context.political.constraint ? [context.political.constraint] : []),
     ...(context.political.feasibility ? [context.political.feasibility] : []),
     ...(officeholderName(context.political.leader) &&
@@ -712,9 +814,10 @@ const formatVerboseDecisionContextText = (context, { maxChars }) => {
   const text = lines.join("\n");
   const cap = Math.max(800, Number(maxChars) || DEFAULT_POLITICAL_DECISION_MAX_CHARS);
   if (text.length <= cap) return text;
-  const clipped = text.slice(0, cap);
+  const marker = "\n[Political Decision Context truncated at native bound]";
+  const clipped = text.slice(0, cap - marker.length);
   const lastBreak = clipped.lastIndexOf("\n");
-  return `${clipped.slice(0, lastBreak > cap * 0.75 ? lastBreak : cap).trimEnd()}\n[Political Decision Context truncated at native bound]`;
+  return clipped.slice(0, lastBreak > 0 ? lastBreak : clipped.length).trimEnd() + marker;
 };
 
 
@@ -805,6 +908,22 @@ const formatCompactDecisionContextText = (context, { maxChars }) => {
     POLITICAL_DECISION_CURRENT_STATE_AUTHORITY_RULE,
   ];
 
+  for (const row of array(context.political.foreignAffairs)) {
+    appendBoundedLine(lines, row, cap, { reserve: marker.length + 2 });
+  }
+  // Wars and agreements: with the counterpart when there is one (warRows and
+  // agreementRows already scope them), otherwise the actor's own first ones.
+  // A leader that never saw its alliance with the player could not honour it.
+  const commitmentBits = [
+    ...array(context.bilateral?.wars).slice(0, 2).map((war) =>
+      `war ${clippedText(war.title || war.id || "untitled", 80)} (${war.status || "active"}${war.relationship && war.relationship !== "actor-involved" ? `, ${war.relationship}` : ""}): ${war.sideA.slice(0, 3).join(", ")} vs ${war.sideB.slice(0, 3).join(", ")}`),
+    ...array(context.bilateral?.agreements).slice(0, 2).map((agreement) =>
+      `agreement ${clippedText(agreement.title || agreement.id || "untitled", 80)} (${agreement.type || "other"}, ${agreement.status || "active"})`),
+  ];
+  if (context.political.foreignAffairs) {
+    for (const fact of commitmentBits) appendBoundedLine(lines, fact, cap, { reserve: marker.length + 2 });
+  }
+
   const systemBits = [
     clean(context.geopolitical?.powerTier)
       ? `power ${clean(context.geopolitical.powerTier)}${Number.isFinite(context.geopolitical?.sovereignCapabilityScore) ? `; sovereign ${context.geopolitical.sovereignCapabilityScore}/100` : ""}${Number.isFinite(context.geopolitical?.strategicWeight) ? `; weight ${context.geopolitical.strategicWeight}/100` : ""}`
@@ -832,6 +951,9 @@ const formatCompactDecisionContextText = (context, { maxChars }) => {
     { reserve: marker.length + 2 },
   );
 
+  for (const fact of context.political.distinctions || []) appendBoundedLine(lines,fact,cap,{reserve:marker.length+2});
+  if (context.political.mandate) appendBoundedLine(lines,context.political.mandate,cap,{reserve:marker.length+2});
+  if (context.political.chamber) appendBoundedLine(lines,context.political.chamber,cap,{reserve:marker.length+2});
   const leaderBits = [
     officeholderName(government.headOfState) ? `HoS ${officeholderName(government.headOfState)}` : "",
     officeholderName(government.headOfGovernment) ? `HoG ${officeholderName(government.headOfGovernment)}` : "",
@@ -912,16 +1034,7 @@ const formatCompactDecisionContextText = (context, { maxChars }) => {
   }
   appendBoundedLine(lines, relationBits.length ? `Objective relations: ${relationBits.slice(0, 3).join("; ")}` : "", cap, { reserve: marker.length + 2 });
 
-  // Wars and agreements: with the counterpart when there is one (warRows and
-  // agreementRows already scope them), otherwise the actor's own first ones.
-  // A leader that never saw its alliance with the player could not honour it.
-  const commitmentBits = [
-    ...array(context.bilateral?.wars).slice(0, 2).map((war) =>
-      `war ${clippedText(war.title || war.id || "untitled", 80)} (${war.status || "active"}${war.relationship && war.relationship !== "actor-involved" ? `, ${war.relationship}` : ""}): ${war.sideA.slice(0, 3).join(", ")} vs ${war.sideB.slice(0, 3).join(", ")}`),
-    ...array(context.bilateral?.agreements).slice(0, 2).map((agreement) =>
-      `agreement ${clippedText(agreement.title || agreement.id || "untitled", 80)} (${agreement.type || "other"}, ${agreement.status || "active"})`),
-  ];
-  appendBoundedLine(lines, commitmentBits.length ? `Wars and agreements: ${commitmentBits.join("; ")}` : "", cap, { reserve: marker.length + 2 });
+  if (!context.political.foreignAffairs) appendBoundedLine(lines, commitmentBits.length ? `Wars and agreements: ${commitmentBits.join("; ")}` : "", cap, { reserve: marker.length + 2 });
 
   const opposition = context.political.entities.opposition?.[0];
   const oppositionHead = opposition ? [
@@ -989,21 +1102,43 @@ export const buildPoliticalDecisionContext = (
     asOf = worldLike?.politicalSimulation?.lastProcessedDate,
     consequenceIndex = null,
     behaviorIndex = null,
+    includeChamber = false,
+    diplomacy = false,
+    authorityWorld = worldLike,
   } = {},
 ) => {
   const world = worldLike && typeof worldLike === "object" ? worldLike : {};
-  const actor = getPoliticalProfile(world, actorPolity);
+  const actor = datedPoliticalActor(world,getPoliticalProfileKey(world,actorPolity),asOf,getPoliticalProfile(world, actorPolity));
   if (!actor || typeof actor !== "object" || Array.isArray(actor)) return null;
 
   const limits = normalizeLimits(requestedLimits);
   const actorLabel = canonicalPolityLabel(world, actorPolity);
   const counterpartLabel = counterpartPolity ? canonicalPolityLabel(world, counterpartPolity) : "";
-  const entities = selectEntityRows(actor, limits, asOf);
   const pressureIssues = selectPressureIssues(actor, limits.pressureIssues);
   const perceptions = perceptionEntries(world, actor, counterpartPolity, limits.perceptions);
   const behavioralDisposition = dispositionRecord(actor);
-  const decisionAuthority = projectDecisionAuthority(derivePoliticalDecisionAuthority(actor));
   const key = getPoliticalProfileKey(world,actorPolity);
+  const recordDate=asOf || world.politicalSimulation?.lastProcessedDate || world.politicalAuthority?.history?.at(-1)?.date;
+  // Idle requests use a viewer projection stripped of the host ledger.
+  // Read only this speaker's public powers from the original world. Its
+  // correspondence, other governments and private fields never cross over.
+  const authority = diplomacy ? politicalDiplomaticAuthority(authorityWorld, key, recordDate) : null;
+  const entities = selectEntityRows(actor, limits, asOf, diplomacy, authority);
+  const view=politicalAuthorityView(world,key,recordDate);
+  const distinctions=distinctOfficeholders(world,key,actor,recordDate);
+  const offices=view.offices.filter(o=>["headOfState","headOfGovernment"].includes(o.slot));
+  const territory=h=>h.territory?" in "+h.territory+" only":"";
+  const executiveCommand=offices.flatMap(o=>o.holders.filter(h=>h.powers.includes("command"))
+    .map(h=>h.name+" ("+o.slot+")"+territory(h)));
+  const mandate=offices.length ? [
+    "Executive military command on "+recordDate+": "+(executiveCommand.join(", ") || "none granted by these offices"),
+    ...offices.map(o=>o.slot+" "+o.status+" "+o.holders.map(h=>h.name+" "+h.capacity+territory(h)+
+      " ("+(h.powers.map(p=>p==="orders"?"civil orders":p==="command"?"military command":p).join(", ") || "no executive powers")+")"+
+      (h.suspended?" suspended":"")+(h.until?" expires "+h.until:"")).join(", ")),
+    ...view.obligations.filter(row=>offices.some(o=>o.id===row.officeId)).slice(0,4)
+      .map(row=>[row.reason,row.due && "due "+row.due].filter(Boolean).join(" ")),
+  ].filter(Boolean).join(". ") : "";
+  const decisionAuthority = mandate || authority ? null : projectDecisionAuthority(derivePoliticalDecisionAuthority(actor));
   const recent = (consequenceIndex || politicalConsequenceIndex(world,asOf)).get(key);
   const feasibility = politicalFeasibility(actor,recent);
   const constraint = [(behaviorIndex || politicalBehaviorIndex(world,asOf)).get(key)?.reason,
@@ -1013,7 +1148,7 @@ export const buildPoliticalDecisionContext = (
 
   const counterpartKnowledge = counterpartPolity
     ? buildPoliticalKnowledgeView(world, counterpartPolity, {
-        level: safeCounterpartKnowledgeLevel(knowledgeLevel),
+        level: safeCounterpartKnowledgeLevel(knowledgeLevel),asOf,
         intelligenceAssessment,
       })
     : null;
@@ -1042,6 +1177,10 @@ export const buildPoliticalDecisionContext = (
       ...(constraint ? {constraint} : {}),
       government: projectGovernment(actor.government),
       decisionAuthority,
+      ...(mandate && {mandate}),
+      ...(diplomacy && { foreignAffairs: foreignAffairsRows(authority, recordDate, entities) }),
+      ...(distinctions.length && {distinctions}),
+      ...(includeChamber && {chamber:currentChamber(world,actor,key,asOf)}),
       leader: projectOfficeholder(actor.leader),
       traits: boundedMetricRecord(actor.traits, limits.traits),
       goals: conciseList(actor.goals, limits.goals),
@@ -1115,6 +1254,9 @@ const buildDecisionContextSet = (
     maxActors = DEFAULT_POLITICAL_DECISION_MAX_ACTORS,
     perActorMaxChars = DEFAULT_POLITICAL_DECISION_SET_PER_ACTOR_MAX_CHARS,
     maxTotalChars = DEFAULT_POLITICAL_DECISION_SET_MAX_CHARS,
+    diplomacy = false,
+    foreignInitiativeActors = [],
+    authorityWorld = worldLike,
     asOf = worldLike?.politicalSimulation?.lastProcessedDate,
     limits = {},
   } = {},
@@ -1125,6 +1267,8 @@ const buildDecisionContextSet = (
   const actorLimit = Math.max(0, Number(maxActors) || 0);
   const totalCap = Math.max(1200, Number(maxTotalChars) || DEFAULT_POLITICAL_DECISION_SET_MAX_CHARS);
   const envelopeReserve = 360;
+  const focused = new Set(array(foreignInitiativeActors).map(name =>
+    tokenKey(getPoliticalProfileKey(worldLike,name) || name)));
   const consequenceIndex = politicalConsequenceIndex(worldLike,asOf);
   const behaviorIndex = politicalBehaviorIndex(worldLike,asOf);
   let usedChars = 0;
@@ -1153,7 +1297,7 @@ const buildDecisionContextSet = (
       counterpartPolity: counterpart,
       limits,
       maxChars: perActorMaxChars,
-      asOf, consequenceIndex, behaviorIndex,
+      asOf, consequenceIndex, behaviorIndex, diplomacy: diplomacy || focused.has(key), authorityWorld,
     });
     if (!context) continue;
 

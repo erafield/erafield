@@ -304,6 +304,31 @@ test("a branch with no positive-weight outcome fails closed", () => {
   assert.equal(plan.resolutions[0].outcome, "skipped");
 });
 
+test("scripted initiators need consent, including joins, additional rivalries and held branches", () => {
+  const declaration = {type:"start_war", actor:"GER", opponent:"GBR"};
+  const beat = { ...event("war"), impactRows:[declaration] };
+  const plan = (item, playerPolities, pendingState) => planScriptedEvents([item], {world, playerPolities, pendingState, random:()=>0});
+  assert.equal(plan(beat, ["France","German Empire"]).eligible.length, 0);
+  assert.equal(plan(beat, ["United Kingdom"]).eligible.length, 1);
+  const multi = { ...beat, impactRows:[{type:"start_war", sides:[["GER"],["GBR"],["FRA"]], rivalries:[[0,1],[1,2]]}] };
+  assert.equal(plan(multi, ["GBR"]).eligible.length, 0);
+  assert.equal(plan(multi, ["FRA"]).eligible.length, 1);
+  const join = { ...beat, impactRows:[{type:"join_war", actor:"FRA", ally:"GER", opponent:"GBR"}] };
+  assert.equal(plan(join, ["France"]).eligible.length, 0);
+  assert.equal(plan(join, ["GBR","GER"]).eligible.length, 1);
+  const branches = { ...event("choice"), outcomes:[
+    { id:"enter", text:"Enter", weight:9, impactRows:join.impactRows },
+    { id:"stay", text:"Stay out", weight:1 },
+  ] };
+  assert.equal(plan(branches, ["FRA"]).eligible[0].selectedOutcomeId, "stay");
+  const pending = plan(branches, ["GBR"]).pendingState;
+  assert.equal(pending.choice.selectedOutcomeId, "enter");
+  const held = plan(branches, ["FRA"], pending);
+  assert.equal(held.eligible.length, 0);
+  assert.equal(held.pendingState.choice.outcome, "skipped");
+  assert.equal(pending.choice.outcome, "fired");
+});
+
 test("N031 player-control conditions use canonical identities and fail closed",()=>{
  const positive={type:"polity_player_controlled",polityId:"GER"};
  const negative={...positive,type:"polity_not_player_controlled"};

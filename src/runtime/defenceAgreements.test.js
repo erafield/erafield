@@ -12,6 +12,7 @@ import { breakAgreement, settleAgreementStarts } from "../Game/AI/agreementEngin
 import { applyWarUpdates, decodeWarUpdates } from "../Game/AI/nativeWarLedger.js";
 import { canonicalDiplomaticPolity } from "../Game/AI/nativeDiplomaticDirector.js";
 import { toCountryName } from "./ownerNames.js";
+import { missingDiplomaticMandate } from "./politicalDiplomaticAuthority.js";
 import { groupPartyKey, hasChatDiplomaticAuthority } from "./groupParties.js";
 import { compilePregameBootstrapCandidate } from "../Game/AI/pregameBootstrapCompiler.js";
 import { editScenarioCanonicalAgreement, validateScenarioCanonicalAgreementEdits } from "./scenarioCanonicalAgreements.js";
@@ -31,11 +32,27 @@ const rights = (w, when = date) => defenceRights(w, player, speaker, when);
 const source = readFileSync(new URL("../Game/AI/gameplay.js", import.meta.url), "utf8");
 const native = source.slice(source.indexOf("const resolveTreatyParty ="), source.indexOf("// The treaties a group chat's governments agreed"))
   .replaceAll("export const", "const");
+test("a treaty commitment needs current authority but a refusal or a request for revisions can still be heard", async () => {
+  const h = harness();
+  const treaty = { type: "trade_economic", parties: [speaker,player], title: "Access", terms: "Grain" };
+  const propose = verdict => h.reply({ answer: verdict, ...treaty }, { requested: null, proposal: "Grain" });
+  h.state().politicalActors = {byPolity:{[speaker]:{polityKey:speaker,government:{
+    headOfGovernment:{name:"Acting premier"},officeDefinitions:{headOfGovernment:{powers:["speech"]}}
+  }}}};
+  assert.deepEqual(await propose("accept"), {outcome:"",reason:"diplomatic-authority",blockedParty:speaker,attempted:"sign"});
+  assert.equal(h.state().agreements.length,0);
+  assert.equal((await propose("counter")).outcome,"countered");
+  assert.deepEqual(await h.act("sign"),{ok:false,reason:"diplomatic-authority"});
+  assert.equal(h.state().agreements.length,0);
+  assert.equal(h.state().treatyOffers.at(-1).status,"open");
+  assert.equal((await h.act("decline")).ok,true);
+});
+
 function harness(initial = world) {
   let state = normalizeWorldState(initial);
   const noop = () => {}, actor = { round: 1 }, game = { country: player, gameDate: date, round: 1 };
   const yes = () => true;
-  const deps = { canonicalizeAgreementEffects, canonicalDiplomaticPolity, toCountryName, groupPartyKey, hasChatDiplomaticAuthority,
+  const deps = { missingDiplomaticMandate, canonicalizeAgreementEffects, canonicalDiplomaticPolity, toCountryName, groupPartyKey, hasChatDiplomaticAuthority,
     readTreaty, treatyAgreement, answerTreaty, recordDraftedTreaty, breakAgreement, settleAgreementStarts,
     DEFENCE_TYPES, defenceError, treatyReplyState, frontsOn: yes, naviesOn: yes, airOn: yes,
     hostingSharedGame: () => false, activeCampaignId: () => "test",

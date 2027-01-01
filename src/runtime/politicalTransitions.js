@@ -10,6 +10,9 @@ import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { electionAuthorityError, politicalConstitution, successionError } from "./politicalConstitution.js";
 import { supplementalElectionWindows } from "./politicalElectionCalendar.js";
 import { electionObligationOf } from "./electionSchedule.js";
+import { activeOn, emptyAuthority, scopedOfficeKey, seedOffices, unavailable } from "./politicalAuthority.js";
+import { scheduledDevelopments } from "./politicalDevelopments.js";
+import { visiblePoliticalObservation } from "./politicalVisibility.js";
 
 const offices = ["headOfState", "headOfGovernment"];
 const text = value => typeof value === "string" ? value.trim() : "";
@@ -17,13 +20,37 @@ const list = value => Array.isArray(value) ? value : [];
 const has = (value, key) => Object.hasOwn(value ?? {}, key);
 const pending = reason => ({ status: "pending", reason, operations: [], result: null });
 
-function closeOffices(actor, patch, date, { inauguration = false, changeSystem = false } = {}) {
+export function isCollectivePoliticalOffice(world, polityKey, slot) {
+  const government = world.politicalActors?.byPolity?.[polityKey]?.government;
+  const book = world.politicalAuthority;
+  const id = scopedOfficeKey(book || {}, polityKey, slot);
+  return Boolean(government?.officeDefinitions?.[slot]?.collective || book?.offices?.[id]?.collective);
+}
+
+function hasAppointmentRule(government, slot, date, polityKey, id) {
+  return list(government?.officeRules).some(rule => rule?.slot === slot && rule.trigger === "appointment"
+    && (!rule.officeId || rule.officeId === id) && (!rule.polityKey || rule.polityKey === polityKey)
+    && visiblePoliticalObservation(rule, date) && (rule.source !== "generated" || rule.accepted === true)
+    && (!rule.from || compareGameDates(rule.from, date) <= 0) && (!rule.until || compareGameDates(rule.until, date) > 0));
+}
+
+function closeOffices(actor, patch, date, { inauguration = false, changeSystem = false, retained, separate = false } = {}) {
   const prior = actor.government;
   const type = politicalSystemTypeOf(actor.politicalSystem);
   const a = prior.headOfState, b = prior.headOfGovernment;
-  const linked = sameOfficeholder(a, b);
-  const unified = linked && type === "presidential_republic"
+  const stateId = prior.officePersonIds?.headOfState || a?.id;
+  const premierId = prior.officePersonIds?.headOfGovernment || b?.id;
+  const linked = a && b && (stateId && premierId ? stateId === premierId : sameOfficeholder(a, b));
+  const unified = linked && type === "presidential_republic" && !separate
     && !(a.title && b.title && a.title !== b.title);
+  if (retained && (!linked || unified)) return "The other office is not a distinct linked title.";
+  // The continuity validator requires both dispositions for namesakes too.
+  // Repeat only the unchanged incumbent, never the supplied profile.
+  if (retained) patch[retained] = prior[retained];
+  if (inauguration && !linked && sameOfficeholder(a, b)) {
+    const unchanged = offices.find(slot => !has(patch, slot));
+    if (unchanged) patch[unchanged] = prior[unchanged];
+  }
   if (inauguration && unified && has(patch, "headOfState") && !has(patch, "headOfGovernment")) {
     patch.headOfGovernment = patch.headOfState;
   }
@@ -74,6 +101,30 @@ function cabinet(actor, proposal, patch) {
   return "";
 }
 
+// A confirmed candidate may have left their party chair since the count.
+// If a namesake remains in office, require both the certified identity and
+// an observed local tenure before consulting that former public record.
+function formerNominee(world, actor, polityKey, proposal, date) {
+  const { leader, electionId } = proposal;
+  const book = world.politicalAuthority;
+  const person = book?.people?.[leader?.id];
+  if (!person || !text(electionId) || person.id !== leader.id || person.name !== leader.name
+    || !visiblePoliticalObservation(person, date) || (person.knownFrom && compareGameDates(person.knownFrom, date) > 0)
+    || (person.deathDate && compareGameDates(person.deathDate, date) <= 0)
+    || !list(book.tenures).some(t => t.polityKey === polityKey && t.personId === person.id
+      && t.capacity === "holder" && compareGameDates(t.from, date) <= 0)) return null;
+  const current = [actor.leader, ...offices.map(slot => actor.government[slot]),
+    ...list(actor.parties).map(p => p.leader), ...list(actor.powerBlocs).map(b => b.leader)];
+  if (current.some(row => row?.id === person.id || row?.personId === person.id)) return null;
+  const kind = proposal.office === "headOfState" ? "head-of-state" : "head-of-government";
+  const certified = list(world.politicalRecords).some(row => row.polityKey === polityKey && row.kind === "election"
+    && row.status === "confirmed" && compareGameDates(row.date, date) <= 0 && row.result?.scope === "national"
+    && row.result.outcome === "held" && row.result.id === electionId && row.result.kind === kind
+    && row.result.winnerId === person.id && list(row.result.results).some(t =>
+      t.candidateId === person.id && t.candidateName === person.name));
+  return certified ? politicalOfficeholder({ leader: person }, leader) : null;
+}
+
 function officeAuthority(actor, proposal, electionConfirmed) {
   const { kind, act, office } = proposal;
   const type = politicalSystemTypeOf(actor.politicalSystem);
@@ -98,7 +149,7 @@ function officeAuthority(actor, proposal, electionConfirmed) {
 
 // A head leaving office may still chair a party or command a bloc. Only
 // dispositions for those outgoing holders belong in this transaction.
-function linkedLeadership(actor, proposal, patch, emit, result) {
+function linkedLeadership(actor, proposal, patch, emit, result, protectedOffice) {
   const outgoing = offices.filter(office => has(patch, office) && actor.government[office]
     && !sameOfficeholder(actor.government[office], patch[office])).map(office => actor.government[office]);
   for (const [field, roster, idKey, kind, op] of [
@@ -115,6 +166,7 @@ function linkedLeadership(actor, proposal, patch, emit, result) {
       const holder = entry.leader === null ? null : politicalOfficeholder(actor, entry.leader);
       if (!holder && entry.leader !== null) return "Missing or ambiguous " + kind + " leader.";
       const leader = sameOfficeholder(row.leader, holder) ? row.leader : holder;
+      if (leader !== row.leader && protectedOffice(kind + ":" + row.id)) return OFFICE_PROCEDURE;
       emit(op, { [idKey]: row.id, patch: { leader } });
       (result[field] ??= []).push({ [idKey]: row.id, leader });
     }
@@ -177,9 +229,16 @@ export function resolvePoliticalTransition(world, proposal, { date, electionConf
   if (!context) return pending("Unknown or ambiguous political actor.");
   const { actor, polityKey } = context;
   const { kind, act, scope } = proposal;
-  if (["government", "leadership", "coalition"].includes(kind) && act === "investiture"
-    && actor.government.confidenceRules && investitureConfirmed !== true) {
-    return pending("A recorded investiture vote is required.");
+  if (["government", "leadership", "coalition"].includes(kind) && act === "investiture") {
+    // A reported formal installation can stand alone under legacy law.
+    // Once votes are claimed, only a separate division can establish them.
+    if (["votes", "independents", "quorum", "quorate", "roll", "rollCall", "division",
+      "yes", "no", "abstain", "absent", "totals", "passed"].some(field => has(proposal, field))) {
+      return pending("Record the investiture division separately from the transfer of office.");
+    }
+    if (actor.government.confidenceRules && investitureConfirmed !== true) {
+      return pending("A recorded investiture vote is required.");
+    }
   }
   if (!isCanonicalGameDate(date) || (has(proposal, "date") && proposal.date !== date)) return pending("Invalid transition date.");
   if (has(proposal, "electionId") && (!text(proposal.electionId) || proposal.electionId !== confirmedElectionId)) {
@@ -228,6 +287,7 @@ export function resolvePoliticalTransition(world, proposal, { date, electionConf
     }
   } else {
     const patch = {};
+    let retained;
     if (changingSystem) {
       const type = politicalSystemTypeOf(proposal.systemType);
       const exceptional = ["coup", "revolution"].includes(act);
@@ -251,7 +311,19 @@ export function resolvePoliticalTransition(world, proposal, { date, electionConf
         result.succession = politicalConstitution(actor).succession;
         if (text(proposal.authorityId)) result.authorityId = proposal.authorityId;
       }
-      if (directOffice || !offices.includes(proposal.office) || !officeAuthority(actor, proposal, electionConfirmed)
+      // A certified winner can change only the elected office. For distinct
+      // linked titles the other field may attest continuity, never appoint
+      // somebody else or change the incumbent's profile.
+      if (directOffice && act === "inauguration" && !has(proposal, proposal.office)) {
+        const other = offices.find(slot => slot !== proposal.office);
+        const prior = actor.government[other];
+        const cited = proposal[other];
+        const id = actor.government.officePersonIds?.[other] || prior?.id;
+        if (prior && cited && sameOfficeholder(prior, cited)
+          && cited.id === id
+          && text(cited.name || cited) === text(prior.name || prior)) retained = other;
+      }
+      if ((directOffice && !retained) || !offices.includes(proposal.office) || !officeAuthority(actor, proposal, electionConfirmed)
         || membership && (proposal.office !== "headOfGovernment" || act === "resignation" || act === "inauguration")) {
         return pending("The office change has no matching national authority.");
       }
@@ -259,7 +331,8 @@ export function resolvePoliticalTransition(world, proposal, { date, electionConf
         if (proposal.leader !== null || !actor.government[proposal.office]) return pending("An explicit vacancy and occupied office are required.");
         patch[proposal.office] = null;
       } else {
-        const holder = politicalOfficeholder(actor, proposal.leader);
+        const holder = politicalOfficeholder(actor, proposal.leader)
+          || (act === "inauguration" && electionConfirmed && formerNominee(world, actor, polityKey, proposal, date));
         if (!holder) return pending("Missing or ambiguous officeholder.");
         patch[proposal.office] = holder;
       }
@@ -277,7 +350,8 @@ export function resolvePoliticalTransition(world, proposal, { date, electionConf
       }
       if (act === "investiture" && law.legislature === "none") return pending("Investiture requires a legislature.");
       if (act === "caretaker") patch.status = "caretaker";
-      else if (actor.government.status === "caretaker" && kind === "government") patch.status = null;
+      else if (actor.government.status === "caretaker" && proposal.headOfGovernment &&
+        ["appointment","formation","investiture"].includes(act)) patch.status = null;
       if (!type || type === "other" || type === "presidential_republic" && directOffice
         || act === "investiture" && !isParliamentarySystem(actor.politicalSystem)
         || act === "reshuffle" && directOffice || !actor.government.headOfGovernment && !directOffice) {
@@ -285,15 +359,27 @@ export function resolvePoliticalTransition(world, proposal, { date, electionConf
       }
     } else return pending("Unknown political decision.");
     for (const office of offices) {
-      if (!has(proposal, office)) continue;
+      if (office === retained || !has(proposal, office)) continue;
       const holder = politicalOfficeholder(actor, proposal[office]);
       if (!holder) return pending("Missing or ambiguous officeholder.");
       patch[office] = holder;
     }
+    const inauguration = act === "inauguration";
+    const separate = inauguration && (actor.government.constitution?.office === "headOfGovernment"
+      || hasAppointmentRule(actor.government, "headOfGovernment", date, polityKey,
+        scopedOfficeKey(world.politicalAuthority || {}, polityKey, "headOfGovernment")));
     const error = (membership && cabinet(actor, proposal, patch))
-      || closeOffices(actor, patch, date, { inauguration: act === "inauguration", changeSystem: changingSystem });
+      || closeOffices(actor, patch, date, { inauguration, changeSystem: changingSystem, retained, separate });
     if (error) return pending(error);
-    const missingRole = linkedLeadership(actor, proposal, patch, emit, result);
+    if (offices.some(slot => has(patch, slot) && isCollectivePoliticalOffice(world, polityKey, slot))) {
+      return pending(OFFICE_PROCEDURE);
+    }
+    const protectedOffice = slot => requiresOfficeProcedure(world, context, slot, date);
+    if (!changingSystem && act !== "inauguration" && act !== "resignation" && offices.some(slot =>
+      has(patch, slot) && !sameOfficeholder(actor.government[slot], patch[slot]) && protectedOffice(slot))) {
+      return pending(OFFICE_PROCEDURE);
+    }
+    const missingRole = linkedLeadership(actor, proposal, patch, emit, result, protectedOffice);
     if (missingRole) return pending(missingRole);
     emit("set-government", { patch });
     Object.assign(result, patch);
@@ -309,6 +395,39 @@ function decode(source) {
     if (args && typeof args === "object" && !Array.isArray(args)) return { ...args, op: text(source.op), polityKey: text(source.polityKey) };
   } catch { /* Leave a malformed independent operation to the existing validator. */ }
   return { op: source?.op, polityKey: source?.polityKey };
+}
+
+
+// Older generated turns express a single appointment as a cabinet and
+// an office write. Only consider both after the native validator admitted
+// them together. A party reshuffle or a new acting premier alone is not
+// evidence that caretaker government has ended.
+export function admittedCabinetChanges(world, settled) {
+  const cabinets = [];
+  for (const packed of settled.operations) {
+    if (packed.op !== "form-coalition") continue;
+    const context = resolvePoliticalIdentity(world,packed.polityKey);
+    if (!context) continue;
+    const {polityKey,actor} = context;
+    const before = actor.government;
+    const after = settled.world.politicalActors?.byPolity?.[polityKey]?.government;
+    if (!after?.headOfGovernment || !list(after.rulingPartyIds).length ||
+        sameOfficeholder(before.headOfGovernment, after.headOfGovernment) ||
+        !isParliamentarySystem(actor.politicalSystem)) continue;
+    const writes = settled.operations.filter(row => row.polityKey === packed.polityKey).map(decode);
+    const appointments = writes.filter(row => row.op === "replace-leader" && row.office === "headOfGovernment"
+      || row.op === "set-government" && has(row.patch,"headOfGovernment"));
+    if (appointments.length !== 1 || writes.filter(row => row.op === "form-coalition").length !== 1 ||
+        writes.some(row => row.op === "set-government" && has(row.patch,"status")) ||
+        settled.refused.some(row => row.polityKey === polityKey || row.source?.polityKey === packed.polityKey)) continue;
+    const holder = after.headOfGovernment;
+    if (holder.acting || holder.interim || ["acting","interim","caretaker","regent"].includes(holder.capacity)) continue;
+    const release = before.status === "caretaker" && after.status === "caretaker";
+    if (!release && after.status && after.status !== "active") continue;
+    cabinets.push({polityKey,release,result:{act:"formation",headOfGovernment:holder,
+      rulingPartyIds:list(after.rulingPartyIds),coalitionPartyIds:list(after.coalitionPartyIds)}});
+  }
+  return cabinets;
 }
 
 function governmentOperation(op) {
@@ -327,12 +446,63 @@ function preview(world, rows, date) {
   return trial;
 }
 
+export const OFFICE_PROCEDURE = "The office requires a separate decision under its governing rule.";
+
+// A declaration alone cannot decide a pending selection or end temporary
+// authority. Dated office procedures and verified scripted acts are distinct.
+function requiresOfficeProcedure(world, context, slot, date) {
+  if (!context || !slot || !isCanonicalGameDate(date)) return false;
+  const { actor, polityKey } = context;
+  const government = actor.government;
+  const book = world.politicalAuthority;
+  const id = scopedOfficeKey(book || {}, polityKey, slot);
+  if (isCollectivePoliticalOffice(world, polityKey, slot)
+    || hasAppointmentRule(government, slot, date, polityKey, id)) return true;
+  // Settlement can precede this day's clock. A raw write must not move
+  // the incumbent out of the way before a verified life event reaches them.
+  const due = scheduledDevelopments(world, date, date).filter(row =>
+    (["death", "detention", "incapacity"].includes(row.kind)
+      || (row.polityKey === polityKey && row.slot === slot && ["resignation", "abdication"].includes(row.kind)))
+    && list(row.requires).every(key => book?.decisions?.[key]?.status === "confirmed"));
+  if (due.length) {
+    const ledger = book?.offices?.[id] ? book : emptyAuthority();
+    if (ledger !== book) seedOffices(ledger, world, polityKey, date);
+    if (ledger.tenures.some(t => t.officeId === id && t.capacity === "holder" && activeOn(t, date)
+      && due.some(row => row.personId === t.personId))) return true;
+  }
+  if (!book?.offices?.[id]) return false;
+  if (list(book.obligations).some(job => job.officeId === id && compareGameDates(job.date, date) <= 0
+    && (!job.closed || compareGameDates(job.closed, date) > 0))) return true;
+  return list(book.tenures).some(t => t.officeId === id && (activeOn(t, date) || (!t.end && t.until === date))
+    && (t.capacity === "acting" || t.capacity === "regent"
+      || (t.capacity === "holder" && (t.until || t.territory || (t.from === date && t.basis !== "opening")
+        || list(book.offices[id].powers).some(power => !list(t.powers).includes(power))
+        || unavailable(book, t.personId, date)))));
+}
+
+function organizationOffice(op, actor) {
+  const change = (kind, token) => {
+    const member = actor && politicalMember(actor, token, kind);
+    return kind + ":" + (member?.id || text(token));
+  };
+  if (op.op === "set-party-leader" || (op.op === "update-party" && has(op.patch, "leader")))
+    return change("party", op.partyId || op.party);
+  if (op.op === "update-power-bloc" && has(op.patch, "leader"))
+    return change("bloc", op.blocId || op.powerBlocId || op.bloc || op.powerBloc);
+  if (op.op === "create-party" && has(op.party, "leader")) return change("party", op.party.id);
+  const bloc = op.bloc || op.powerBloc;
+  if (op.op === "create-power-bloc" && has(bloc, "leader")) return change("bloc", bloc.id);
+  return "";
+}
+
 // Generated old-format batches still pass through the normal validator
 // afterwards. Only inseparable writes are held together here. Authorship is
 // supplied by the caller's exact script binding, never by event metadata.
 export const MISSING_OFFICE_ACT = "A national office or cabinet change needs its own declared act.";
 
-export function vetLegacyPoliticalOperations(world, event, { claimRows = [], isAuthored = () => false, nativeScheduledElections = false } = {}) {
+export function vetLegacyPoliticalOperations(world, event, {
+  claimRows = [], isAuthored = () => false, isLinkedRepair = () => false, nativeScheduledElections = false,
+} = {}) {
   const source = list(event?.impacts?.politicalActorOps);
   const groups = new Map(), withheld = new Map(), reused = [];
   const effectsByPolity = new Map();
@@ -353,11 +523,18 @@ export function vetLegacyPoliticalOperations(world, event, { claimRows = [], isA
       refuse(row, "Generated cabinet operations cannot replace established election rules or indirect office identifiers.");
     }
     const context = resolvePoliticalIdentity(world, packed.polityKey);
+    const op = row.operation;
+    const position = organizationOffice(op, context?.actor);
+    const officesChanged = governmentOperation(op) ? offices.filter(office => op.op === "replace-leader"
+      ? text(op.office) === office : has(op.patch, office)) : [];
+    if ((position && requiresOfficeProcedure(world, context, position, event.date))
+      || officesChanged.some(slot => requiresOfficeProcedure(world, context, slot, event.date))) {
+      refuse(row, OFFICE_PROCEDURE);
+    }
     // A missing declaration cannot turn a raw seat allocation or an office
     // patch into an election result. Typed proposals take the separate native
     // path. Preserve explicit initialisation and ordinary, declared changes.
     if (nativeScheduledElections) {
-      const op = row.operation;
       if (!text(packed.op) || !text(packed.polityKey)) {
         refuse(row,"Political operations require an exact operation and polity.");
         continue;
@@ -366,6 +543,13 @@ export function vetLegacyPoliticalOperations(world, event, { claimRows = [], isA
       if (op.op === "update-party" && has(op.patch,"support") ||
           op.op === "create-party" && has(op.party?.support,"basis")) {
         refuse(row,"A generated party edit cannot certify a poll or native support estimate.");
+      }
+      if (position && !effects.has("parties") && !effects.has("party-leadership") && !effects.has("leadership")) {
+        // The caller can bind an exact correction to an established act. This
+        // answers only the declaration check, never the mandate or seat checks.
+        const repair = ["set-party-leader", "update-party", "update-power-bloc"].includes(op.op)
+          && isLinkedRepair(packed) === true;
+        if (!repair) refuse(row, "A party or bloc leader change needs its own declared act.");
       }
       const initialization = !context?.actor?.parties?.length && effects.has("parties");
       if (op.op === "update-party" && has(op.patch,"seats") ||
@@ -376,8 +560,6 @@ export function vetLegacyPoliticalOperations(world, event, { claimRows = [], isA
         refuse(row,"Seat changes need a certified return or an explicit party transition.");
       }
       if (governmentOperation(op)) {
-        const officesChanged = offices.filter(office => op.op === "replace-leader"
-          ? text(op.office) === office : has(op.patch,office));
         const officeClaim = office => effects.has("leadership") ||
           effects.has(office === "headOfState" ? "head-of-state" : "head-of-government");
         const cabinet = effects.has("government") || effects.has("coalition");

@@ -1080,7 +1080,7 @@ const politicalActorLookup = (context, polity) => {
   const level = isSimulationAudience(context.audience) || ownAudience
     ? POLITICAL_KNOWLEDGE_LEVELS.GM
     : POLITICAL_KNOWLEDGE_LEVELS.PUBLIC;
-  const view = buildPoliticalKnowledgeView(context.world, actorName, { level });
+  const view = buildPoliticalKnowledgeView(context.world, actorName, { level, asOf:context.gameDate || undefined });
   if (!view) return { error: `No readable Political Actor state found for "${requested}".` };
   return {
     polity: actorName,

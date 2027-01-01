@@ -159,12 +159,13 @@ const warRecord = (eventId, actors, opponents) => ({
   note: "Baltic War",
 });
 
-test("the world declaring war for the player's country is marked to be withheld", () => {
+test("a declaration of war for the player without orders is withheld in solo play", () => {
   const war = latviaEvent("Latvia Declares War on Russia", "Latvia declares war on Russia.");
   const screened = screenLatvia([war], { warUpdates: [warRecord(war.id, ["Republic of Latvia"], ["Russian Federation"])] });
   assert.deepEqual(wouldWithhold(screened), ["player-fresh-sovereign-choice-without-authority"]);
-  assert.equal(screened.events.length, 1, "logged only, so the event stays");
-  assert.deepEqual(screened.dropped, []);
+  assert.equal(screened.events.length, 0);
+  assert.equal(screened.dropped.length, 1);
+  assert.equal(screened.dropped[0].route, "PLAYER_AGENCY_AUTHORITY");
   // Without the record nothing the event carries says Latvia chose it: its
   // words alone never decide that.
   assert.deepEqual(wouldWithhold(screenLatvia([war])), []);
@@ -241,10 +242,8 @@ test("an event citing a queued order is not marked even when it overreaches the 
   assert.deepEqual(wouldWithhold(screened), []);
 });
 
-// A message counts by who wrote it to whom: the player wrote to every other
-// party of the treaty the event starts. What it said is the model's to have
-// read when it wrote the treaty; no word of it is compared with the event's.
-test("the player's own message to the other party authorizes the treaty it agreed, in any language", () => {
+// Wording and contact history cannot establish a signature.
+test("a message to the other party cannot sign a treaty in any language", () => {
   const chatWith = (country, text) => [{
     id: "chat-estonia",
     countries: [{ name: country }],
@@ -258,10 +257,14 @@ test("the player's own message to the other party authorizes the treaty it agree
     const agreementUpdates = [pactRecord(treaty.id, ["Republic of Latvia", "Republic of Estonia"])];
     assert.equal(wouldWithhold(screenLatvia([treaty], { agreementUpdates })).length, 1, "without the chat nothing authorizes it");
     const screened = screenLatvia([treaty], { chats: chatWith("Republic of Estonia", words), agreementUpdates });
-    assert.equal(screened.events.length, 1);
-    assert.equal(screened.events[0].agency.authority, "player-commitment", title);
-    assert.equal(screened.events[0].agency.authorityRef, "msg-latvia", title);
-    assert.deepEqual(screened.playerVerdicts, []);
+    assert.equal(screened.events.length, 0, title);
+    assert.equal(screened.dropped[0].route, "PLAYER_AGENCY_AUTHORITY");
+    assert.deepEqual(wouldWithhold(screened), ["joint-player-sovereign-choice-without-authority"]);
+    const ordered = screenLatvia([{ ...treaty, impacts: { actionIds: ["sign"] } }], {
+      actions: [{ id: "sign", status: "planned", participants: ["Republic of Estonia"] }], agreementUpdates,
+    });
+    assert.equal(ordered.events[0].agency.authority, "player-order");
+    assert.equal(ordered.events[0].agency.authorityRef, "sign");
     // Written to someone else, it is no word to Estonia.
     const elsewhere = screenLatvia([treaty], { chats: chatWith("Russian Federation", words), agreementUpdates });
     assert.equal(wouldWithhold(elsewhere).length, 1, title);
@@ -299,7 +302,8 @@ test("a treaty's agreement record makes the player a signatory even when another
     agreementUpdates: [pactRecord(pact.id, ["Republic of Estonia", "Republic of Latvia"])],
   });
   assert.deepEqual(wouldWithhold(screened), ["joint-player-sovereign-choice-without-authority"]);
-  assert.equal(screened.events.length, 1);
+  assert.equal(screened.events.length, 0);
+  assert.equal(screened.dropped[0].route, "PLAYER_AGENCY_AUTHORITY");
 });
 
 test("a treaty between two other states names both as sovereign actors and no one else", () => {
@@ -542,7 +546,9 @@ test("no word list reads an event for the war, and the skip is told the rules in
   assert.ok(!gameplay.includes("filterStorylineUpdatesAfterIntegrityScreen"));
   const segment = gameplay.slice(gameplay.indexOf("const screenSegmentPayload = "), gameplay.indexOf("const selectBreadthRepairContext = "));
   assert.ok(segment.length > 0 && !segment.includes("frontOrders: payload?.frontOrders"), "the screen is not handed the orders");
-  assert.match(segment, /payload\.storylineUpdates = normalizeArray\(decodedStorylineUpdates\);/);
+  // Storylines from an unauthorized decision cannot pass straight through.
+  assert.match(segment, /admitSovereignUpdates\(\{[^}]*storylineUpdates: decodedStorylineUpdates/);
+  assert.match(segment, /Object\.assign\(payload, admission\.payload\);[\s\S]*payload\.storylineUpdates = normalizeArray\(payload\.storylineUpdates\);/);
   assert.match(gameplay, /A polity at peace does not live under war conditions — rationing, war taxes, mobilisation — because others are fighting, unless the war reaches it through something concrete/);
   assert.match(gameplay, /or one that reports a meeting, a review or a statement with no outcome, or patrols, exchanges of fire or a state of readiness that changed nothing\./);
 });

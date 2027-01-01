@@ -1,5 +1,5 @@
 /*! Open Historia - one bounded pre-admission consequence correction per turn. */
-import { IDEOLOGY_CLASSIFICATION_REQUIRED, validIdeologyClassification, PARTY_SPLIT_SEATS_REQUIRED, PARTY_REORGANIZATION_SEATS_REQUIRED, HELD_LEGISLATIVE_RESULT_REQUIRED, POLITICAL_CLAIM_REPAIR_TOOL, collectPoliticalClaimRepairTargets, collectElectionResolutionGaps, completeGeneratedElectionReason, settleGeneratedPoliticalEvent, applyPoliticalClaimRepairWireResponse } from "./politicalClaimRepair.js";
+import { bindLinkedRepair, IDEOLOGY_CLASSIFICATION_REQUIRED, validIdeologyClassification, PARTY_SPLIT_SEATS_REQUIRED, PARTY_REORGANIZATION_SEATS_REQUIRED, HELD_LEGISLATIVE_RESULT_REQUIRED, POLITICAL_CLAIM_REPAIR_TOOL, collectPoliticalClaimRepairTargets, collectElectionResolutionGaps, completeGeneratedElectionReason, settleGeneratedPoliticalEvent, applyPoliticalClaimRepairWireResponse } from "./politicalClaimRepair.js";
 import { politicalCompletenessRowsForEvent, politicalImpactCompletenessIssues, declaredPoliticalClaimRows } from "./politicalImpactCompleteness.js";
 import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { getPoliticalProfile, politicalPartyMatches, politicalPowerBlocMatches } from "../../runtime/politicalActors.js";
@@ -445,7 +445,7 @@ export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindi
       ...(partyReorganization?{partyReorganization}:{}),
       ...(ideologyChange?{ideologyChange}:{}),
       ...(referenceOnly?{referenceOnly}:{}),
-      actors:[...new Set([...target.allowedPolities,...(heldLegislativeResult?[heldLegislativeResult.polityKey]:[]),...(partySplit?[partySplit.polityKey]:[]),...(partyReorganization?[partyReorganization.polityKey]:[]),...(ideologyChange?[ideologyChange.polityKey]:[]),...(referenceOnly?[referenceOnly.polityKey]:[])])].map(polity=>readPoliticalReferencePage(renamed,polity,{maxChars:5000}))};
+      actors:[...new Set([...target.allowedPolities,...(heldLegislativeResult?[heldLegislativeResult.polityKey]:[]),...(partySplit?[partySplit.polityKey]:[]),...(partyReorganization?[partyReorganization.polityKey]:[]),...(ideologyChange?[ideologyChange.polityKey]:[]),...(referenceOnly?[referenceOnly.polityKey]:[])])].map(polity=>readPoliticalReferencePage(renamed,polity,{maxChars:5000,asOf:event.date}))};
     if(JSON.stringify([...blocks,...profileBlocks,block]).length>maxMessage-1000)continue;
     targets.push({eventId:event.id,eventNumber:index+1});blocks.push(block);
   }
@@ -1138,6 +1138,7 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
       reject("Correction would invalidate an independently admitted later operation.");continue;
     }
     event.impacts={...event.impacts,politicalActorOps:opsOf(corrected)};
+    bindLinkedRepair(corrected,event);
     for(const partyId of optionalProfileRefusals)rejected.push({eventId:event.id,reason:"Unsupported optional successor profile withheld for "+partyId+"; conserved seat transaction retained."});
     next=verified.world;result.applied++;
   }

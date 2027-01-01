@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { emptyAuthority, officeKey, seedOffices } from "../../runtime/politicalAuthority.js";
 
 import {
   buildDiplomaticPoliticalContext,
@@ -189,8 +190,58 @@ test("latest Beta leader prompt attaches the Phase009C political bridge without 
   assert.match(mainSource, /const politicalDecision = buildDiplomaticPoliticalContext\(\{/);
   assert.match(mainSource, /world: worldData/);
   assert.match(mainSource, /speakingAs: speaker/);
+  assert.match(mainSource, /buildDiplomaticPoliticalContext\(\{[^}]*authorityWorld: seen\.world/);
+  assert.match(mainSource, /buildDiplomaticPoliticalContext\(\{[^}]*asOf: gameData\?\.gameDate/);
   assert.match(mainSource, /playerCountry: playerCountry \|\| gameData\?\.country/);
   assert.doesNotMatch(mainSource, /decisionFocusText/);
   assert.match(mainSource, /\$\{rendered\}\$\{politicalSection\}\$\{espionage\}/);
   assert.doesNotMatch(mainSource, /institutionSection/);
+});
+
+test("delegation expires at the conversation date, independently of legal title and party office", () => {
+  const world = makeWorld();
+  const speakingAs = "Speaker Republic", playerCountry = "Player State";
+  const actor = world.politicalActors.byPolity[speakingAs];
+  const slot = "headOfGovernment", from = "1942-06-01", until = "1942-07-01";
+  actor.government[slot] = { id: "p", name: "Premier Delta" };
+  actor.parties[0].leader = { id: "chair", name: "Party Chair" };
+  world.politicalSimulation = { lastProcessedDate: from };
+  const book = world.politicalAuthority = emptyAuthority();
+  seedOffices(book, world, speakingAs, from);
+  book.people.p.absences = [{ kind: "absence", from, until }];
+  book.people.d = { id: "d", name: "Envoy River" };
+  book.tenures.push({ id: "temporary", officeId: officeKey(speakingAs, slot), slot,
+    polityKey: speakingAs, personId: "d", capacity: "acting", powers: ["speech"], from, until });
+  const before = structuredClone(world);
+  const read = asOf => buildDiplomaticPoliticalContext({ world, speakingAs, playerCountry, asOf });
+  const during = read("1942-06-30");
+  assert.match(during.text, /No nationwide negotiating mandate/);
+  assert.match(during.text, /Envoy River acting \(speech\) expires 1942-07-01/);
+  assert.match(during.text, /Premier Delta holder .*suspended/);
+  assert.doesNotMatch(during.context.political.foreignAffairs.join(" "), /Party Chair|ratification/i);
+  const after = read(until);
+  assert.doesNotMatch(after.text, /Envoy River|SECRET PLAYER/);
+  assert.match(after.text, /Premier Delta holder \(speech, diplomacy\)/);
+  assert.match(after.text, /Binding steps still need actual consent/);
+  assert.deepEqual(world, before);
+});
+
+test("diplomacy follows a new government's aims while retaining the existing bilateral agreement", () => {
+  const world = makeWorld(), speakingAs = "Speaker Republic", playerCountry = "Player State";
+  const actor = world.politicalActors.byPolity[speakingAs];
+  actor.parties[0].publicForeignPolicy = ["Keep the strait closed"];
+  actor.parties.push({ id: "ports", name: "Port Union", goals: ["Reopen ports"],
+    publicForeignPolicy: ["Offer joint inspections"], privateGoal: "Internal".repeat(30) });
+  world.agreements = [{ id: "trade", title: "Transit Accord", status: "active", type: "trade",
+    parties: [speakingAs, playerCountry] }];
+  const read = () => buildDiplomaticPoliticalContext({ world, speakingAs, playerCountry, asOf: "1942-06-01" });
+  assert.match(read().text, /Governing Civic Coalition - public foreign policy: Keep the strait closed/);
+  actor.government.rulingPartyIds = ["ports"];
+  const { text, context } = read();
+  assert.match(text, /Governing Port Union - public foreign policy: Offer joint inspections/);
+  assert.match(text, /Port Union - priority: Reopen ports/);
+  assert.doesNotMatch(text, /Governing Civic Coalition|SECRET PLAYER/);
+  assert.match(text, /agreement Transit Accord/);
+  assert.ok(text.indexOf("Offer joint inspections") < text.indexOf("Preserve alliance cohesion"));
+  assert.ok(context.text.length <= DIPLOMATIC_POLITICAL_DECISION_MAX_CHARS);
 });

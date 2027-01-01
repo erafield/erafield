@@ -140,19 +140,20 @@ test("malformed sovereign rows are rejected instead of disappearing during norma
 test("joint sovereign action remains valid when the player participant has exact prior authority", () => {
   const candidate = event({
     title: "Baltic Governments Hold Previously Agreed Meeting",
+    impacts: { ...baseImpacts(), actionIds: ["meeting"] },
     agency: agency({
       principal: "Republic of Estonia",
       sovereignPolity: "Republic of Estonia",
       sovereignActors: [
         { polity: "Republic of Estonia", authority: "autonomous", authorityRef: "" },
-        { polity: "Republic of Latvia", authority: "player-commitment", authorityRef: "msg-player-commit" },
+        { polity: "Republic of Latvia", authority: "player-order", authorityRef: "meeting" },
         { polity: "Republic of Lithuania", authority: "autonomous", authorityRef: "" },
       ],
     }),
   });
 
   assert.equal(
-    playerAgencyViolationReason(candidate, { world, gameCountry: game.country, actions: [], chats }),
+    playerAgencyViolationReason(candidate, { world, gameCountry: game.country, actions: [{ id: "meeting", status: "planned" }], chats }),
     "",
   );
 });
@@ -315,16 +316,16 @@ test("politicalActorOps may encode a fresh human sovereign-policy choice when bo
   );
 });
 
-test("player-commitment requires an exact existing player-authored diplomatic message id", () => {
-  const allowed = event({
+test("neither an exact player message nor a foreign message licenses a new commitment", () => {
+  const claimed = event({
     agency: agency({ authority: "player-commitment", authorityRef: "msg-player-commit" }),
   });
-  assert.equal(playerAgencyViolationReason(allowed, { world, gameCountry: game.country, actions: [], chats }), "");
+  assert.match(playerAgencyViolationReason(claimed, { world, gameCountry: game.country, actions: [], chats }), /player-authored diplomatic message/i);
 
   const foreignMessage = event({
     agency: agency({ authority: "player-commitment", authorityRef: "msg-russia" }),
   });
-  assert.match(playerAgencyViolationReason(foreignMessage, { world, gameCountry: game.country, actions: [], chats }), /does not match an existing player-authored diplomatic message/i);
+  assert.match(playerAgencyViolationReason(foreignMessage, { world, gameCountry: game.country, actions: [], chats }), /player-authored diplomatic message/i);
 });
 
 test("canonical-process may produce an already-authorized consequence, but cannot mint fresh sovereign discretion", () => {

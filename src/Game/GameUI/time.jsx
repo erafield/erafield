@@ -36,7 +36,7 @@ import { AGENT_BUTTON_STYLE } from "./agentWaitingNotice.jsx";
 import { planHistoryJump } from "../AI/historyJump.js";
 import { getActiveWorldDirection, getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
-import { politicalReaderEvents } from "../AI/politicalReportStatus.js";
+import { politicalReaderEvents, reportEvidence } from "../AI/politicalReportStatus.js";
 import { politicalFailureKind, politicalFailureNotice } from "../AI/politicalReportRecovery.js";
 import { uiString } from "../../runtime/translator.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
@@ -53,6 +53,7 @@ import { isAuthoredEvent } from "../../runtime/translationRules.js";
 import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
+import { useVisibleSeat } from "./useVisibleSeat.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
 import { getLibraryState, useLibraryState } from "../../runtime/library.js";
@@ -766,6 +767,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     const toggleMapChanges = () => (heldAbove ? onToggleMapChanges() : setOwnMapChanges((open) => !open));
     const politicalNotice = event.politicalOutcomeIncomplete ? politicalFailureNotice(event) : "";
     const politicalIssue = politicalNotice ? politicalFailureKind(event) : "";
+    const evidence = isAuthoredEvent(event) ? "" : reportEvidence(event);
     // The AI writes its events in the player's language: the interface
     // translator leaves them alone. A scenario's own events are content, and
     // are translated (runtime/translator.js).
@@ -813,6 +815,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
+        {evidence && <MetricPill tone="default">{
+            evidence === "office" ? uiString("Appointment unconfirmed") :
+            <span title={uiString("No player order is linked to this report. It does not confirm a new commitment.")}>{uiString("Reported only")}</span>}</MetricPill>}
         {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">{
             politicalIssue === "office" ? uiString("Appointment unconfirmed") :
             politicalIssue === "strategy" ? uiString("Strategy update unconfirmed") : uiString("Political outcome incomplete")}</MetricPill>}
@@ -3634,6 +3639,8 @@ const DateWidget = ({
         || playerCountryCode)
     : "";
 
+    const countryLabel = useVisibleSeat(isMobile || !PRIVATE_BUILD ? playerCountryCode : null, worldState, playerCountry);
+
     // Keeps the diagnostics log's header — and the in-game date stamped on every
     // entry it records from here on — in step with the campaign. This component
     // owns the game bundle, so it is the only place that knows all four of these
@@ -4207,7 +4214,7 @@ const DateWidget = ({
         {PRIVATE_BUILD ? (
         <div className="ef-timeline-strip ef-engraved" style={{ ...widgetSurface, ...privateTimelineDock, top: privateTimelineTop, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "var(--ef-hud-timeline-width, 29rem)", height: isMobile ? "3.2rem" : "var(--ef-top-hud-height)" }}>
             <CountryStack className="ef-timeline-date" {...(countryButton ? { type: "button", onClick: onToggleCountry, "aria-expanded": countryOpen } : null)}>
-                {isMobile && playerCountry && <span className="ef-timeline-country">{playerCountry}</span>}
+                {isMobile && playerCountry && <span className="ef-timeline-country">{countryLabel}</span>}
                 <span className="ef-date-line"><AtlasIcon name="calendar"/><span>{displayDate}</span></span>
             </CountryStack>
             <button type="button" className="ef-button" aria-expanded={openPanel === "history"} onClick={() => togglePanel("history")}>{!isMobile&&<AtlasIcon name="event"/>}Events</button>
@@ -4286,7 +4293,7 @@ const DateWidget = ({
                 ...(stackCountry ? { maxWidth: "100%" } : null),
             }}
             >
-            {playerCountry}
+            {countryLabel}
             </span>
             <span style={{ color: "rgba(255,255,255,0.94)", flexShrink: 0, fontSize: isMobile ? "0.82rem" : "0.95rem", letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
             {displayDate}

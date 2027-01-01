@@ -116,3 +116,53 @@ test("dated evidence cannot change support at monthly ticks before it exists", (
   assert.ok(early.responseOperations.length>0);
   assert.ok(early.pressurePatchesByPolity.A.issues.reform.salience<14);
 });
+
+test("public pressure requires accepted dated evidence before and after a save", async () => {
+  const opening = world();
+  const advance = events => advancePoliticalBackgroundSimulation({
+    world:opening,previousWorld:opening,round:3,fromDate:"2026-01-01",toDate:"2026-02-01",events,backgroundAdvance,
+  });
+  const control = await advance([]);
+  for (const flags of [
+    {private:true},{hidden:true},{stale:true},{historyEvidenceExcluded:true},{secret:true},{classified:true},
+    {visibility:"private"},{secrecy:"restricted"},{audience:["A"]},{audience:null},{audience:"A"},
+    {accepted:false},{public:false},{draft:true},{status:"draft"},{status:" Proposed "},{status:"REJECTED"},
+  ]) {
+    const source = {...event(),...flags};
+    assert.ok(validateEventPressure(source,opening).error,JSON.stringify(flags));
+    const saved = normalizeEvents([source]);
+    assert.deepEqual(saved[0].impacts.politicalPressureSignals,[]);
+    for (const events of [[source],saved]) {
+      const result = await advance(events);
+      assert.equal(result.eventSignalPolities,0);
+      assert.deepEqual(result.world,control.world);
+    }
+  }
+});
+
+test("an unresolved party proposal does not hide an independent public protest", async () => {
+  const {resolveGovernmentDecision} = await import("./politicalDecisionRecords.js");
+  const source = {...event(),politicalOutcomeIncomplete:true,agency:{
+    principal:"A",principalKind:"polity",sovereignPolity:"A",authority:"player-order",authorityRef:"measure",
+  }};
+  source.impacts.actionIds = ["measure"];
+  const proposal = {kind:"decision",decisionType:"programme",scope:"national",disposition:"enacted",
+    name:"rural credit fund",polityKey:"A",actionId:"measure"};
+  const decision = resolveGovernmentDecision(world(),proposal,{event:source,date:source.date,game:{country:"A"},
+    actions:[{id:"measure",status:"planned",text:"Create a rural credit fund."}]});
+  assert.equal(decision.status,"confirmed");
+  source.politicalOutcomes = [
+    {id:"notice",kind:"reaction",polityKey:"A",date:source.date,status:"pending",reason:"Identify the actor."},
+    {...decision,kind:"decision",polityKey:"A",date:source.date,actionId:"measure",eventId:source.id},
+  ];
+  const [saved] = normalizeEvents(normalizeEvents([source]));
+  assert.deepEqual(saved.impacts.politicalPressureSignals,[row]);
+  assert.ok(saved.politicalOutcomes.some(p=>p.id===decision.id && p.status==="confirmed"));
+  assert.ok(saved.politicalOutcomes.some(p=>p.id==="notice" && p.status==="pending"));
+  const opening = world();
+  const result = await advancePoliticalBackgroundSimulation({
+    world:opening,previousWorld:opening,round:3,fromDate:"2026-01-01",toDate:"2026-02-01",events:[saved],backgroundAdvance,
+  });
+  assert.equal(result.eventSignalPolities,1);
+  assert.ok(pressure(result).salience>0);
+});

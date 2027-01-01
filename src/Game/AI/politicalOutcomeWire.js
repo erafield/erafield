@@ -1,4 +1,5 @@
 /*! erafield - structured political proposals for a dated event. AGPL-3.0-or-later. */
+import { developmentGuide,authorityBrief } from "./politicalDevelopmentWire.js";
 import { planPoliticalElections } from "../../runtime/politicalElectionCalendar.js";
 import { politicalRulesBrief } from "./politicalFollowThrough.js";
 import { campaignBrief } from "../../runtime/politicalCampaign.js";
@@ -38,6 +39,15 @@ export function readPoliticalProposals(input) {
   if (object(rows)) rows = [rows];
   if (!Array.isArray(rows) || rows.length > 12) return [invalid];
   return rows.map(row => {
+    // Older, compact replies put the power check directly in kind.
+    // Normalize just this complete read-only request. The dated resolver
+    // must still verify the person, jurisdiction, office and power.
+    if (object(row) && row.kind==="exercise" && validShape(row) && Object.keys(row).length===5 &&
+        ["personId","polityKey","power","slot"].every(k=>text(row[k]) && row[k].length<=180))
+      return {...row,kind:"development",development:"exercise"};
+    if (object(row) && validShape(row) && Object.hasOwn(row,"development") &&
+        (!Object.hasOwn(row,"kind") || row.kind==="development") && text(row.polityKey) && row.polityKey.length<=180)
+      return {...row,kind:"development",polityKey:row.polityKey.trim()};
     if (!object(row) || !validShape(row) || !kinds.has(row.kind) ||
       !text(row.polityKey) || row.polityKey.length > 180 ||
       ["operations","politicalActorOps","impacts","agency","result","status","confirmed","eventId"].some(k => Object.hasOwn(row,k))) return invalid;
@@ -51,6 +61,41 @@ export function readPoliticalProposals(input) {
 // A provider cannot supply this transient key on the wire.
 const rejectedBallot = Symbol("rejectedBallot");
 export const rejectedBallotType = event => event?.[rejectedBallot];
+
+// A rejected, unaddressed submission can explain what could not be
+// verified. This tag has no event-field spelling and never carries an
+// outcome, country, date, name, reason or raw text into the saved record.
+const rejectedTopic = Symbol("rejectedPoliticalTopic");
+export const rejectedPoliticalTopic = event => event?.[rejectedTopic];
+function diagnosticTopic(raw, event) {
+  let batch;
+  try { batch = JSON.parse(raw); } catch { return; }
+  if (!Array.isArray(batch) || batch.length !== 1) return;
+  const [p] = batch;
+  // A string wrapped inside a batch is never a decision. A single
+  // public national submission may identify the nature of the refusal.
+  if (typeof p === "string" && list(event.concerns).length === 1) {
+    let claim;
+    try { claim = JSON.parse(p); } catch { return; }
+    if (object(claim) && validShape(claim) && claim.kind === "decision" &&
+        claim.polityKey === event.concerns[0] && claim.scope === "national" &&
+        claim.disposition === "enacted" && ["programme","policy"].includes(claim.decisionType) &&
+        text(claim.name) && text(claim.actionId) && Object.keys(claim).length === 7) return "measure";
+    return;
+  }
+  if (!object(p) || !validShape(p) || !text(p.electionId) || !isPublicPoliticalEvidence(p)) return;
+  const only = fields => Object.keys(p).every(k => fields.includes(k));
+  if (p.kind === "campaign" && text(p.act) && list(p.partyIds).length &&
+      only(["kind","electionId","partyIds","short","summary","act"])) return "campaign";
+  if (p.kind !== "election") return;
+  if (p.outcome === "deferred" && only(["kind","electionId","electionKind","scope","outcome","reason","nextElection"]) &&
+      (!object(p.nextElection) || isPublicPoliticalEvidence(p.nextElection))) return "defer";
+  if (p.complete === true && p.scope === "national" && p.electionKind === "legislative" &&
+      only(["kind","electionId","electionKind","complete","scope","results","totalVotes"]) &&
+      list(p.results).length && p.results.every(r => object(r) && Object.keys(r).length === 2 &&
+        text(r.partyId) && Number.isSafeInteger(r.seats) && r.seats >= 0)) return "counts";
+}
+
 function diagnosticCount(raw) {
   try {
     const batch = JSON.parse(raw);
@@ -76,6 +121,10 @@ function diagnosticCount(raw) {
 // can resolve competing proposals. Keep a malformed row for native settlement
 // so schema salvage cannot silently turn a failed claim into an empty event.
 export function normalizePoliticalProposalField(event, source) {
+  // Jump payloads pass through the normalizer again after validation.
+  // Preserve only our own diagnostic alongside the exact rejection token.
+  const priorTopic = source?.[rejectedTopic];
+  delete event[rejectedTopic];
   let nested = 0;
   function countWrappers(entry, depth) {
     for (const key of ["impacts", "effects", "changes"]) {
@@ -106,15 +155,23 @@ export function normalizePoliticalProposalField(event, source) {
   } else if (nested && readPoliticalProposals(raw).some(row => row.kind === "malformed")) {
     const type = diagnosticCount(raw);
     if (type) event[rejectedBallot] = type;
+    const topic = diagnosticTopic(raw,event);
+    if (topic) event[rejectedTopic] = topic;
     event.politicalProposals = rejected;
-  } else event.politicalProposals = raw;
+  } else {
+    event.politicalProposals = raw;
+    const topic = !nested && raw === rejected ? priorTopic : diagnosticTopic(raw,event);
+    if (topic) event[rejectedTopic] = topic;
+  }
 }
 
 // Keep the ordinary request self-sufficient. Explicit questions in the next
 // request are limited to unresolved facts, never whole prior event bodies.
 export const POLITICAL_PROPOSAL_GUIDANCE = [
-  "Use event.politicalProposals (a JSON array encoded as text, empty string for none) for each dated decision, parliamentary motion or transition. Each needs kind and the exact polityKey. Do not duplicate it in politicalClaims or politicalActorOps. Never fill gaps from polls or assume a cabinet.",
+  "Use event.politicalProposals (a JSON array encoded as text, empty string for none) for each dated decision, parliamentary motion or transition. Use kind and the exact polityKey except for the development shapes below. Do not duplicate it in politicalClaims or politicalActorOps. Never fill gaps from polls or assume a cabinet.",
+  developmentGuide,
   'A player programme or policy actually enacted: {"kind":"decision","polityKey":"...","actionId":"...","decisionType":"programme","scope":"national","disposition":"enacted","name":"exact phrase in the order"}. Cite the same order in impacts.actionIds. A government measure is not a party platform change. Never mark a proposal or rejection enacted.',
+  'Use decisionType bill with disposition drafted or submitted only for that completed step under the matching order. Starting work is not completing a draft. Submission never enacts a law.',
   'The native engine handles scheduled national election returns on their due dates, including overdue contests. Do not write a second story, count, winner, seat or vote numbers, new officeholder or schedule resolution for these ballots. No legacy claims or operations for them. Campaign developments and explicit scripted facts remain valid.',
   'For an evidenced delay use kind election, electionId, electionKind, outcome deferred or suspended, reason and nextElection with the same reason and kind. A deferral needs status scheduled, earliestDate and a later latestDate. Suspension needs status suspended. Never invent delays. For a previously certified winner use a separate leadership act inauguration, electionId, office and matching leader:{id,name}.',
   'For local or regional returns cite scope, kind election, electionId, electionKind, reason and complete:true only with all results. Use exact partyId and seats or recorded votes with totalVotes. Local votes never change national offices.',
@@ -166,7 +223,7 @@ export function politicalQuestions(world, {originDate, targetDate, selected = []
       subject:row.result?.subject,retryId:row.id,missing:text(row.reason).slice(0,160)});
   }
   const unresolvedDemands = politicalDynamics(world,originDate,focus);
-  const activity = [campaignBrief(world,{originDate,targetDate,focus}),politicalRulesBrief(world,[...questions.map(row=>row.polityKey),...list(focus),...list(selected).map(row=>row?.polity)])].filter(Boolean).join("\n");
+  const activity = [authorityBrief(world,focus,originDate),campaignBrief(world,{originDate,targetDate,focus}),politicalRulesBrief(world,[...questions.map(row=>row.polityKey),...list(focus),...list(selected).map(row=>row?.polity)])].filter(Boolean).join("\n");
   const notice = "The native engine handles scheduled national returns. Never duplicate them.";
   if (!questions.length && !lines.length && !unresolvedDemands.length) {
     return native.size ? [notice,activity].filter(Boolean).join("\n") : activity;

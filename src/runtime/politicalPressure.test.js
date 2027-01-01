@@ -144,3 +144,23 @@ test("signal normalization accepts compact direction values and rejects zero-inf
   assert.equal(signal.lean, -50);
   assert.equal(normalizePoliticalPressureSignal({ issue: "sovereignty", salience: 0, strain: 0 }), null);
 });
+
+test("daily pressure integration preserves canonical issue, decay and provenance semantics through reloads", async () => {
+  const {politicalPressureStepper} = await import("./politicalPressure.js");
+  const {addGameDays} = await import("./gameDates.js");
+  const structural = [
+    {issue:"cost_of_living",salience:0.27,strain:0.18,lean:100,persistence:0.78,source:{kind:"structural",id:"stats"}},
+    {issue:"cost_of_living",salience:0.17,strain:0.22,lean:-70,persistence:0.77,source:{kind:"structural",id:"supply"}},
+  ];
+  let reference;
+  const advance = politicalPressureStepper(reference,structural);
+  for (let n=1;n<=120;n++) {
+    const date = addGameDays("2015-01-01",n);
+    const pulses = n===39 ? [immigrationShock] : [];
+    const signals = structural.map(s=>({...s,source:{...s.source,date}}));
+    reference = JSON.parse(JSON.stringify(advancePoliticalPressureState(reference,{
+      months:12/365.2425,signals:signals.concat(pulses),updatedAt:date,
+    })));
+    assert.deepEqual(advance(date,pulses),reference);
+  }
+});

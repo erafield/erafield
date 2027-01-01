@@ -82,3 +82,18 @@ test("background kernel carries party-state influence movement through detached 
   assert.equal(result.responseOperations.every((op) => op.op === "set-party-influence"), true);
   assert.equal(partyStateActors.P.parties.some((party) => party.support != null), false);
 });
+
+test("the day assigned to a closing signal cannot change a vote response from an earlier tick", () => {
+  const input = {
+    actorsByPolity,days:{count:59,prefix:0,opening:{}},
+    signalsByPolity:{A:[{issue:"security",salience:60,strain:40,lean:90,persistence:0.85}]},
+    months:59*12/365.2425,updatedAt:"2014-03-01",responseTicks:1,responseRemainderMonths:59*12/365.2425-1,
+  };
+  const before = structuredClone(input);
+  const late = advancePoliticalBackgroundKernel(input);
+  assert.equal(late.pressurePatchesByPolity.A.issues.security.salience,60);
+  assert.deepEqual(late.responseOperations,[]);
+  const early = advancePoliticalBackgroundKernel({...input,days:{...input.days,opening:input.signalsByPolity}});
+  assert.ok(early.responseOperations.length>0);
+  assert.deepEqual(input,before);
+});

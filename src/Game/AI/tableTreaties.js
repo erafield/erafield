@@ -5,6 +5,8 @@ import { readTreaty, treatyAgreement } from "./treatyTalk.js";
 import { sameAgreementParties, settleAgreementStarts } from "./agreementEngine.js";
 import { hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 
+import { missingDiplomaticMandate } from "../../runtime/politicalDiplomaticAuthority.js";
+
 const clean=value=>String(value??"").trim();
 const fold=value=>clean(value).toLowerCase();
 const list=value=>Array.isArray(value)?value:[];
@@ -56,6 +58,12 @@ export const tableTreatiesWorld=(world,raw,{
     const parties=treaty.parties.map(resolve);
     if(!treaty.parties.every(name=>hasChatDiplomaticAuthority(world,name))||new Set(parties.map(fold)).size!==parties.length||!parties.every(name=>roster.has(fold(name)))){
       refuse(entry,"Treaty parties must be distinct AI governments at this table");continue;
+    }
+    const blockedParty=parties.find(party=>missingDiplomaticMandate(world,[party],date));
+    if(blockedParty){
+      refuse(entry,"Treaty withheld because a participating government lacks diplomatic authority on this date");
+      rejected.at(-1).blockedParty=blockedParty;
+      continue;
     }
     if(blocked.has("")||parties.some(name=>blocked.has(fold(name)))){
       refuse(entry,"Treaty withheld because a participating government has a refused or unanswered ballot");continue;

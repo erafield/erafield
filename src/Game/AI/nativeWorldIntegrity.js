@@ -1,4 +1,7 @@
 import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
+import { toCountryName } from "../../runtime/ownerNames.js";
+import { nameKey } from "../../../server/nameKey.js";
+import { readPoliticalProposals } from "./politicalOutcomeWire.js";
 import {
   EVENT_AGENCY_MAX_SOVEREIGN_ACTORS,
   EVENT_AGENCY_SOVEREIGN_AUTHORITIES,
@@ -9,6 +12,7 @@ import { propagateCanonicalProcessAuthorityRefs } from "./playerAgencyAuthority.
 import { institutionResolutionAuthorityIds } from "../../runtime/institutionalAuthority.js";
 import { resolveInstitutionRecord } from "../../runtime/institutions.js";
 import { compareGameDates, gameDateDayNumber } from "../../runtime/gameDates.js";
+import { foreignInitiatives } from "./politicalNationalAgency.js";
 import { domesticConstraint, politicalBehaviorIndex } from "../../runtime/politicalBehavior.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { CRISIS_STORYLINE_KINDS, storylineKindOf } from "../../runtime/storylineKinds.js";
@@ -20,7 +24,7 @@ import { CRISIS_STORYLINE_KINDS, storylineKindOf } from "../../runtime/storyline
 //   attention is concrete rather than a vague prompt sentence;
 // - derive exploration coverage from the actual returned world payload so audit bookkeeping is native;
 // - tell whose decision each event is, from what it carries, and hold a
-//   person's country to that person's own orders and messages;
+//   person's country to that person's own orders;
 // - decide whether a scheduler-deferred storyline has a material endogenous
 //   development or external trigger strong enough to re-enter this pass.
 //
@@ -961,7 +965,20 @@ export const buildNativeWorldExplorationSlate = ({
   const constraints = new Map();
   for (const [key,choice] of politicalBehaviorIndex(bundle?.world,originDate)) {
     const name = actorResolver.knownCanonical(key)?.toLowerCase();
-    if (name && choice.priority) constraints.set(name,choice);
+    // A transfer is considered below only when it matches the current
+    // government or dated office. A stale record cannot start a second review.
+    if (name && choice.priority && !choice.transfer) constraints.set(name,choice);
+  }
+  // A transfer can warrant a foreign move even when the new cabinet is
+  // stable. Give it a chance within the existing sweep, never a free event.
+  for (const [key, initiative] of foreignInitiatives(bundle?.world,originDate)) {
+    const name = actorResolver.knownCanonical(key)?.toLowerCase();
+    if (!name) continue;
+    const constraint = constraints.get(name);
+    if (constraint && constraint.priority >= 8) continue; // confidence, interim or unfinished transfer
+    constraints.set(name, { ...initiative, priority: Math.max(initiative.priority, constraint?.priority || 0),
+      reason: constraint ?
+        initiative.reason + " " + constraint.reason : initiative.reason });
   }
   // Severe strain can redirect an existing slot without publishing private
   // reasoning or turning an unobserved country into a public crisis.
@@ -975,7 +992,7 @@ export const buildNativeWorldExplorationSlate = ({
     const choice = constraints.get(row.actor.toLowerCase());
     row.weight = Math.max(row.weight,choice.priority);
     row.reasons.unshift(choice.reason);
-    row.politicalInitiative = EXPLORATION_DOMAINS[1];
+    row.politicalInitiative = EXPLORATION_DOMAINS[choice.foreign ? 0 : 1];
   }
 
   const spherePool = eligibleActorRows
@@ -1099,6 +1116,7 @@ export const buildNativeWorldExplorationSlate = ({
       deferredTopics,
       basis: basisParts.join("; "),
       ...(row.politicalInitiative && {politicalReview:true}),
+      ...(row.politicalInitiative && constraints.get(actor.toLowerCase())?.foreign && {foreignReview:true}),
       ...(row.politicalInitiative && constraints.has(actor.toLowerCase()) &&
         {publicConstraint:constraints.get(actor.toLowerCase()).reason}),
       relevance: row.weight,
@@ -1695,86 +1713,53 @@ const sanitizeNoOpRegionControlOps = (event, world) => {
 // order was settled, or stripped from the event that answered it, by what its
 // words happened to share with the event's.
 //
-// A person's country decides only on that person's word: an order of theirs
-// the event cites, or a message of theirs to every other party of what the
-// event commits them to. Which of their words agreed to what is the model's to
-// read when it writes the event; the engine checks only who spoke to whom. A
-// shared game holds this hard (screenGeneratedWorldEvents); single player
-// logs it.
+// Both solo and shared players control their own governments. Generated
+// events can cite pending orders. Sending a message never signs a treaty or
+// authorizes a new act of state. Explicit treaty and peace offers are
+// resolved by their native sign/accept routes, separately from this pass.
 //
 // An event that lists no one deciding it, cites no order, carries out no
 // mandate and belongs to no process already under way has no agency: the
 // neutral default, kept as written. Nothing is guessed for it.
 
-const currentActionRecords = (actions) => normalizeArray(actions)
-  .filter((entry) => {
-    const status = normalizeString(entry?.status).toLowerCase();
-    return !status || status === "planned";
-  })
-  .map((entry) => ({
-    id: normalizeString(entry?.id),
-    source: entry,
-  }))
-  .filter((entry) => entry.id);
+const currentActionRecords = (actions) => {
+  const seen = new Set(), duplicate = new Set(), records = [];
+  for (const source of normalizeArray(actions)) {
+    const id = normalizeString(source?.id);
+    if (!id) continue;
+    if (seen.has(id)) duplicate.add(id);
+    seen.add(id);
+    const status = normalizeString(source?.status).toLowerCase();
+    if ((!status || status === "planned") && source.resolvedRound == null) records.push({ id, source });
+  }
+  return records.filter(row => !duplicate.has(row.id));
+};
 
 const currentActionIds = (actions) => new Set(currentActionRecords(actions).map((entry) => entry.id));
 
-// The messages a human wrote, each with the governments of its conversation.
-// Speaker identity is stronger provenance than generic chat role labels: the
-// role (user/player) counts only when the transport names no speaker, and
-// never in a shared game, where several people write.
-const humanMessageRecords = (chats, resolver, humanCanonical, { roleFallback = true } = {}) => {
-  const records = [];
-  for (const chat of normalizeArray(chats)) {
-    const countries = uniqueStrings(normalizeArray(chat?.countries).map(participantName));
-    for (const message of normalizeArray(chat?.messages)) {
-      const id = normalizeString(message?.id);
-      if (!id || !normalizeString(message?.text || message?.content || message?.message)) continue;
-      const role = normalizeString(message?.role).toLowerCase();
-      const claimedActor = normalizeString(message?.polityKey || message?.code || message?.speaker);
-      const authored = claimedActor
-        ? resolver.equivalent(claimedActor, humanCanonical)
-        : roleFallback && (role === "user" || role === "player");
-      if (authored) records.push({ id, countries });
-    }
-  }
-  return records;
-};
-
-// The human polities whose sovereignty the guard protects, and what each has
-// authorized: its own queued orders and the messages it wrote. Single player
-// has one, the player, and every order is theirs. In a shared game
-// (runtime/humanPolities.js) an order counts only for the polity that gave it
-// (ownerCode, the player's when blank) and a message only for its speaker: with
-// several people writing, a bare "user" role says nothing about whose word it
-// is. The resolver must know every human (createWorldActorResolver humans).
-const humanAuthorities = ({ resolver, gameCountry = "", humanCountries = [], actions = [], chats = [] }) => {
+// Each seat controls its own planned orders. A missing owner identifies
+// the primary seat, never every human in a shared campaign.
+const humanAuthorities = ({ resolver, gameCountry = "", humanCountries = [], actions = [], canCommit }) => {
   const primary = resolver.canonical(normalizeString(gameCountry));
   const canonicals = uniqueStrings(
     [gameCountry, ...normalizeArray(humanCountries)]
       .map((name) => resolver.canonical(normalizeString(name)))
       .filter(Boolean),
   );
-  const shared = canonicals.length > 1;
   const records = currentActionRecords(actions);
-  const humans = canonicals.map((canonical) => {
-    const messages = humanMessageRecords(chats, resolver, canonical, { roleFallback: !shared });
-    return {
-      canonical,
-      actionRecords: records.filter((entry) => {
-        const owner = normalizeString(entry.source?.ownerCode);
-        return resolver.equivalent(owner || primary, canonical);
-      }),
-      messages,
-      commitmentIds: new Set(messages.map((entry) => entry.id)),
-    };
-  });
+  const humans = canonicals.map(canonical => ({
+    canonical, canCommit,
+    actionRecords: records.filter(entry => {
+      const owner = normalizeString(entry.source?.ownerCode);
+      return resolver.equivalent(owner || primary, canonical);
+    }),
+  }));
   // The human a polity name stands for, or null for everyone else.
   const find = (polity) => {
     const canonical = resolver.canonical(normalizeString(polity));
     return canonical ? humans.find((human) => resolver.equivalent(canonical, human.canonical)) || null : null;
   };
-  return { primary, humans, shared, find };
+  return { primary, humans, find };
 };
 
 // The other humans of a shared game, for createWorldActorResolver.
@@ -1928,53 +1913,328 @@ const recordsOfEvent = (candidate, event, eventIndex) => {
 };
 
 // A war record that makes its actors choose: they start the war or join it.
-const WAR_CHOICE_OPS = new Set(["start", "join-a", "join-b"]);
+const WAR_CHOICE_OPS = new Set(["start", "join", "join-a", "join-b"]);
 
-// Who decided the event: the polities it lists as deciding it, the parties of
-// an agreement it starts, the side that starts or joins a war by it, and a
-// government whose own strategy or disposition it rewrites. A relation's
-// parties are not (a sanction's target is one), nor is the side a war is
-// started against.
-const choosersOf = (event, records, resolver) => uniqueStrings([
+// The parties of a changing relation or the side a war starts against
+// can be targets. Neither is evidence of their own choice.
+const existingAgreement = (row, world) => normalizeArray(world?.agreements)
+  .find(a => a?.id && a.id === row?.id);
+
+// A new agreement, a change to its substance, and a named party breaking
+// one exercise discretion. The passage of time, foreign withdrawal and
+// unchanged standing obligations do not give a new instruction to a human.
+const agreementChoices = (row, world, resolver) => {
+  const op = normalizeString(row?.op).toLowerCase();
+  const parties = normalizeArray(row?.parties);
+  if (op === "start") return parties;
+  const prior = existingAgreement(row, world);
+  if (!prior) return op === "break" ? parties.slice(0, 1) : [];
+  const old = normalizeArray(prior?.parties);
+  const membership = op !== "break" && parties.length && (parties.length !== old.length ||
+    (prior.type === "guarantee"
+      ? parties.some((p, index) => !resolver.equivalent(p, old[index]))
+      : old.some(p => !parties.some(name => resolver.equivalent(p, name)))));
+  const terms = normalizeString(row?.terms);
+  const type = normalizeString(row?.type);
+  if (membership || (terms && terms !== normalizeString(prior?.terms)) ||
+      (type && type !== "other" && type !== prior?.type) ||
+      (row?.effects && prior?.effectsApplied !== true && JSON.stringify(row.effects) !== JSON.stringify(prior?.effects))) {
+    return uniqueStrings([...old, ...parties]);
+  }
+  return op === "break" ? parties.slice(0, 1) : [];
+};
+
+const warChoices = row => WAR_CHOICE_OPS.has(normalizeString(row?.op).toLowerCase())
+  ? normalizeArray(row.actors) : [];
+
+const choosersOf = (event, records, resolver, world) => uniqueStrings([
   ...actorPolities(event, resolver),
-  ...records.agreements
-    .filter((record) => normalizeString(record?.op).toLowerCase() === "start")
-    .flatMap((record) => normalizeArray(record?.parties)),
-  ...records.wars
-    .filter((record) => WAR_CHOICE_OPS.has(normalizeString(record?.op).toLowerCase()))
-    .flatMap((record) => normalizeArray(record?.actors)),
+  ...records.agreements.flatMap(row => agreementChoices(row, world, resolver)),
+  ...records.wars.flatMap(warChoices),
   ...politicalChoiceTargets(event, resolver),
 ].map((name) => resolver.knownCanonical(normalizeString(name))).filter(Boolean));
 
-// Everyone the event commits its choosers to: the choosers themselves, and the
-// parties of every record tied to it.
-const involvedOf = (choosers, records, resolver) => uniqueStrings([
-  ...choosers,
-  ...[...records.agreements, ...records.wars, ...records.relations].flatMap(ledgerRecordPolities),
-].map((name) => resolver.knownCanonical(normalizeString(name))).filter(Boolean));
+// A citation identifies an order. For a treaty or entry into a war it
+// must also address the sovereign counterparts. Read only the player's
+// original names if the order has no structured parties. No event prose,
+// inferred verbs, or translated/expanded version of an order can add one.
+const nameTokens = value => (normalizeString(value).match(/[\p{L}\p{N}\p{M}]+/gu) || []).map(nameKey).filter(Boolean);
 
-// The first queued order of this human's that the event cites.
-const citedOrderOf = (event, human) => {
-  const owned = new Set(normalizeArray(human?.actionRecords).map((entry) => entry.id));
-  const citations=normalizeArray(event?.impacts?.actionIds).map(normalizeString);
-  return citations.find((id) => owned.has(id)) || "";
+function orderNames(resolver) {
+  const identities = new Map();
+  let longest = 0;
+  for (const { canonical, aliases, stockCodes } of resolver.records) {
+    for (const name of uniqueStrings([canonical, ...aliases, ...stockCodes.map(toCountryName)])) {
+      const tokens = nameTokens(name);
+      const key = tokens.join(" ");
+      if (!key) continue;
+      longest = Math.max(longest, tokens.length);
+      const prior = identities.get(key);
+      identities.set(key, prior === undefined || prior === canonical ? canonical : "");
+    }
+  }
+  return order => {
+    const parties = [...normalizeArray(order.participants), ...normalizeArray(order.invitees)];
+    if (parties.length) {
+      // A declared party is authoritative. Never repair a mismatch by
+      // searching the order, or discard an unknown or ambiguous invitee.
+      const names = parties.map(party => {
+        const name = participantName(party);
+        return identities.get(nameTokens(name).join(" ")) ?? resolver.knownCanonical(name);
+      });
+      return names.every(Boolean) ? names : [];
+    }
+    const tokens = nameTokens(normalizeString(order.rawInput) || order.text);
+    const names = [];
+    // Longest whole identity wins (e.g. New Guinea vs Guinea). A shared
+    // alias belongs to nobody here, including its shorter fragments.
+    for (let i = 0; i < tokens.length; i++) {
+      for (let n = Math.min(longest, tokens.length - i); n > 0; n--) {
+        const key = tokens.slice(i, i + n).join(" ");
+        if (!identities.has(key)) continue;
+        const name = identities.get(key);
+        if (name) names.push(name);
+        i += n - 1;
+        break;
+      }
+    }
+    return names;
+  };
+}
+
+// A civil decision or coalition recorded against a particular order never
+// converts it into authority for an additional war or treaty.
+function commitmentScope(world, events, resolver) {
+  const civil = new Set();
+  const reserve = row => {
+    if (row?.kind === "decision" || row?.kind === "formation") civil.add(normalizeString(row.actionId));
+  };
+  for (const row of normalizeArray(world?.politicalRecords)) if (row?.status === "confirmed") reserve(row);
+  for (const event of normalizeArray(events)) {
+    for (const row of normalizeArray(event?.politicalOutcomes)) reserve(row);
+    for (const row of readPoliticalProposals(event?.politicalProposals)) reserve(row);
+    for (const id of normalizeArray(event?.orderClaimEvidence?.actionIds)) civil.add(normalizeString(id));
+  }
+  let names;
+  return (order, human, counterparties) => {
+    if (civil.has(normalizeString(order.id))) return false;
+    names ??= orderNames(resolver);
+    const others = list => uniqueStrings(list.map(resolver.canonical)).filter(name => !resolver.equivalent(name, human));
+    const requested = others(names(order)), actual = others(counterparties);
+    const typed = normalizeArray(order.participants).length || normalizeArray(order.invitees).length;
+    return actual.length > 0 && (!typed || requested.length === actual.length) &&
+      actual.every(name => requested.some(p => resolver.equivalent(name, p)));
+  };
+}
+
+const citedOrderOf = (event, human, counterparties = undefined) => {
+  const citations = normalizeArray(event?.impacts?.actionIds).map(normalizeString);
+  const orders = new Map(human.actionRecords.map(row => [row.id, row.source]));
+  return citations.find(id => {
+    const order = orders.get(id);
+    if (!order) return false;
+    if (counterparties === undefined) return true;
+    const kind = normalizeString(order.kind || order.type).toLowerCase();
+    if ((kind && kind !== "action") || order.unitRevert) return false;
+    return counterparties === null || human.canCommit(order, human.canonical, counterparties);
+  }) || "";
 };
 
-// A message of this human's to every other party of what the event commits it
-// to: the last one written in a conversation with any of them. "" when there is
-// no other party, or one this human never wrote to. Who wrote to whom is all
-// the engine reads; what the message agreed is the model's to have read.
-const messageAuthorityOf = (human, others, resolver) => {
-  if (!others.length) return "";
-  const heard = (polity) => normalizeArray(human?.messages)
-    .some((message) => message.countries.some((country) => resolver.equivalent(country, polity)));
-  if (!others.every(heard)) return "";
-  return normalizeArray(human?.messages)
-    .filter((message) => message.countries.some((country) => others.some((polity) => resolver.equivalent(country, polity))))
-    .at(-1)?.id || "";
-};
+// Share the exact same authority check with military orders. Consumers
+// must establish a unique event link and the intended target(s) first.
+export function createOrderAuthority({ world = {}, game = {}, actions = [], events = [] } = {}) {
+  const humanCountries = humanCountriesOf(game);
+  const resolver = createWorldActorResolver(world, game.country, {
+    humans: otherHumans(game.country, humanCountries),
+  });
+  const authorities = humanAuthorities({ resolver, gameCountry:game.country, humanCountries, actions,
+    canCommit: commitmentScope(world, events, resolver) });
+  return (side, event, counterparties) => {
+    const human = authorities.find(side);
+    // Only explicit null denotes domestic defense without an external target.
+    return Boolean(human && (counterparties === null || normalizeArray(counterparties).length) &&
+      citedOrderOf(event, human, counterparties));
+  };
+}
 
-const othersThan = (involved, human, resolver) => involved.filter((polity) => !resolver.equivalent(polity, human.canonical));
+// The war may have opened or the treaty been created earlier in this
+// batch. In particular a join can identify its enemy by side alone.
+function choiceWorld(world, { agreementUpdates, warUpdates }) {
+  const starts = rows => normalizeArray(rows).filter(row => row?.op === "start");
+  return {
+    ...world,
+    agreements: [...normalizeArray(world.agreements), ...starts(agreementUpdates)],
+    wars: [...normalizeArray(world.wars), ...starts(warUpdates).map(row =>
+      ({id:row.id, sideA:row.actors, sideB:row.opponents}))],
+  };
+}
+
+function warParties(row, world, resolver) {
+  const enemies = normalizeArray(row.opponents);
+  if (row.op === "start") return enemies;
+  const prior = normalizeArray(world.wars).find(war => war?.id && war.id === row.id);
+  if (!prior || prior.status === "ended") return enemies;
+  const a = normalizeArray(prior.sideA), b = normalizeArray(prior.sideB);
+  const against = side => enemies.some(name => side.some(p => resolver.equivalent(p, name)));
+  // Mirror the war ledger: an explicit enemy on just one side beats
+  // a reversed letter. Naming a nonparticipant cannot redirect authority.
+  if (against(a) !== against(b)) return against(a) ? a : b;
+  return row.op === "join-a" ? b : row.op === "join-b" ? a : [];
+}
+
+// Include only the human's own choices in a compound event. A missing
+// counterparty on a commitment is distinct from an ordinary actor event.
+function choiceParties(human, records, resolver, world) {
+  const includesHuman = parties => parties.some(p => resolver.equivalent(p, human.canonical));
+  const groups = [
+    ...records.agreements.filter(row => includesHuman(agreementChoices(row, world, resolver)))
+      .map(row => [...normalizeArray(row.parties), ...normalizeArray(existingAgreement(row, world)?.parties)]),
+    ...records.wars.filter(row => includesHuman(warChoices(row))).map(row => warParties(row, world, resolver)),
+  ];
+  return groups.length ? uniqueStrings(groups.flat()) : null;
+}
+
+// Recheck the bound records at the apply boundary. Generated records can
+// survive event filtering, or arrive with no event at all. Never accept a
+// claimed agency or message as proof of the order. Accepted offers and
+// native treaty obligations already have their own execution paths.
+export function screenSovereignLedgerUpdates({
+  world = {}, game = {}, actions = [], events = [], agreementUpdates = [], warUpdates = [],
+} = {}) {
+  const humanCountries = humanCountriesOf(game);
+  const resolver = createWorldActorResolver(world, game.country, {
+    humans: otherHumans(game.country, humanCountries),
+  });
+  const authorities = humanAuthorities({ resolver, gameCountry: game.country, humanCountries, actions,
+    canCommit: commitmentScope(world, events, resolver) });
+  const scope = choiceWorld(world, { agreementUpdates, warUpdates });
+  const byId = new Map(), dropped = [];
+  for (const event of normalizeArray(events)) {
+    const id = normalizeString(event?.id);
+    if (id) byId.set(id, byId.has(id) ? null : event);
+  }
+  const screen = (rows, family) => normalizeArray(rows).filter(row => {
+    const treaty = family === "agreementUpdates";
+    const choices = treaty ? agreementChoices(row, scope, resolver) : warChoices(row);
+    const people = [...new Set(choices.map(authorities.find).filter(Boolean))];
+    if (!people.length) return true;
+    const eventIds = uniqueStrings(normalizeArray(row.eventIds).map(normalizeString));
+    // The final pass runs after curation and renumbering. A stale
+    // positional index can point at an entirely unrelated kept order.
+    const sources = eventIds.map(id => byId.get(id));
+    const records = { agreements: treaty ? [row] : [], wars: treaty ? [] : [row] };
+    if (sources.some(event => event && people.every(human =>
+      citedOrderOf(event, human, choiceParties(human, records, resolver, scope))))) return true;
+    const humans = people.map(human => human.canonical);
+    dropped.push({
+      family, id: normalizeString(row.id), op: normalizeString(row.op).toLowerCase(), humans,
+      eventIds,
+      reason: "Missing a cited current order for a human sovereign choice: " + humans.join(", "),
+    });
+    return false;
+  });
+  const agreements = screen(agreementUpdates, "agreementUpdates");
+  const wars = screen(warUpdates, "warUpdates");
+  return { agreementUpdates: agreements, warUpdates: wars, dropped };
+}
+
+// A generated relation score can outlive a news item. A player account
+// with no order must not generate the score just because another article
+// about that player was cited alongside it. Screen only the write: pressure,
+// reports, native diplomacy and independent third-party records stand.
+export function screenPlayerRelationEvidence({
+  relationUpdates = [], world = {}, game = {}, events = [], actions = [],
+} = {}) {
+  const dropped = [];
+  const reports = normalizeArray(events);
+  const playerAccount = event => event?.kind === "player" && event.playerRelated === true;
+  if (!reports.length || !normalizeArray(relationUpdates).length) return { relationUpdates, dropped };
+  const humanCountries = humanCountriesOf(game);
+  const resolver = createWorldActorResolver(world, game.country, {
+    humans: otherHumans(game.country, humanCountries),
+  });
+  const authorities = humanAuthorities({ resolver, gameCountry:game.country, humanCountries, actions,
+    canCommit: commitmentScope(world, reports, resolver) });
+  const byId = new Map();
+  for (const event of reports) {
+    const id = normalizeString(event?.id);
+    if (id) byId.set(id, byId.has(id) ? null : event);
+  }
+
+  const keep = row => {
+    const parties = [row?.a, row?.b].map(resolver.canonical);
+    if (!parties.every(Boolean) || resolver.equivalent(...parties)) return true;
+    const humans = parties.map(authorities.find).filter(Boolean);
+    // The caller supplies surviving IDs. Curation may have reassigned a
+    // position on the timeline to an entirely different report.
+    const eventIds = uniqueStrings(normalizeArray(row.eventIds));
+    const sources = eventIds.map(id => byId.get(id)).filter(Boolean);
+    const includes = (names, target) => names.some(p => resolver.equivalent(p, target));
+    const both = names => parties.every(p => includes(names, p));
+    const ordered = event => humans.some(h => citedOrderOf(event, h, parties));
+
+    // A compact citation can point to the wrong article even when both
+    // governments are AI-led. Withhold only an explicit contradiction:
+    // every surviving source names other countries, with no affected
+    // party in its actors, operations, ongoing conflict or orders.
+    const disjoint = event => {
+      const concerns = uniqueStrings(normalizeArray(event.concerns).map(participantName));
+      if (!concerns.length || !concerns.every(resolver.knownCanonical)) return false;
+      const impacts = event.impacts || {};
+      const war = event.warId && normalizeArray(world.wars).find(w => w?.id === event.warId);
+      const names = [
+        ...concerns, ...eventStructuredPartyNames(event),
+        ...normalizeArray(war?.sideA), ...normalizeArray(war?.sideB),
+        ...normalizeArray(impacts.politicalPressureSignals).map(r => r?.polityKey),
+        ...normalizeArray(impacts.strikes).flatMap(r => [r?.actor, r?.target, r?.ownerCode]),
+        ...normalizeArray(event.politicalOutcomes).map(r => r?.polityKey),
+        ...normalizeArray(event.politicalDevelopments).map(r => r?.polityKey),
+      ];
+      return !parties.some(p => includes(names, p)) && !ordered(event);
+    };
+    if (sources.length && sources.every(disjoint)) {
+      dropped.push({
+        id: normalizeString(row.id), family: "relationUpdates", eventIds,
+        reason: "All cited reports concern countries outside this pair and show no link to either party.",
+      });
+      return false;
+    }
+    if (!humans.length || !sources.some(playerAccount)) return true;
+    const grounded = event => {
+      // A real order must belong to a party to the relation and address
+      // its counterpart. An agency label on its own cannot give consent.
+      if (ordered(event)) return true;
+      const concerns = normalizeArray(event.concerns);
+      const named = [...eventStructuredPartyNames(event), ...concerns];
+      if (!both(named)) return false;
+      const agency = normalizeEventAgency(event.agency);
+      // A decision by a foreign party or a confirmed existing process
+      // can change the relationship without a new order from the player.
+      const foreign = p => includes(parties, p) && !authorities.find(p);
+      if (actorPolities(event, resolver).some(foreign)) return true;
+      if (agency && !eventAgencyAuthorityReason(event, {
+        world, gameCountry:game.country, humanCountries, actions, resolver,
+      })) {
+        if (agency.authority === "canonical-process" ||
+            normalizeArray(agency.sovereignActors).some(r => r.authority === "autonomous" && foreign(r.polity))) return true;
+      }
+      // Require a link from the operation itself. Two subjects listed on
+      // the unsupported player account are not independent evidence.
+      const impacts = event.impacts || {};
+      if (both(normalizeArray(event.combatants)) ||
+          normalizeArray(impacts.regionTransfers).some(r => both([r?.fromCode, r?.toCode])) ||
+          normalizeArray(impacts.createdChats).some(r => both([r?.speaker, r?.to, ...normalizeArray(r?.countries).map(participantName)]))) return true;
+      return !playerAccount(event) && both(concerns);
+    };
+    if (sources.some(grounded)) return true;
+    dropped.push({
+      id: normalizeString(row.id), family: "relationUpdates", eventIds,
+      reason: "A player report has no independent evidence for this change in relations.",
+    });
+    return false;
+  };
+  return { relationUpdates: normalizeArray(relationUpdates).filter(keep), dropped };
+}
 
 // An agency of sovereign rows, the first its principal. At most the native
 // limit of rows: every person's row is kept, the governments the AI plays
@@ -1996,12 +2256,11 @@ const polityAgency = (allRows) => {
 };
 
 // The agency an event's structure gives it, or none (see above).
-const deriveEventAgency = (event, { world = {}, resolver, authorities, records }) => {
+const deriveEventAgency = (event, { world = {}, resolver, authorities, records, scope }) => {
   if (!isPlainObject(event)) return { agency: null, reason: "not-an-event", source: "none" };
 
   // Who decided it. A person's country among them needs that person's word.
-  const choosers = choosersOf(event, records, resolver);
-  const involved = involvedOf(choosers, records, resolver);
+  const choosers = choosersOf(event, records, resolver, scope);
   const rows = [];
   for (const polity of choosers) {
     const human = authorities.find(polity);
@@ -2009,9 +2268,8 @@ const deriveEventAgency = (event, { world = {}, resolver, authorities, records }
       rows.push({ polity, authority: "autonomous", authorityRef: "" });
       continue;
     }
-    const order = citedOrderOf(event, human);
-    const message = order ? "" : messageAuthorityOf(human, othersThan(involved, human, resolver), resolver);
-    if (!order && !message) {
+    const order = citedOrderOf(event, human, choiceParties(human, records, resolver, scope));
+    if (!order) {
       return {
         agency: null,
         reason: choosers.length > 1 ? "joint-player-sovereign-choice-without-authority" : "player-fresh-sovereign-choice-without-authority",
@@ -2019,7 +2277,7 @@ const deriveEventAgency = (event, { world = {}, resolver, authorities, records }
         polity: human.canonical,
       };
     }
-    rows.push({ polity: human.canonical, authority: order ? "player-order" : "player-commitment", authorityRef: order || message });
+    rows.push({ polity: human.canonical, authority: "player-order", authorityRef: order });
   }
 
   // An open mandate the event carries out: the members act on the
@@ -2056,7 +2314,7 @@ const deriveEventAgency = (event, { world = {}, resolver, authorities, records }
   for (const id of normalizeArray(event?.impacts?.actionIds).map(normalizeString)) {
     const human = authorities.humans.find((entry) => entry.actionRecords.some((record) => record.id === id));
     if (human && !ordered.some((row) => row.polity === human.canonical)) {
-      ordered.push({ polity: human.canonical, authority: "player-order", authorityRef: citedOrderOf(event,human) });
+      ordered.push({ polity: human.canonical, authority: "player-order", authorityRef: citedOrderOf(event, human) });
     }
   }
   if (ordered.length) {
@@ -2104,11 +2362,10 @@ const deriveEventAgency = (event, { world = {}, resolver, authorities, records }
 // An agency an event already carries (none of the game's contracts asks the
 // model for one; a save or a test may hold one), its references bound from
 // what the event carries: a person's order row to the order of theirs it cites,
-// a commitment row to their message (an id of theirs it names, or the one its
-// parties heard), an institution principal to its exact name, and a process to
+// an institution principal to its exact name, and a process to
 // the one storyline or war it advances or the mandate it lists. Its claims are
 // never rewritten: the authority check judges them.
-const bindGivenAgency = (rawAgency, event, { world = {}, resolver, authorities, records }) => {
+const bindGivenAgency = (rawAgency, event, { world = {}, resolver, authorities, records, scope }) => {
   let agency = { ...rawAgency };
   let rows = Array.isArray(rawAgency.sovereignActors)
     ? rawAgency.sovereignActors.map((row) => ({ ...row }))
@@ -2132,11 +2389,6 @@ const bindGivenAgency = (rawAgency, event, { world = {}, resolver, authorities, 
     }];
   }
 
-  const involved = involvedOf(
-    [...choosersOf(event, records, resolver), ...rows.map((row) => normalizeString(row?.polity || row?.sovereignPolity))],
-    records,
-    resolver,
-  );
   rows = rows.map((row) => {
     const next = { ...row };
     const authority = normalizeString(row?.authority).toLowerCase();
@@ -2147,9 +2399,8 @@ const bindGivenAgency = (rawAgency, event, { world = {}, resolver, authorities, 
     }
     const human = authorities.find(normalizeString(row?.polity || row?.sovereignPolity));
     if (!human) return next;
-    if (authority === "player-order") next.authorityRef = citedOrderOf(event, human);
-    if (authority === "player-commitment" && !human.commitmentIds.has(normalizeString(row?.authorityRef))) {
-      next.authorityRef = messageAuthorityOf(human, othersThan(involved, human, resolver), resolver);
+    if (authority === "player-order" && !normalizeString(next.authorityRef)) {
+      next.authorityRef = citedOrderOf(event, human, choiceParties(human, records, resolver, scope));
     }
     return next;
   });
@@ -2163,10 +2414,8 @@ const bindGivenAgency = (rawAgency, event, { world = {}, resolver, authorities, 
   return agency;
 };
 
-// The queued orders an event cites, as it cites them, while they are still
-// queued: an id is exact or it is no citation. Citing an order is what makes
-// the event its answer; the order's words and the event's are never compared
-// to confirm or refuse it.
+// Retain the exact order citations while queued. A treaty or war decision
+// must satisfy its own counterpart check independently of this list.
 const withCurrentActionIds = (event, knownActionIds) => {
   const impacts = isPlainObject(event?.impacts) ? event.impacts : null;
   if (!impacts || !Array.isArray(impacts.actionIds)) return null;
@@ -2181,7 +2430,7 @@ const withCurrentActionIds = (event, knownActionIds) => {
 // citations held to the orders still queued. An event left without one is
 // listed in `unresolved`, with the reason; one that makes a person's country
 // choose without that person's word is listed as such (source
-// native-unresolved-player), which a shared game refuses.
+// native-unresolved-player), which both game modes refuse.
 export const bindWorldEventAuthorityRefs = (candidate, {
   world = {},
   gameCountry = "",
@@ -2206,7 +2455,9 @@ export const bindWorldEventAuthorityRefs = (candidate, {
 
   // A resolver handed in must already know every human polity (see the screen).
   const resolver = sharedResolver || createWorldActorResolver(world, gameCountry, { humans: otherHumans(gameCountry, humanCountries) });
-  const authorities = humanAuthorities({ resolver, gameCountry, humanCountries, actions, chats });
+  const authorities = humanAuthorities({ resolver, gameCountry, humanCountries, actions,
+    canCommit: commitmentScope(world, candidate.events, resolver) });
+  const scope = choiceWorld(world, candidate);
   const knownActionIds = currentActionIds(actions);
   const bindings = [];
   const unresolved = [];
@@ -2215,14 +2466,16 @@ export const bindWorldEventAuthorityRefs = (candidate, {
   candidate.events = normalizeArray(candidate?.events).map((event, eventIndex) => {
     if (!isPlainObject(event)) return event;
 
-    const context = { world, resolver, authorities, records: recordsOfEvent(candidate, event, eventIndex) };
+    const context = { world, scope, resolver, authorities, records: recordsOfEvent(candidate, event, eventIndex) };
     const structureReason = eventAgencyStructureReason(event.agency);
     const given = structureReason ? null : normalizeEventAgency(event.agency);
     let agency = null;
-    if (given) {
+    // A supplied label cannot hide a signatory or recast a human's
+    // decision as an autonomous foreign act or a routine process.
+    const derived = deriveEventAgency(event, context);
+    if (given && derived.source !== "native-unresolved-player") {
       agency = bindGivenAgency(event.agency, event, context);
     } else {
-      const derived = deriveEventAgency(event, context);
       if (derived.agency) {
         agency = derived.agency;
         applied += 1;
@@ -2458,8 +2711,8 @@ const eventAgencyAuthorityReason = (event, {
         if (!eventActionIds.has(authorityRef)) {
           return `player-order authorityRef "${authorityRef}" must also appear in impacts.actionIds`;
         }
-      } else if (!human.commitmentIds.has(authorityRef)) {
-        return `player-commitment authorityRef "${authorityRef}" does not match an existing player-authored diplomatic message`;
+      } else {
+        return "A player-authored diplomatic message cannot authorize a fresh sovereign decision";
       }
     }
 
@@ -2581,36 +2834,19 @@ export const createWorldEventScopeClassifier = (
   };
 };
 
-// The native verdicts that mean the world made a person's own sovereign
-// choice: their country is among the event's choosers (its actors, a party to
-// an agreement it starts, the side that starts or joins a war by it, a
-// government whose strategy it rewrites) and neither an order nor a message of
-// theirs backs it. A shared game refuses such an event
-// (HUMAN_SOVEREIGN_REFUSALS). Single player only logs it, marked
-// wouldWithhold, and keeps it: the player has only themselves to answer to.
+// An unresolved human choice is withheld in both game modes. Another
+// participant's order cannot stand in for the missing signatory.
 const PLAYER_SOVEREIGN_CHOICE_VERDICTS = new Set([
   "player-fresh-sovereign-choice-without-authority",
   "joint-player-sovereign-choice-without-authority",
 ]);
 
-const playerSovereignChoiceReason = (event, verdict, actions) => {
-  if (!PLAYER_SOVEREIGN_CHOICE_VERDICTS.has(normalizeString(verdict?.reason))) return "";
-  // An event citing a queued order is the model's answer to something the
-  // player asked for; dropping it would carry the order over as overdue.
-  const queued = currentActionIds(actions);
-  if (normalizeArray(event?.impacts?.actionIds).some((id) => queued.has(normalizeString(id)))) return "";
-  return `${verdict.reason}: the human-controlled polity makes a fresh sovereign choice that no queued order or player-authored message authorizes`;
-};
-
-// The reasons the binder gives when an event makes a human polity's own
-// sovereign choice without that human's order or message: the boundary a
-// shared game holds hard (screenGeneratedWorldEvents).
 export const HUMAN_SOVEREIGN_REFUSALS = Object.freeze([...PLAYER_SOVEREIGN_CHOICE_VERDICTS]);
 const HUMAN_SOVEREIGN_REFUSAL_SET = new Set(HUMAN_SOVEREIGN_REFUSALS);
 
 // The screen of one segment's events before they join the round: each event's
 // agency from what it carries (bindWorldEventAuthorityRefs), a person's
-// country held to that person's own word in a shared game, an agency the
+// country held to that person's own orders, an agency the
 // authority check refuses withheld, and two sanitizers of operations that
 // would change nothing (a duplicate update of one polity, a contest the map
 // already has). Nothing is kept off the timeline for its words: `hidden`
@@ -2634,21 +2870,15 @@ export const screenGeneratedWorldEvents = ({
   const dropped = [];
   let mergedDuplicatePolityUpdates = 0;
   let strippedNoOpRegionControlOps = 0;
-  // What native provenance concluded about each event that involves the player
-  // without authority, enforced or not: the console trail for tuning the rule.
   const playerVerdicts = [];
-  // The polities people play (runtime/humanPolities.js). Single player keeps an
-  // event it cannot attribute, as it always has; a shared game holds the human
-  // boundary hard, so one person's orders never make another's country choose.
   const humanCountries = humanCountriesOf(game);
-  const sharedGame = humanCountries.length > 1;
   // One identity index for the whole batch: every check below reads it. It
   // knows every human polity of a shared game.
   const resolver = createWorldActorResolver(world, normalizeString(game?.country), {
     humans: otherHumans(game?.country, humanCountries),
   });
 
-  for (const original of normalizeArray(events)) {
+  for (const [index, original] of normalizeArray(events).entries()) {
     const lineageSanitized = sanitizeDuplicatePolityUpdates(original, world);
     mergedDuplicatePolityUpdates += lineageSanitized.merged;
 
@@ -2659,11 +2889,10 @@ export const screenGeneratedWorldEvents = ({
     strippedNoOpRegionControlOps += controlSanitized.removed;
 
     const eventId = normalizeString(controlSanitized.event?.id);
-    const tiedTo = (updates) => (eventId
-      ? normalizeArray(updates)
-        .filter((update) => normalizeArray(update?.eventIds).map(normalizeString).includes(eventId))
-        .map((update) => ({ ...update, eventIndexes: [] }))
-      : []);
+    const tiedTo = updates => normalizeArray(updates).filter(update => {
+      const ids = normalizeArray(update?.eventIds).map(normalizeString).filter(Boolean);
+      return ids.length ? eventId && ids.includes(eventId) : normalizeArray(update?.eventIndexes).includes(index);
+    }).map(update => ({ ...update, eventIndexes: [0] }));
     const eventWrapper = {
       events: [controlSanitized.event],
       agreementUpdates: tiedTo(agreementUpdates),
@@ -2686,15 +2915,14 @@ export const screenGeneratedWorldEvents = ({
         id: normalizeString(event?.id),
         title: normalizeString(event?.title),
         reason: playerVerdict.reason,
-        wouldWithhold: Boolean(playerSovereignChoiceReason(event, playerVerdict, actions)),
+        wouldWithhold: HUMAN_SOVEREIGN_REFUSAL_SET.has(playerVerdict.reason),
       });
     }
 
-    const refusal = sharedGame
-      ? binding.unresolved.find((entry) => entry.rowIndex === -1 && HUMAN_SOVEREIGN_REFUSAL_SET.has(entry.reason))
-      : null;
+    const refusal = binding.unresolved.find(entry =>
+      entry.rowIndex === -1 && HUMAN_SOVEREIGN_REFUSAL_SET.has(entry.reason));
     const agencyReason = refusal
-      ? `${refusal.polity || "a human-controlled polity"} is played by a person, and only its own orders and messages make its government's choices`
+      ? `${refusal.polity || "a human-controlled polity"} is played by a person and has no current order for that choice`
       : eventAgencyAuthorityReason(event, {
         world,
         gameCountry: normalizeString(game?.country),

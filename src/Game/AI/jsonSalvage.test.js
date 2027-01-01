@@ -533,3 +533,16 @@ test("nested JSON property escaping is recovered in another value, not confused 
   assert.deepEqual(parseLooseJson(good), expected);
   assert.equal(parseLooseJson('{"value":"{\\"patch":'), null);
 });
+
+test("a complete skip with a stray paragraph space keeps every event and all political operations",()=>{
+  const text="A petition.\\n\\ The council replies.";
+  const envelope='{"events":[{"description":"'+text+'","impacts":{"politicalActorOps":[]}},{"description":"The second day."}]}';
+  const parsed=extractJsonPayload("\x60\x60\x60json\n"+envelope+"\n\x60\x60\x60");
+  assert.deepEqual(parsed,{events:[{description:"A petition.\n The council replies.",impacts:{politicalActorOps:[]}},{description:"The second day."}]});
+  for (const key of ["id","politicalProposals","argsJson","polityKey","title"])
+    assert.equal(parseLooseJson(envelope.replace('"description"','"'+key+'"')),null);
+  assert.equal(parseLooseJson(envelope.replace('"impacts"', '"description":"other","impacts"')),null);
+  assert.equal(parseLooseJson(envelope.slice(0,-2)),null);
+  const literal={events:[{description:"A petition.\n\\ The council replies."}]};
+  assert.deepEqual(parseLooseJson(JSON.stringify(literal)),literal);
+});

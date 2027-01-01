@@ -253,7 +253,13 @@ export async function askGeminiAnswer(io, {
     // what happens when it is refused).
     let asText = Boolean(tool) && geminiAnswersAsText(model, { taskKey, watched: typeof onToolStream === "function" });
     const textRequired = geminiSkipNeedsText(tool);
-    if (textRequired) asText = true;
+    // Flash Lite rejected a folded 29,870-character timeline repeatedly
+    // on clean launches. Prefer the standard split transport near that
+    // boundary, retaining the current validator and normal refusal fallback.
+    const nearLimit = tool?.name === "submit_jump_result" && model==="gemini-3.5-flash-lite" &&
+        !asText && !textRequired && !geminiJsonAnswerRefusals.has(preferenceKey(model,taskKey)) &&
+        geminiDeclaredChars([tool]) >= FOLDED_SKIP_SCHEMA_BUDGET-1024;
+    if (textRequired || nearLimit) asText = true;
     let textRefused = false;
     let functionCallRefused = false;
     // Events first: they are what the panel shows as they are written. Built the

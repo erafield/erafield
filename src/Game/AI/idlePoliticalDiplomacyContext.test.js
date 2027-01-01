@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { buildIdleActorBundle } from "./idleDiplomaticKnowledge.js";
+import { emptyAuthority, seedOffices } from "../../runtime/politicalAuthority.js";
 
 import {
   GOVERNMENT_BACKGROUND_FUNCTION,
@@ -298,4 +300,46 @@ test("a chat dated by its own date when its messages carry none", () => {
     chats: [{ id: "c1", countries: ["Aquilonia"], lastUpdatedDate: "1201-05-01", messages: [{ text: "Hello." }] }],
   };
   assert.deepEqual(rankRelevantPolities(bundle).map((entry) => entry.name), ["Aquilonia", "Borduria"]);
+});
+
+test("an idle sender gets only its public mandate from the host, never its raw ledger", () => {
+  const world = worldWithActors([]), speaker = "Overlord", gameDate = "1741-04-04";
+  const sender = world.politicalActors.byPolity[speaker];
+  sender.government = {
+    headOfState: { id: "c", name: "Council" },
+    officeDefinitions: { headOfState: { powers: ["bargain"] } },
+    rulingPartyIds: ["seas"],
+  };
+  sender.parties.push({ name: "Sea League", id: "seas", publicForeignPolicy: ["Resist new tolls"] });
+  const player = world.politicalActors.byPolity.Player;
+  player.fears = ["PRIVATE_PLAYER_FEAR"];
+  player.parties.push({ name: "Opposition", id: "opp", privateGoal: "PRIVATE_PLAYER_GOAL" });
+  const book = world.politicalAuthority = emptyAuthority();
+  seedOffices(book, world, speaker, gameDate);
+  book.people.other = { name: "PRIVATE_APPOINTMENT", id: "other", private: true };
+  const bundle = { world, game: { country: "Player", gameDate }, chats: [], events: [] };
+  const scoped = buildIdleActorBundle(bundle, speaker);
+  assert.equal(scoped.world.politicalAuthority, undefined);
+  const set = buildIdleDiplomacyPoliticalDecisionSet(scoped, { speaker, authorityWorld: world });
+  const result = idleDiplomacyPoliticalContextText(set);
+  assert.match(result, /May negotiate provisional terms/);
+  assert.match(result, /Council holder \(bargain\)/);
+  assert.match(result, /Resist new tolls/);
+  assert.doesNotMatch(JSON.stringify(set), /PRIVATE_|officeDefinitions|politicalAuthority/);
+  assert.ok(set.contexts[0].text.length <= 1400);
+});
+
+test("an idle lookup uses the same game date as the initial speaker list", async () => {
+  const world = worldWithActors([]);
+  world.politicalSimulation = { lastProcessedDate: "1900-06-01" };
+  world.politicalActors.byPolity.Overlord.parties.push({
+    id: "future", ruling: true, name: "Future Cabinet", date: "1900-05-01",
+    publicForeignPolicy: ["Future restrictions"],
+  });
+  const game = { country: "Player", gameDate: "1900-04-01" };
+  const set = buildIdleDiplomacyPoliticalDecisionSet({ world, game }, { maxActors: 1 });
+  const tools = idleDiplomacyLookups(null, { world, decisionSet: set });
+  const note = await tools.execute(GOVERNMENT_BACKGROUND_FUNCTION, { names: "Overlord" });
+  assert.match(note, /^- Overlord/);
+  assert.doesNotMatch(note, /Future Cabinet|Future restrictions/);
 });

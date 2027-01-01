@@ -1,10 +1,12 @@
 /*! erafield - political timeline integration. AGPL-3.0-or-later. */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { renameAuthority } from "../../runtime/politicalAuthority.js";
 import { settleCountedElection, settlePoliticalTurnEvent, bindPoliticalProof, advancePoliticalTurn, finalizePoliticalReports, verifyPoliticalProof } from "./politicalTurn.js";
 import { politicalFailureKind, politicalFailureNotice, recoverPoliticalReport } from "./politicalReportRecovery.js";
 import { preparePoliticalClaimContext, politicalImpactCompletenessIssue, politicalCompletenessRowsForEvent } from "./politicalImpactCompleteness.js";
-import { politicalQuestions, readPoliticalProposals } from "./politicalOutcomeWire.js";
+import { normalizeGameplayPayload } from "./gameplaySchemas.js";
+import { normalizePoliticalProposalField, politicalQuestions, readPoliticalProposals } from "./politicalOutcomeWire.js";
 import { politicalDynamics } from "../../runtime/politicalDynamics.js";
 import { historyEvidencePreview } from "./scriptedHistoryEvidence.js";
 import { applyEventImpactsToWorld, normalizeWorldState, normalizeEvents } from "../../runtime/gameState.js";
@@ -33,6 +35,49 @@ const pressure = [{polityKey,issue:reaction.issue,direction:"negative",intensity
 const pack = (op,args) => ({polityKey,op,argsJson:JSON.stringify(args)});
 const report = (rows,changes = {}) => ({date,id:"slot-1",title:"A new cabinet",description:"The premier was replaced.",
   concerns:[polityKey],politicalProposals:JSON.stringify(rows),impacts:{},...changes});
+test("an unaddressed campaign, postponement or count explains the gap without adopting any claim",()=>{
+  const opening=world();
+  const cases=[
+    [{kind:"campaign",act:"development",electionId,short:"INVENTED",partyIds:["p"]},/Campaign report/],
+    [{kind:"election",outcome:"deferred",electionId,nextElection:"pending",reason:"INVENTED"},/delay unconfirmed/],
+    [{kind:"election",electionId,scope:"national",complete:true,electionKind:"legislative",
+      results:[{partyId:"p",seats:8}],totalVotes:200},/seat totals unconfirmed/],
+  ];
+  for (const [raw,expected] of cases) for(const nested of [false,true]) {
+    const event=report([],{title:"INVENTED",quote:"INVENTED",description:"INVENTED"});
+    delete event.politicalProposals;
+    const target=nested?event.impacts:event;
+    target.politicalProposals=[raw];
+    let payload={events:[event]};
+    for (const task of ["jumpForward","autoJumpForward","jumpForward"]) payload=normalizeGameplayPayload(task,payload);
+    Object.assign(event,payload.events[0]);
+    const result=admit(opening,event);
+    assert.equal(result.refused.length,1);
+    assert.equal(event.politicalOutcomeIncomplete,true);
+    assert.match(event.title,expected);
+    assert.doesNotMatch(JSON.stringify(event),/INVENTED/);
+    assert.deepEqual(event.impacts.politicalActorOps,[]);
+    assert.equal(event.politicalOutcomes,undefined);
+    assert.equal(normalizeEvents([event])[0].title,event.title);
+    const invalid=report([{...raw,private:true}]);
+    normalizePoliticalProposalField(invalid,structuredClone(invalid));
+    admit(opening,invalid);
+    assert.doesNotMatch(invalid.title,expected);
+  }
+  for (const [claim,shown] of [[decision,true],[{...decision,private:true},false],[{...decision,polityKey:"Other"},false]]) {
+    const event=report([JSON.stringify(claim)]);
+    normalizePoliticalProposalField(event,structuredClone(event));
+    assert.equal(admit(opening,event).refused.length,1);
+    assert.equal(/measure unconfirmed/.test(event.title),shown);
+    assert.equal(event.politicalOutcomes,undefined);
+    assert.deepEqual(event.impacts.politicalActorOps,[]);
+  }
+  const decisionOnly=report([{...decision,actionId:"invented",name:"INVENTED"}]);
+  admit(opening,decisionOnly);
+  assert.match(decisionOnly.title,/measure unconfirmed/);
+  assert.doesNotMatch(JSON.stringify(decisionOnly),/INVENTED/);
+});
+
 function admit(opening,event,options = {}) {
   const settled = settlePoliticalTurnEvent(opening,event,{actions,players:[polityKey],playerCountry:polityKey,...options});
   event.impacts.politicalActorOps = settled.operations;
@@ -264,6 +309,18 @@ test("an executive result closes the ballot while only a matching inauguration t
   const legacy = report([],{...later,impacts:{politicalActorOps:["headOfState","headOfGovernment"]
     .map(office=>pack("replace-leader",{office,leader}))}});
   assert.equal(admit(saved,legacy).operations.length,0);
+  const receipt={id:"prior",eventId:"previous-oath",kind:"leadership",date,polityKey,status:"confirmed",
+    result:{act:"inauguration",electionId:executive.electionId}};
+  for (const flags of [{date:originDate},{date:"2028-04-03"},{date:"bad"},{private:true},
+      {stale:true},{result:{...receipt.result,status:"pending"}},{result:{...receipt.result,date:later.date}},
+      {result:{...receipt.result,polityKey:"Elsewhere"}},{result:{...receipt.result,classified:true}}]) {
+    const replay=structuredClone(saved);
+    replay.politicalRecords.push({...receipt,...flags});
+    assert.deepEqual(admit(replay,report([inauguration],later)).refused,[],JSON.stringify(flags));
+  }
+  const consumed=structuredClone(saved);
+  consumed.politicalRecords.push(receipt);
+  assert.equal(admit(consumed,report([inauguration],later)).operations.length,0);
   const transfer = report([inauguration],later);
   const installed = admit(saved,transfer);
   assert.deepEqual(installed.refused,[]);
@@ -526,5 +583,111 @@ test("old articles explain an unconfirmed office change using only dated public 
     const copy=structuredClone(old);
     mutate(copy);
     assert.equal(recoverPoliticalReport(copy),null);
+  }
+});
+
+test("a real chamber may negotiate without committing a human party to an agreement",()=>{
+  const base=world();
+  base.politicalRecords=[{id:"previous",status:"confirmed",date:originDate,kind:"election",polityKey,eventId:"return",
+    result:{kind:"legislative",scope:"national",outcome:"held",id:"prior"}}];
+  const check=(act,partyIds,playerCountry,players,orders=[],ids=[])=>{
+    const e=report([{kind:"formation",act,partyIds,polityKey,electionId:"prior",summary:"Coalition talks."}],
+      {impacts:{actionIds:ids}});
+    settlePoliticalTurnEvent(base,e,{playerCountry,players,actions:orders});
+    return e;
+  };
+  const party=["p","q"],status=e=>e.politicalOutcomes?.find(x=>x.kind==="formation")?.status;
+  assert.equal(status(check("agreement",party,"Away",["Away"])),"confirmed");
+  // A non-governing pair can conclude an agreement without our signature.
+  // An individual party may start talks but cannot agree with itself.
+  base.politicalActors.byPolity.East.parties[0].seats=3;
+  base.politicalActors.byPolity.East.parties.push({id:"r",name:"Rural",seats:1});
+  assert.equal(status(check("agreement",["p","r"],polityKey,[polityKey])),"confirmed");
+  assert.equal(status(check("talks",["p"],polityKey,[polityKey])),"confirmed");
+  assert.equal(status(check("agreement",["p"],polityKey,[polityKey])),"pending");
+  assert.equal(status(check("talks",party,polityKey,[polityKey])),"confirmed");
+  assert.equal(status(check("agreement",party,polityKey,[polityKey])),"pending");
+  assert.equal(status(check("agreement",["Union","Labour"],"Away",["Away",polityKey])),"pending");
+  const order={...actions[0],ownerCode:polityKey,text:"Conclude a coalition agreement with Union."};
+  const ids=[order.id];
+  assert.equal(status(check("agreement",party,polityKey,[polityKey],actions,ids)),"pending");
+  assert.equal(status(check("agreement",party,polityKey,[polityKey],[{...order,ownerCode:"Away"}],ids)),"pending");
+  assert.equal(status(check("agreement",party,polityKey,[polityKey],[order,order],ids)),"pending");
+  for (const text of ["Do not conclude a coalition agreement with Union.","Investigate Union.",
+    "Sign a coalition agreement with Another, excluding Union.","Sign a coalition agreement with Union?",
+    "Conclude a coalition agreement with Union if they agree to our terms."]) {
+    assert.equal(status(check("agreement",party,polityKey,[polityKey],[{...order,text,title:order.text}],ids)),"pending");
+    assert.equal(status(check("agreement",party,polityKey,[polityKey],[{...order,rawInput:text}],ids)),"pending");
+  }
+  const e=check("agreement",party,polityKey,[polityKey],[order],ids);
+  assert.equal(status(e),"confirmed");
+  const copy={...structuredClone(e),id:"second-signature"};
+  bindPoliticalProof([e,copy],[order],game,base);
+  assert.equal(status(e),"confirmed");
+  assert.equal(status(copy),"pending");
+  const saved=normalizeWorldState({...base,politicalRecords:[...base.politicalRecords,...e.politicalOutcomes]});
+  const replay=structuredClone(e);
+  bindPoliticalProof([replay],[order],game,saved);
+  assert.equal(status(replay),"pending");
+  e.impacts.actionIds=[];
+  bindPoliticalProof([e],[order],game,base);
+  assert.equal(status(e),"pending");
+});
+
+test("renaming a country retains its election, agreement and order receipts under one current key",()=>{
+  const base=world(),to="Harbour",final="Port Republic";
+  const article=report([decision],{impacts:{actionIds:["order-1"]}});
+  const signed=admit(base,article).world;
+  const order=signed.politicalRecords.find(r=>r.kind==="decision");
+  assert.equal(order.status,"confirmed");
+  const tally={id:"feb",status:"partial",polityKey,kind:"legislative",date,scope:"national"};
+  signed.politicalElectionCalendar={records:[tally],pending:[]};
+  signed.politicalRecords.push({id:"old-return",polityKey,date,kind:"election",status:"partial",eventId:"return",result:tally},
+    {id:"old-deal",polityKey,date,kind:"formation",status:"confirmed",eventId:"deal",result:{act:"agreement",partyIds:["p","q"]}});
+  const first=renameAuthority(signed,polityKey,to),second=normalizeWorldState(renameAuthority(first,to,final));
+  assert.equal(signed.politicalRecords[0].polityKey,polityKey);
+  assert.equal(second.politicalElectionCalendar.records[0].polityKey,final);
+  assert.equal(second.politicalRecords.length,3);
+  assert.deepEqual(second.politicalRecords.map(r=>r.id),signed.politicalRecords.map(r=>r.id));
+  assert.ok(second.politicalRecords.every(row=>row.polityKey===final));
+  assert.equal(second.politicalRecords.find(r=>r.kind==="decision").eventId,order.eventId);
+  assert.equal(second.politicalRecords.find(r=>r.kind==="election").result.polityKey,final);
+});
+test("a ministry cannot choose a hidden, obsolete or contradictory election record",()=>{
+  const base=world(),vote=report([election]),elected=admit(base,vote).world;
+  const cabinet={kind:"government",scope:"national",polityKey,act:"investiture",electionId,
+    headOfGovernment:{name:"Alex",id:"alex"},rulingPartyIds:["p"],coalitionPartyIds:[]};
+  const source=elected.politicalRecords.find(r=>r.kind==="election");
+  const check=(records,ok)=>{
+    const event=report([cabinet],{id:"ministry",date:"2028-02-04"});
+    const w={...elected,politicalRecords:records};
+    const outcome=admit(w,event);
+    assert.equal(outcome.refused.length===0,ok);
+    if (!ok) assert.deepEqual(outcome.operations,[]);
+    const later=report([cabinet],{id:"retained",date:"2028-02-04"});
+    admit(elected,later);
+    bindPoliticalProof([later],actions,game,w);
+    assert.equal(later.politicalOutcomes[0].status,ok?"confirmed":"pending");
+    if (!ok) assert.deepEqual(later.impacts.politicalActorOps,[]);
+  };
+  check([source],true);
+  check([source,{...source,id:"copy",eventId:"second"}],true);
+  check([source,{...source,id:"second",result:{...source.result,results:source.result.results.slice().reverse()}}],true);
+  const premature={...source,id:"future",result:{...source.result,id:"later",heldDate:"2028-02-05"}};
+  check([source,premature],true);
+  check([{...premature,result:{...premature.result,id:electionId}}],false);
+  for (const flags of [{stale:true},{classified:true},{result:{...source.result,stale:true}}]) {
+    const saved=normalizeWorldState({...elected,politicalRecords:[{...source,...flags}]});
+    assert.equal(saved.politicalRecords?.length || 0,0);
+    check(saved.politicalRecords || [],false);
+  }
+  for (const change of [{private:true},{hidden:true},{stale:true},{historyEvidenceExcluded:true},{classified:true},
+      {result:{...source.result,secret:true}},{date:"2028-02-05"}]) check([{...source,...change}],false);
+  for (const second of [{result:{...source.result,id:"conflicting"}},
+      {result:{...source.result,results:[]}},{date:"2028-02-02",result:{...source.result,id:"newer"}}]) {
+    const other={...source,id:"second",...second};
+    check([source,other],false);
+    check([other,source],false);
+    check([source,{...other,private:true}],true);
   }
 });

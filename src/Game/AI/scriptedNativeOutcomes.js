@@ -82,6 +82,11 @@ function coversWar(row, req) {
     });
 }
 
+// Historical outcomes always need an identity. A rules-based vacancy
+// can explicitly bind one. Old unconditional beats had no such condition.
+const guardedVacancy = (beat,row) => row.type === "vacate_office" &&
+  (beat.trigger?.mode === "history" || beat.trigger?.mode === "rules" && Boolean(row.expectedIncumbent));
+
 export const verifyNativeScriptedCoverage = (beats, requirements) => {
   const expected = list(beats).flatMap((beat) => nativeScriptedImpactRows(beat).map(({ row, key }) => ({ beat, key, type: row.type, row })));
   const actual = list(requirements);
@@ -95,7 +100,7 @@ export const verifyNativeScriptedCoverage = (beats, requirements) => {
       && (type !== "military_modifier" || (req.authoredPolity === row.polity && req.modifierId === row.modifierId && req.operation === row.operation))
       && (!isScriptedPoliticalImpact(type) || (req.office === row.office && req.authoredPolity === row.polity
         && req.leader === (type === "appoint_officeholder" ? row.leader : undefined)
-        && req.expectedIncumbent === (type === "vacate_office" && beat.trigger?.mode === "history" ? row.expectedIncumbent : undefined)
+        && req.expectedIncumbent === (guardedVacancy(beat,row) ? row.expectedIncumbent : undefined)
         && req.partyId === row.partyId
         && req.seats === (type === "set_party_seats" ? Number(row.seats) : undefined)
         && req.percent === (type === "set_party_support" ? Number(row.percent) : undefined)))).length !== 1) {
@@ -361,7 +366,7 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
       if (isScriptedPartyImpact(row.type) && !exactScriptedParty(preview, a, row.partyId)) {
         holdPoliticalOutcome(beat, `No exact party ID "${row.partyId}" exists in ${a}.`);
       }
-      const guarded = row.type === "vacate_office" && beat.trigger?.mode === "history";
+      const guarded = guardedVacancy(beat,row);
       if (guarded && !row.expectedIncumbent) holdPoliticalOutcome(beat, "The expected officeholder is missing.");
       if (guarded && !scriptedIncumbentMatches(preview, a, row.office, row.expectedIncumbent)) {
         fail(beat, "The expected officeholder is no longer in office.");
@@ -427,6 +432,10 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
     const [[actorKey], [targetKey]] = sides;
     if (members.some(key => !key) || new Set(members).size !== members.length) {
       fail(beat, "Both sides must name different active polities known to the campaign.");
+    }
+    if ((declaring || row.type === "join_war") && playerPolities != null &&
+        requiresPlayerConsent({ impactRows:[row] }, parties, beat.date, playerPolities)) {
+      fail(beat, "The decision belongs to a player.");
     }
     const landed = landedPolityCheck(preview, regionCatalog);
     const exists = (polityKey) => Boolean(
@@ -683,6 +692,11 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
       const joining = req.type === "join_war";
       const conflicts = joining ? [req] : req.conflicts;
       const parties = warIdentityPreview(world, authoredLifecycle(beat), req.sides.flat());
+      const decision = joining ? {type:req.type, actor:req.a} :
+        {type:req.type, sides:req.authoredSides, rivalries:req.rivalries};
+      if (playerPolities != null && requiresPlayerConsent({ impactRows:[decision] }, parties, req.date, playerPolities)) {
+        fail(req, "The decision belongs to a player.");
+      }
       const replaced = new Map();
       wars = wars.filter(war => {
         if (war.op !== "start") return true;

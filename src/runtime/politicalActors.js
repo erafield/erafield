@@ -346,10 +346,11 @@ const normalizeMetricRecord = (value, { depth = 0, maxDepth = 3, maxKeys = POLIT
 export const normalizeOfficeholder = (value) => {
     if (typeof value === "string") return clean(value);
     if (!value || typeof value !== "object" || Array.isArray(value)) return "";
-    const name = clean(value.name || value.id);
+    const name = clean(value.name || value.id || value.personId);
     if (!name) return "";
     const out = {};
-    if (clean(value.id)) out.id = clean(value.id);
+    const id = clean(value.id) || clean(value.personId);
+    if (id) out.id = id;
     // Retain eligibility and disclosure boundaries across save normalization.
     if (!isPublicPoliticalEvidence(value) || (value.date != null && !isCanonicalGameDate(value.date))) out.private = true;
     if (isCanonicalGameDate(value.date)) out.date = value.date;
@@ -803,6 +804,18 @@ export const sameOfficeholder = (left, right) => {
     return Boolean(leftKey && rightKey && leftKey === rightKey);
 };
 
+// A separately stored canonical identity belongs to the old officeholder.
+// Compare it with the incoming identity without adding either to a profile
+// that may have an earlier disclosure date.
+export const sameRecordedOfficeholder = (before, office, incoming) => {
+    const prior = before?.[office];
+    const linked = before?.officePersonIds?.[office];
+    const next = incoming?.personId || incoming?.id;
+    if (prior === incoming) return true;
+    if (prior && linked && next) return linked === next;
+    return sameOfficeholder(prior, incoming);
+};
+
 const titleOf = (officeholder) => (officeholder && typeof officeholder === "object" ? clean(officeholder.title) : "");
 const officeOf = (officeholder) => (officeholder && typeof officeholder === "object" ? clean(officeholder.office) : "");
 // An office's holder as the polity's leader: the title the leader had, where
@@ -840,10 +853,13 @@ export const leaderOfOffices = (leader, government) => {
 // titled or not, with the title they had where the new holder has none, and
 // the office they now hold.
 export const leaderAfterOfficeChange = (leader, before, after) => {
-    for (const office of ["headOfGovernment", "headOfState"]) {
+    const role = officeOf(leader);
+    const offices = role === "headOfState" || role === "headOfGovernment"
+        ? [role] : ["headOfGovernment", "headOfState"];
+    for (const office of offices) {
         const was = normalizeOfficeholder(before?.[office]);
         const now = normalizeOfficeholder(after?.[office]);
-        if (!was || !sameOfficeholder(leader, was)) continue;
+        if (!was || !sameRecordedOfficeholder(before, office, leader)) continue;
         if (!now) {
             // Only a deliberate null office write clears the old leader. An
             // absent field in a legacy reading is not evidence of vacancy.
@@ -853,7 +869,7 @@ export const leaderAfterOfficeChange = (leader, before, after) => {
             if (remaining && sameOfficeholder(leader, remaining)) return asLeaderOf(remaining, otherOffice, titleOf(remaining));
             return undefined;
         }
-        if (sameOfficeholder(was, now)) continue;
+        if (sameRecordedOfficeholder(before, office, now)) continue;
         return asLeaderOf(now, office, titleOf(leader));
     }
     return leader;
@@ -1058,7 +1074,15 @@ export const normalizePoliticalActorRecord = (value, fallbackPolityKey = "") => 
         powerBlocs,
     });
 
-    const leader = leaderOfOffices(normalizeOfficeholder(value.leader || government.headOfState), government);
+    // A legacy term without a nested holder needs independent evidence.
+    // Copying the title into a missing or contradictory leader would turn
+    // one observation into two on reload.
+    const recordedLeader = normalizeOfficeholder(value.leader);
+    const role = recordedLeader ? officeOf(recordedLeader) : "headOfState";
+    const term = value.officeTenure?.[role];
+    const leader = term && !term.holder
+        ? recordedLeader && sameOfficeholder(recordedLeader, government[role]) && recordedLeader
+        : leaderOfOffices(recordedLeader || normalizeOfficeholder(government.headOfState), government);
     if (leader) out.leader = leader;
     else delete out.leader;
 

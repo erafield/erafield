@@ -8,8 +8,10 @@ import { normalizeGameplayPayload } from "./gameplaySchemas.js";
 import { preparePoliticalClaimContext, politicalImpactCompletenessIssues } from "./politicalImpactCompleteness.js";
 import { settlePoliticalTurnEvent, bindPoliticalProof, finalizePoliticalReports } from "./politicalTurn.js";
 import { recoverGeneratedStrategy, duplicatesCountryStat } from "./strategyRecovery.js";
-import { politicalReaderEvents, politicalHistoryForDisplay } from "./politicalReportStatus.js";
-import { runElectionResolutionPass } from "./electionResolutionPass.js";
+import { applyPoliticalDiplomaticReports, publicPoliticalSummary, recoverPoliticalReport } from "./politicalReportRecovery.js";
+import { applyDiplomaticUpdates } from "./nativeDiplomaticDirector.js";
+import { politicalReaderEvents, politicalHistoryForDisplay, reportEvidence } from "./politicalReportStatus.js";
+import { refreshElectionSummary, runElectionResolutionPass } from "./electionResolutionPass.js";
 import { buildPoliticalDashboard } from "../GameUI/politicalWorldDashboard.js";
 
 const key = "East", date = "2014-04-06", originDate = "2014-04-05";
@@ -31,6 +33,22 @@ const report = () => ({
     reports:[{op:"create",reportId:"assessment",title:"Assessment",body:"Private details",visibleTo:[key]}],
     politicalPressureSignals:[{polityKey:key,issue:"authoritarianism",direction:"positive",intensity:"moderate",contentious:false}],
   },
+});
+
+test("a report cannot stand in for a government order or a change of office", () => {
+  const item = {id:"x",date:"2030-01-02",kind:"player",source:"ai",title:"Council meets", playerRelated:true};
+  const reload = entry => normalizeEvents(JSON.parse(JSON.stringify([{...item, description:"Topics discussed.", ...entry}])))[0];
+  assert.equal(reportEvidence(reload({})), "unlinked");
+  assert.equal(reportEvidence(reload({kind:"diplomacy"})), "unlinked");
+  assert.equal(reportEvidence(reload({impacts:{actionIds:["a"]}})), "");
+  for (const patch of [{agency:{authority:"autonomous"}},{politicalOutcomes:[{}]},
+    {politicalOutcomeIncomplete:true},{source:"scripted"},{warId:"w"},{playerRelated:false}])
+    assert.equal(reportEvidence({...item,...patch}), "");
+  const oath = {...item,playerRelated:false,kind:"world",tags:["Politics"],title:"Assembly Appoints Leslie North as Acting President"};
+  assert.equal(reportEvidence(reload(oath)), "office");
+  assert.equal(reportEvidence({...oath,politicalOutcomes:[{kind:"appointment"}]}), "");
+  assert.equal(reportEvidence({...oath, title:"Leslie North nominated as President"}), "");
+  assert.equal(reportEvidence({...oath,title:"Leslie North sworn in as president?"}), "");
 });
 
 test("identical country indicator in the wrong slot is audited once with the report intact",()=>{
@@ -229,4 +247,136 @@ test("old incomplete reports use public effects only and suppress stale claims a
   assert.equal(visible.quote,undefined);
   assert.doesNotMatch(visible.description,/Private|unverified/);
   assert.deepEqual(old,before);
+});
+
+test("only visible national evidence resolves a missing count, and each party still has its own pending question",()=>{
+  const world=makeWorld(), dated="event-ai-r0004-20140406-";
+  const issue={id:"legacy",eventId:dated+"005",date,polityKey:key,status:"pending",kind:"legacy",
+    reason:"The election report has no corresponding certified outcome.",result:{op:"election"}};
+  const held={id:"held",eventId:dated+"007",date,polityKey:key,status:"confirmed",kind:"election",
+    result:{id:"ballot",kind:"legislative",scope:"national",outcome:"held",simulated:true}};
+  const other={...issue,kind:"election",id:"other",eventId:dated+"006",result:{subject:{electionId:"other"}}};
+  assert.deepEqual(politicalHistoryForDisplay([issue,held,other]),[issue,held,other]);
+  for (const change of [{private:true},{stale:true},{result:{...held.result,hidden:true}}]) {
+    const hidden={...held,...change};
+    assert.deepEqual(politicalHistoryForDisplay([issue,hidden]),[issue,hidden]);
+    world.politicalRecords=[issue,hidden];
+    assert.deepEqual(buildPoliticalDashboard({world,polityKey:key,date,viewerPolity:"West"}).history,
+      [{kind:"legacy",status:"pending",date}]);
+  }
+  const pending=["farmers","labour"].map(id=>({...issue,kind:"reaction",id,
+    result:{subject:{actorId:id},objective:"Unconfirmed details"}}));
+  const history=politicalHistoryForDisplay([issue,...pending,held]);
+  assert.deepEqual(history,[...pending,held]);
+  world.politicalRecords=history;
+  const panel=buildPoliticalDashboard({world,polityKey:key,date,viewerPolity:"West"});
+  assert.equal(panel.pending.length,2);
+  assert.doesNotMatch(JSON.stringify(panel),/Unconfirmed details/);
+});
+
+test("a confirmed division survives a rejected appointment through binding, saving and reading", () => {
+  const world = makeWorld();
+  world.politicalActors.byPolity.East.government.confidenceRules = {method:"absolute",quorum:6};
+  const event = {...report(),impacts:{},quote:{text:"Unverified resignation"},
+    politicalProposals:JSON.stringify([
+      {kind:"confidence",act:"no-confidence",polityKey:key,votes:[
+        {partyId:"a",yes:6,no:0,abstain:0,absent:0},{partyId:"b",yes:0,no:4,abstain:0,absent:0},
+      ]},
+      {kind:"government",act:"appointment",polityKey:key},
+    ])};
+  const settled = settlePoliticalTurnEvent(world,event);
+  assert.equal(settled.refused.length,1);
+  assert.equal(event.politicalOutcomes.find(row => row.kind === "confidence").status,"confirmed");
+  event.politicalOutcomeIncomplete = true;
+  finalizePoliticalReports({events:[event]},[],null);
+  const retained = normalizeEvents([{...event,id:"event-ai-r0002-20140406-001"}]);
+  bindPoliticalProof(retained,[],{country:key},world);
+  const [article] = politicalReaderEvents(JSON.parse(JSON.stringify(retained)));
+  assert.match(article.title,/No-confidence vote in East/);
+  const corrupt = structuredClone(article);
+  corrupt.politicalOutcomes[0].result.votes[0].yes = 5;
+  assert.equal(recoverPoliticalReport(corrupt),null);
+  assert.match(article.description,/passed.*6 votes.*4 against.*unconfirmed/);
+  assert.equal(article.quote,undefined);
+  assert.deepEqual(article.politicalOutcomes.map(row => row.status),["confirmed","pending"]);
+  assert.equal(article.politicalOutcomeIncomplete,true);
+});
+
+test("diplomatic merge supplies a public headline when the domestic operation fails", () => {
+  const world = makeWorld();
+  world.polityOverrides.West = {name:"West",status:"active"};
+  world.ownerCodes.push("West");
+  const event = {...report(),concerns:[key,"West"],impacts:{politicalActorOps:[pack({patch:{missing:true}})]}};
+  const settled = settlePoliticalTurnEvent(world,event);
+  assert.equal(settled.refused.length,1);
+  event.politicalOutcomeIncomplete = true;
+  finalizePoliticalReports({events:[event]},[],null);
+  const events = normalizeEvents([{...event,id:"event-ai-r0002-20140406-001"}]);
+  bindPoliticalProof(events,[],{country:key},world);
+  const evidence = structuredClone(events[0].politicalOutcomes);
+  const eventIds = [events[0].id];
+  const updates = {
+    agreementUpdates:[{id:"harbour",op:"start",parties:[key,"West"],type:"trade_economic",eventIds,
+      title:"Unverified demand accepted",terms:"Unverified terms"}],
+    relationUpdates:[{a:key,b:"West",score:42,summary:"Unverified explanation",eventIds}],
+  };
+  const merge = applyDiplomaticUpdates({world,events,round:2,stopDate:date,...updates});
+  assert.deepEqual(merge.appliedAgreementIds,["harbour"]);
+  assert.equal(merge.appliedRelationIds.length,1);
+  applyPoliticalDiplomaticReports(events,merge,updates);
+  const [article] = politicalReaderEvents(normalizeEvents(JSON.parse(JSON.stringify(events))),{complete:true});
+  assert.match(article.title,/East and West enter an economic agreement/);
+  assert.equal(publicPoliticalSummary([article],"Unverified story"),article.title);
+  assert.match(article.description,/unconfirmed/);
+  assert.equal(article.politicalOutcomeIncomplete,true);
+  assert.deepEqual(article.politicalOutcomes,evidence);
+  assert.doesNotMatch([article.title,article.digest,article.description].join(" "),/Unverified/);
+});
+
+test("removing the cited order withdraws the headline from the public synopsis", () => {
+  const world = makeWorld(), game = {country:key};
+  const actions = [{id:"order-1",kind:"action",status:"planned",text:"Enact a revolving credit fund for cooperatives."}];
+  const decision = {kind:"decision",polityKey:key,actionId:"order-1",scope:"national",
+    disposition:"enacted",decisionType:"programme",name:"revolving credit fund"};
+  const event = {...report(),title:"East enacts the credit fund",impacts:{actionIds:["order-1"]},
+    politicalProposals:JSON.stringify([decision])};
+  const settled = settlePoliticalTurnEvent(world,event,{actions,players:[key],playerCountry:key});
+  assert.deepEqual(settled.refused,[]);
+  assert.equal(event.politicalOutcomes[0].status,"confirmed");
+  const events = normalizeEvents([{...event,id:"event-ai-r0002-20140406-001"}]);
+  const previous = "East enacts the credit fund";
+  assert.equal(publicPoliticalSummary(events,previous),previous);
+  events[0].impacts.actionIds = [];
+  bindPoliticalProof(events,actions,game,world);
+  assert.equal(events[0].politicalOutcomes[0].status,"pending");
+  assert.equal(events[0].politicalOutcomeIncomplete,true);
+  const hidden = [{audience:["East"]},{hidden:true},{visibleTo:["West"]},{private:true},
+    {historyEvidenceExcluded:true},{secret:true},{status:"draft"},{date:"bad date"},{classified:true}]
+    .map((fields,index) => ({id:"restricted-"+index,date,title:"Private information",...fields}));
+  const summary = publicPoliticalSummary([...events,...hidden],previous);
+  assert.equal(summary,events[0].title);
+  assert.ok(summary);
+  assert.doesNotMatch(summary,/credit fund|Private information/i);
+  assert.equal(publicPoliticalSummary(events,""),"");
+});
+
+test("admission replaces a rival result bulletin before refreshing the synopsis", async () => {
+  const world = makeWorld();
+  const first = await runElectionResolutionPass({world,originDate,targetDate:date,payload:{events:[]}});
+  const rows = first.generated[0].politicalOutcomes[0].result.results;
+  const loser = [...rows].sort((a,b) => a.seats-b.seats)[0];
+  const party = world.politicalActors.byPolity.East.parties.find(row => row.id === loser.partyId).name;
+  const dispatch = {id:"rival",date,kind:"world",source:"ai",tags:["Politics"],concerns:[key],
+    title:"East Elections Confirm "+party+" Decisive Victory",
+    description:"Final results of the national elections show a decisive victory for "+party+".",
+    digest:party+" won a decisive victory in the national elections.",impacts:{}};
+  const payload = {events:[dispatch],summary:dispatch.title};
+  const resolved = await runElectionResolutionPass({world,originDate,targetDate:date,payload});
+  assert.equal(resolved.generated.length,1);
+  assert.deepEqual(resolved.events,resolved.generated);
+  payload.events = resolved.events;
+  refreshElectionSummary(payload);
+  assert.equal(payload.summary,resolved.generated[0].title);
+  assert.notEqual(payload.summary,dispatch.title);
+  assert.deepEqual(resolved.generated[0].politicalOutcomes[0].result.results,rows);
 });

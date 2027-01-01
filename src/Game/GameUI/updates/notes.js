@@ -57,6 +57,25 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-political-authority", kind: "major", channel: "beta", date: "2027-01-01",
+    banners: [{
+      theme: "politicalWorld", title: "Political World 3.0",
+      lead: "Your neighbour has a new government. Does it still want the deal you offered last week?",
+      sections: [{
+        heading: "Who can act?", icon: "people", symbol: "people",
+        summary: "Follow changes abroad through diplomatic talks and political reports.",
+        items: [
+          "A change of government can bring a new approach to negotiations. Existing treaties stay in force until they change.",
+          "Talks can continue when a government lacks the authority to sign. Check which offices have diplomatic powers.",
+          "An acting leader can have a deadline and limited powers. A rival claim alone confers no authority.",
+          "Set succession rules for each office in World Designer. Link the same person across countries or keep namesakes separate.",
+          "Parties can withdraw support and negotiate. Follow the vote and any caretaker government in Politics.",
+          "An election win and a transfer of office are separate events. Check the recorded vote, the majority needed and who can still act.",
+        ],
+      }],
+    }],
+  },
+  {
     id: "2027-01-political-flags", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Political World",

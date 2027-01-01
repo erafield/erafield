@@ -2,7 +2,7 @@
 // Run: node --test src/Game/AI/sharedGameAgency.test.js
 //
 // The world may act ON a country a person plays, never choose FOR it: its
-// government's choices come only from that person's own orders and messages.
+// government's choices come only from that person's own orders or signed acts.
 // With several people in one game that has to hold for each of them, and one
 // person's orders must never stand in for another's. Single player is the same
 // game with one person, and must not change at all.
@@ -178,11 +178,7 @@ test("a treaty between two people's countries needs each of them to have agreed"
   assert.equal(screen(shared, [treaty(["a-treaty"])], { actions: [latviaOrder], chats, agreementUpdates }).events.length, 0);
 });
 
-// A treaty with a government the AI plays, agreed in the person's own thread
-// with that government: the person wrote to every other party, which is the
-// word the engine reads. What the message said is the model's to have read
-// when it wrote the treaty, in any language.
-test("a person's message to the other party of a treaty is their consent to it", () => {
+test("messages with the other party do not authorize a treaty for a human seat", () => {
   const estonia = "Republic of Estonia";
   const thread = (country, speaker, text) => [{
     id: "chat-tallinn",
@@ -197,9 +193,13 @@ test("a person's message to the other party of a treaty is their consent to it",
     const treaty = event(title, "");
     const agreementUpdates = agreementStart(treaty.id, [LATVIA, estonia]);
     const agreed = screen(shared, [treaty], { chats: thread(estonia, LATVIA, words), agreementUpdates });
-    assert.equal(agreed.events.length, 1, title);
-    assert.deepEqual(agreed.events[0].agency.sovereignActors.map((row) => [row.polity, row.authority, row.authorityRef]), [
-      [LATVIA, "player-commitment", "msg-yes"],
+    assert.equal(agreed.events.length, 0, title);
+    assert.equal(refusedFor(agreed).length, 1);
+    const signed = screen(shared, [{ ...treaty, impacts: { actionIds: ["sign"] } }], {
+      actions: [{ ...order("sign", words, LATVIA), participants: [estonia] }], agreementUpdates,
+    });
+    assert.deepEqual(signed.events[0].agency.sovereignActors.map((row) => [row.polity, row.authority, row.authorityRef]), [
+      [LATVIA, "player-order", "sign"],
       [estonia, "autonomous", ""],
     ]);
     // Without a word to Estonia, the treaty is not Latvia's to have signed.
@@ -210,7 +210,7 @@ test("a person's message to the other party of a treaty is their consent to it",
   }
 });
 
-test("a message counts only for its speaker; with several people a bare user role is nobody's word", () => {
+test("neither named nor unsigned messages authorize a new sovereign choice", () => {
   const unsigned = [{ id: "chat", countries: [RUSSIA], messages: [{ id: "msg-anon", role: "user", text: "We will hold the meeting next week." }] }];
   const signed = [{ id: "chat", countries: [RUSSIA], messages: [{ id: "msg-latvia", role: "user", speaker: LATVIA, text: "We will hold the meeting next week." }] }];
   const meeting = (ref) => event("Latvia holds the agreed meeting", "The government holds the meeting it agreed to.", {
@@ -224,9 +224,8 @@ test("a message counts only for its speaker; with several people a bare user rol
   });
   const options = { world, gameCountry: LATVIA, humanCountries: shared.humanCountries, actions: [] };
   assert.match(playerAgencyViolationReason(meeting("msg-anon"), { ...options, chats: unsigned }), /player-authored diplomatic message/);
-  assert.equal(playerAgencyViolationReason(meeting("msg-latvia"), { ...options, chats: signed }), "");
-  // Single player reads the bare role as the player's, as it always has.
-  assert.equal(playerAgencyViolationReason(meeting("msg-anon"), { world, gameCountry: LATVIA, actions: [], chats: unsigned }), "");
+  assert.match(playerAgencyViolationReason(meeting("msg-latvia"), { ...options, chats: signed }), /player-authored diplomatic message/);
+  assert.match(playerAgencyViolationReason(meeting("msg-anon"), { world, gameCountry: LATVIA, actions: [], chats: unsigned }), /player-authored diplomatic message/);
 });
 
 test("the world still acts on people's countries: an AI's choice against one, and one person's ordered choice against another", () => {

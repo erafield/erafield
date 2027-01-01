@@ -1,6 +1,6 @@
 /*! Open Historia — native eligibility and exactly-once resolution for scenario scripted events © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 
-import { scriptedWarTransition } from "../../../server/scriptedImpacts.js";
+import { scriptedWarRivalries, scriptedWarSides, scriptedWarTransition } from "../../../server/scriptedImpacts.js";
 import { resolvePolityIdentity, resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { gameDateDayNumber as dateKey } from "../../runtime/gameDates.js";
 export { resolveScriptedPolityIdentity };
@@ -339,6 +339,20 @@ export function scriptedWarTargets(row, world, date) {
 // preview in case an earlier scripted event changed who would be committed.
 export function requiresPlayerConsent(entry, world, date, playerPolities) {
   return array(entry?.impactRows).some(row => {
+    // The first side of EACH authored rivalry starts that conflict. The
+    // target may be attacked without its consent. A join commits only the
+    // entrant, never a country already fighting alongside it.
+    if (row?.type === "start_war" || row?.type === "join_war") {
+      if (!Array.isArray(playerPolities)) return true;
+      if (!playerPolities.length) return false;
+      const sides = scriptedWarSides(row);
+      const initiators = row.type === "join_war" ? [row.actor] :
+        scriptedWarRivalries(row).flatMap(([index]) => array(sides[index]));
+      // A new polity may be founded by this very beat. Its identity is
+      // validated and its consent rechecked in the native lifecycle preview.
+      return initiators.some(polityId => resolveScriptedPolityIdentity(world, polityId) && !evaluateScriptedEventCondition(
+        { type:"polity_not_player_controlled", polityId }, world, { playerPolities }).matched);
+    }
     const op = scriptedWarTransition(row?.type);
     if (!op) return false;
     if (!Array.isArray(playerPolities)) return true;
@@ -508,6 +522,14 @@ export const planScriptedEvents = (eventsInput, {
       };
     } else {
       resolution = { ...resolution, event };
+      // A held roll can predate a seat change. Recheck the same branch
+      // without rerolling it into a more convenient political outcome.
+      const selected = resolution.selectedOutcomeId && array(event.outcomes).find(entry => entry.id === resolution.selectedOutcomeId);
+      if (resolution.outcome === "fired" && [event, selected].some(entry =>
+        requiresPlayerConsent(entry, world, event.date, playerPolities))) {
+        pending[id] = { ...pending[id], outcome:"skipped" };
+        resolution = { ...resolution, outcome:"skipped", reason:"player consent required" };
+      }
     }
 
     const withEvent = { ...resolution, event };

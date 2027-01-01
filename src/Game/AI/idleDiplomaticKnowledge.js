@@ -1,5 +1,8 @@
 // Native selection and viewer boundary for unsolicited diplomatic requests.
 import { audienceSeesChat, polityMatches, viewerAudience } from "./audience.js";
+import { foreignInitiatives } from "./politicalNationalAgency.js";
+import { visiblePoliticalObservation as visible } from "../../runtime/politicalVisibility.js";
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { rankRelevantPolities } from "./idlePoliticalDiplomacyContext.js";
 import { eventsFromLegacyChat, threadAsSeenBy } from "../../runtime/chatThreads.js";
 import { projectWorld, projectEvents, eventsHiddenFrom } from "../../multiplayer/host/projection.js";
@@ -27,6 +30,28 @@ export const chooseIdleDiplomacyActor = (bundle, { candidates = [], people = [bu
   const recent = ordered.map(actor => eligible.find(candidate => fold(candidate) === fold(actor))).filter(Boolean).slice(0, 20);
   if (event) return recent[0] || eligible[0]; // stable across an event's transport retry
   const roll = Math.max(0, Math.min(0.999999999, Number(random()) || 0));
+  // Reserve part of the ordinary contact opportunity for a changed
+  // government with a public relationship to the player. A private event
+  // or a future agreement must not decide who contacts the player.
+  if (roll < 0.3) {
+    const world = bundle?.world, date = bundle?.game?.gameDate;
+    const initiatives = foreignInitiatives(world,date);
+    if (initiatives.size) {
+      const links = new Set(), player = fold(bundle.game.country);
+      const note = (row, parties) => {
+        if (!visible(row,date) || ["ended","expired","terminated","proposed","draft"].includes(row.status) ||
+            [row.startedDate,row.lastUpdatedDate].some(d => d &&
+              (!isCanonicalGameDate(d) || compareGameDates(d,date)>0))) return;
+        const names = parties.map(fold);
+        if (names.includes(player)) for (const key of names) links.add(key);
+      };
+      for (const row of list(world.relations)) note(row,[row?.a,row?.b]);
+      for (const row of list(world.agreements)) note(row,list(row?.parties));
+      for (const row of list(world.wars)) note(row,[...list(row?.sideA),...list(row?.sideB)]);
+      const willing = eligible.filter(key => initiatives.has(key) && links.has(fold(key)));
+      if (willing.length) return willing[Math.floor(roll / 0.3 * willing.length)];
+    }
+  }
   if (recent.length && roll < 0.8) return recent[Math.floor(roll / 0.8 * recent.length)];
   return eligible[Math.floor((recent.length ? (roll - 0.8) / 0.2 : roll) * eligible.length)];
 };

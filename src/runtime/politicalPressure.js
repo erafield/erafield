@@ -127,8 +127,7 @@ const decayFactorForMonths = (persistence, months) => {
   return Math.pow(clampPersistence(persistence), months);
 };
 
-const decayIssue = (issue, months) => {
-  const current = normalizePoliticalPressureIssue(issue);
+const decayIssue = (current, months) => {
   if (months <= 0) return current;
   const factor = decayFactorForMonths(current.persistence, months);
   const salience = precise(current.salience * factor);
@@ -144,12 +143,18 @@ const decayIssue = (issue, months) => {
 };
 
 const mergeRecentSource = (existing, source) => {
-  if (!source) return normalizeRecentSources(existing);
-  return normalizeRecentSources([source, ...(Array.isArray(existing) ? existing : [])]);
+  if (!source) return existing || [];
+  const sources = [source];
+  for (const prior of existing || []) {
+    if (prior.date !== source.date || prior.id !== source.id || prior.kind !== source.kind || prior.note !== source.note)
+      sources.push(prior);
+    if (sources.length === MAX_RECENT_SOURCES) break;
+  }
+  return sources;
 };
 
-const applySignalToIssue = (issue, signal) => {
-  const current = normalizePoliticalPressureIssue(issue);
+const applySignalToIssue = (current = normalizePoliticalPressureIssue(), signal, source = signal.source) => {
+  const recentSources = mergeRecentSource(current.recentSources,source);
   const addedSalience = clampPercent(signal.salience);
   const nextSalience = clampPercent(current.salience + addedSalience);
   const nextStrain = clampPercent(current.strain + clampPercent(signal.strain));
@@ -169,11 +174,39 @@ const applySignalToIssue = (issue, signal) => {
     strain: nextStrain,
     persistence: Math.max(current.persistence, clampPersistence(signal.persistence)),
     momentum: precise(nextSalience - current.salience),
-    ...(mergeRecentSource(current.recentSources, signal.source).length
-      ? { recentSources: mergeRecentSource(current.recentSources, signal.source) }
-      : {}),
+    ...(recentSources.length ? {recentSources} : {}),
   };
 };
+
+// Daily inputs use the same normalized issue arithmetic as the single-step
+// ledger. Normalize stable structural signals once for all ticks. Keep the
+// output immutable because each response may hold its own snapshot.
+export function politicalPressureStepper(input, structural = []) {
+  let state = normalizePoliticalPressureState(input);
+  const stable = structural.map(normalizePoliticalPressureSignal).filter(Boolean);
+  return (date, pulses = [], closing = null) => {
+    const issues = {};
+    for (const [key,issue] of Object.entries(state.issues)) {
+      const current = decayIssue(issue,12/365.2425);
+      if (retained(current)) issues[key] = current;
+    }
+    const add = (signal, dated) => {
+      if (!signal) return;
+      const key = signal.issue;
+      const source = dated && signal.source ? {...signal.source,date} : signal.source;
+      issues[key] = applySignalToIssue(issues[key],signal,source);
+    };
+    if (closing) for (const signal of closing) add(normalizePoliticalPressureSignal(signal),true);
+    else for (const signal of stable) add(signal,true);
+    for (const pulse of pulses) add(normalizePoliticalPressureSignal(pulse),false);
+    for (const key of Object.keys(issues)) if (!retained(issues[key])) delete issues[key];
+    state = {schemaVersion:POLITICAL_PRESSURE_STATE_VERSION,issues,...(Object.keys(issues).length && {updatedAt:date})};
+    return state;
+  };
+}
+
+const retained = ({salience,strain,lean}) =>
+  salience > DROP_EPSILON || strain > DROP_EPSILON || Math.abs(lean) > DROP_EPSILON;
 
 export const advancePoliticalPressureState = (
   inputState,
@@ -184,7 +217,7 @@ export const advancePoliticalPressureState = (
 
   for (const [key, issue] of politicalIssueEntries(current.issues)) {
     const decayed = decayIssue(issue, Math.max(0, Number(months) || 0));
-    if (decayed.salience > DROP_EPSILON || decayed.strain > DROP_EPSILON || Math.abs(decayed.lean) > DROP_EPSILON) {
+    if (retained(decayed)) {
       nextIssues[key] = decayed;
     }
   }

@@ -139,6 +139,7 @@ const notice = (level, text, { about = "", thread = "", line = "" } = {}) => ({
 });
 // Why a seat's treaty was not put or answered (runtime/treatyOffers.js), in its words.
 const TREATY_REFUSALS = Object.freeze({
+  "diplomatic-authority": "One government currently lacks the power to make this treaty decision. Talks can continue.",
   nobody: "Say which country the treaty is with.",
   "not-played": "A treaty is signed between two players: a country the AI plays makes its agreements in the story.",
   type: "Say what kind of treaty it is.",

@@ -3126,7 +3126,7 @@ export const buildWorldInitiativeContext = (
     return `${index + 1}. [${meta}] ${storyline.title}${detail ? `\n   ${detail}` : ""}`;
   });
 
-  // Only public parliamentary constraints belong here. The private
+  // Only public constraints and declared governing positions belong here. The private
   // pressures of individual actors stay in their own decision context.
   const constraints = explorationSlate
     .filter(slot => slot.type === "actor-domain" && slot.publicConstraint)
@@ -3166,7 +3166,7 @@ export const buildWorldInitiativeContext = (
     "",
     "Pressures in the record, most pressing first:",
     lines.length ? lines.join("\n") : "Nothing in the record stands out.",
-    ...(constraints.length ? ["", "Political constraints on current choices. No automatic action follows.", ...constraints] : []),
+    ...(constraints.length ? ["", "Political constraints and foreign priorities. Consider concrete offers or changed terms where warranted. No automatic action follows.", ...constraints] : []),
     ...(crisisLines.length ? ["", "Instability the record says may be turning into a crisis:", ...crisisLines] : []),
     "",
     `Conflict risk in this world right now: ${conflictRiskPosture.label}. ${conflictRiskPosture.guidance}.`,

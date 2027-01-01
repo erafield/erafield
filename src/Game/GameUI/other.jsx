@@ -6,6 +6,8 @@ import { JSON_URLS, getNationFlags } from "../../runtime/assets.js";
 import { isPolityLandless, readWorldState } from "../../runtime/gameState.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM } from "../../runtime/mobileUi.js";
+import { uiString } from "../../runtime/translator.js";
+import { useVisibleSeat } from "./useVisibleSeat.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { bundledFlagUrl, flagEmojiFromGid, flagImageUrlFromGid } from "../../runtime/countryFlags.js";
 import { resolveChosenPolityFlag, resolvePolityFlag } from "../../runtime/polityFlags.js";
@@ -72,7 +74,8 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
     const [imageFailed, setImageFailed] = useState(false);
     const isMobile = useIsMobile();
     // The player sees the FULL country name in the tooltip, never the code.
-    const displayName = useCountryDisplayName(country);
+    const currentName = useCountryDisplayName(country);
+    const displayName = useVisibleSeat(isMobile ? null : country, worldState, currentName);
 
     useEffect(() => {
         let cancelled = false;
@@ -167,7 +170,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
         <button
         type="button"
         title={`${displayName} · Open country panel`}
-        aria-label={`Open ${displayName} country panel`}
+        aria-label={displayName === uiString("Your country") ? uiString("Open country panel") : `Open ${displayName} country panel`}
         data-oh-theme-hud=""
         className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-standalone"].join(" ") : undefined}
         aria-pressed={PRIVATE_BUILD ? active : undefined}
@@ -197,14 +200,14 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
         >
         {PRIVATE_BUILD && <AdaptivePolityName name={displayName}/>}
         <span style={{ width: PRIVATE_BUILD ? "3rem" : "100%", height: "100%", display: "grid", placeItems: "center", flexShrink: 0 }}>
-        {flagUrl && !imageFailed ? (
+        {displayName === currentName && flagUrl && !imageFailed ? (
             <img
             src={bundledFlagUrl(flagUrl)}
             alt={displayName}
             onError={() => setImageFailed(true)}
             style={{ borderRadius: "5px", boxShadow: "0 0 0 1px rgba(255,255,255,0.16)", height: "100%", objectFit: "cover", width: "100%" }}
             />
-        ) : flagEmoji ? (
+        ) : displayName === currentName && flagEmoji ? (
             <span style={{ fontSize: "1.35rem", lineHeight: 1 }}>{flagEmoji}</span>
         ) : (
             <FallbackBadge label={displayName} />

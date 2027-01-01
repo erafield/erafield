@@ -1,5 +1,6 @@
 /*! Open Historia - discrete public political evidence carried by canonical turn events. */
 import { POLITICAL_PRESSURE_AXES, canonicalPoliticalIssueKey } from "./politicalIssueRegistry.js";
+import { visiblePoliticalObservation } from "./politicalVisibility.js";
 import { resolvePolityIdentity } from "./polityIdentity.js";
 import { canonicalTurnEventRound, duplicateEventIds } from "./eventIdentity.js";
 import { compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
@@ -53,7 +54,13 @@ export const readEventPressureRows = value => {
   return { rows, error: "" };
 };
 
+// Use the same evidence boundary in normalization, proposal admission,
+// pre-ballot projections and the persisted background log. A pending
+// secondary outcome alone does not erase independently established facts.
 export const publicDatedEvent = event => isCanonicalGameDate(event?.date)
+  && visiblePoliticalObservation(event,event.date)
+  && !event.trigger && !event.outcomes
+  && !["draft","proposed","rejected"].includes(clean(event.status).toLowerCase())
   && (event?.audience === undefined || (Array.isArray(event.audience) && event.audience.length === 0));
 
 // Exact Political Actor key, or a unique declared current identity/alias.

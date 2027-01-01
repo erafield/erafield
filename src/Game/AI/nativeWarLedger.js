@@ -317,7 +317,8 @@ const parseWarUpdateRecord = (line, index = 0) => {
     // (A record with no id is named for what it is, never for its place among the lines: "war-0" was
     // whichever war the world happened to hold under that name, and an id-less end ended it.)
     id: normalizeString(idRaw) || contentWarId({ sideA: actors, sideB: opponents }),
-    op: normalizeString(opRaw).toLowerCase(),
+    op: normalizeString(opRaw).toLowerCase() === "attack" ? "start" : normalizeString(opRaw).toLowerCase(),
+    ...(normalizeString(opRaw).toLowerCase() === "attack" && {directAttack:true}),
     actors,
     opponents,
     eventIndexes: parseEventNumbers(eventNumbersRaw),
@@ -338,7 +339,8 @@ export const decodeWarUpdates = (value, { limit = MAX_WAR_UPDATES_PER_PASS } = {
         if (!entry || typeof entry !== "object") return null;
         return {
           id: normalizeString(entry.id) || contentWarId({ sideA: entry.actors, sideB: entry.opponents }),
-          op: normalizeString(entry.op).toLowerCase(),
+          op: normalizeString(entry.op).toLowerCase() === "attack" ? "start" : normalizeString(entry.op).toLowerCase(),
+          ...((entry.directAttack === true || normalizeString(entry.op).toLowerCase() === "attack") && {directAttack:true}),
           ...(entry.scriptedTransition === true && { scriptedTransition:true }),
           ...(entry.truceDays !== undefined && { truceDays:entry.truceDays }),
           actors: uniquePolities(entry.actors),
@@ -603,8 +605,8 @@ const matchingWarForCombatants = (wars, combatants, statuses = LIVE_WAR_STATUSES
 //   - a record for a war id nobody knows is the war its event carries, or the
 //     one live war whose belligerents it or its event names;
 //   - a "join" with no side joins the side opposite the war's members it names;
-//   - a start with a side empty takes it from its event's combatants (two
-//     parties written on one side are one on each);
+//   - two parties written on one side of a start are one on each. Only
+//     the Game Master preview fills missing sides from an event;
 //   - a start of a war already being fought is its newcomers' join, or nothing;
 //     of one in ceasefire, its resumption; a new id started between two sides
 //     already at war is that war; a resumption of a war being fought, and a
@@ -614,8 +616,8 @@ const matchingWarForCombatants = (wars, combatants, statuses = LIVE_WAR_STATUSES
 //     start under the id of a war being fought between others, or under an id
 //     the answer already started for others, is a war of its own, under a new id;
 //   - an event tied to a record carries the record's war id;
-//   - an event carrying a new war id and naming its two combatants, with no
-//     record, starts that war;
+//   - a fresh tag with two combatants can identify a unique live war.
+//     Only a Game Master preview can use that shorthand to open a war;
 //   - a war event's combatants are its belligerents: anyone not in the war is
 //     left out (nobody is put in who was not named).
 // Run again on its own output it changes nothing: the Game Master's Apply
@@ -759,7 +761,7 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
     let actors = [...update.actors];
     let opponents = update.opponents.filter((name) => !holds(actors, name));
     [actors, opponents] = splitOneSidedWar(actors, opponents);
-    if (!actors.length || !opponents.length) {
+    if (gm && (!actors.length || !opponents.length)) {
       const combatants = uniquePolities(indexesOf(update).flatMap((at) => normalizeArray(events[at]?.combatants)));
       if (!actors.length && !opponents.length) {
         if (combatants.length === 2) [actors, opponents] = [[combatants[0]], [combatants[1]]];
@@ -895,6 +897,9 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
       touch();
       continue;
     }
+    // Combatant order in a report conveys no decision to attack. Leave the
+    // unknown tag for settlement to detach and report before any obligations.
+    if (!gm) continue;
     records.push({ id: warId, op: "start", actors: [combatants[0]], opponents: [combatants[1]], eventIndexes: [at], eventIds: [], baselineDate: "", renews: "", note: "" });
   }
 

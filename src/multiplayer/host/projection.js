@@ -45,6 +45,7 @@ import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.j
 import { borderStyle } from "../../runtime/borderStyle.js";
 import { normalizeReports } from "../../runtime/reports.js";
 import { visiblePuppetsFor } from "../../runtime/puppets.js";
+import { datedPoliticalActor,livePoliticalActor } from "../../runtime/politicalAuthority.js";
 import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
 import { battlefieldsForViewer } from "../../runtime/fronts/view.js";
 import { polityMatches, spyAsSeenBy, viewerAudience } from "../../Game/AI/audience.js";
@@ -136,7 +137,7 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "navalRefits", "notes",
   // Internal force records and correspondence are never sent as raw ledgers.
   "warArchive", "maritimeOrders", "maritimeTraffic", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits",
-  "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
+  "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "politicalRecords", "politicalElectionCalendar", "politicalAuthority", "seatBoards", "seatSeals", "seenFleetPostures",
   // A beta save's record of the work its older lending put on the game's
   // board (runtime/seatBoards.js settleBoards reads it, and drops it).
   // Projects deliberately shelved by the game owner are save-management
@@ -498,13 +499,13 @@ const FILTERED_WORLD_KEYS = Object.freeze({
     .filter((call) => same(call?.defender, viewer) || same(call?.ally, viewer) || ["honoured", "refused"].includes(clean(call?.status))),
 
   // Its own government in full; every other only as the public sees it.
-  politicalActors: (world, viewer) => {
+  politicalActors: (world, viewer, {date}) => {
     const ledger = isRecord(world.politicalActors) ? world.politicalActors : {};
     const byPolity = {};
     for (const [key, record] of Object.entries(isRecord(ledger.byPolity) ? ledger.byPolity : {})) {
-      if (same(key, viewer) || same(record?.polityKey, viewer)) byPolity[key] = record;
+      if (same(key, viewer) || same(record?.polityKey, viewer)) byPolity[key] = livePoliticalActor(datedPoliticalActor(world,key,date || world.politicalSimulation?.lastProcessedDate,record));
       else {
-        const view = buildPublicPoliticalView(world, key);
+        const view = buildPublicPoliticalView(world, key,date || world.politicalSimulation?.lastProcessedDate);
         if (view) byPolity[key] = view;
       }
     }
@@ -613,7 +614,7 @@ export const projectEvents = (events, viewer, { ownOrderIds = new Set(), unitOwn
   if (!isRecord(event)) return event;
   // The narrator's provenance, NPC-reaction bookkeeping and storyline links stay
   // with the host, and so does who else an event was for.
-  const { impacts, agency: _agency, orderClaimEvidence: _orderClaimEvidence, npcReaction: _npc, storylineIds: _storylines, audience: _audience, interactiveTranscript, ...rest } = event;
+  const { impacts, agency: _agency, politicalDevelopments: _developments, orderClaimEvidence: _orderClaimEvidence, npcReaction: _npc, storylineIds: _storylines, audience: _audience, interactiveTranscript, ...rest } = event;
   const own = list(impacts?.actionIds).filter((id) => ownOrderIds.has(clean(id)));
   const unitOps = list(impacts?.unitOps).filter((op) => isRecord(op)
     && (op.op !== "move" || same(unitOwner(op.unitId), viewer)));

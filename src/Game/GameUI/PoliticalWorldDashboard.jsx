@@ -4,6 +4,7 @@ import { compareGameDates,formatGameDateReadable } from "../../runtime/gameDates
 import { uiString } from "../../runtime/translator.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import AtlasIcon from "./AtlasIcon.jsx";
+import { ruleChoices } from "./politicalAuthorityUI.js";
 import { buildPoliticalDashboard, rankedParties, seatMargin } from "./politicalWorldDashboard.js";
 import { AssemblyArt, Emblem, BallotArt } from "./PoliticalArtwork.jsx";
 import { chooseArchitecture, landmarks } from "../../runtime/politicalArchitecture.js";
@@ -105,12 +106,13 @@ function RecordList({ rows, own, recent = false }) {
         <div className="ef-pw-stamp" aria-hidden="true"><AtlasIcon name={item.kind==="election" ? "calendar" :
           item.kind==="reaction" ? "social" : item.kind==="decision" ? "book" : "institutions"}/></div>
         <div className="ef-pw-meta"><time>{dateLabel(item.date)}</time>
-          <strong>{item.kind==="archive" ? uiString("Before the campaign") : item.status === "confirmed" ? "Confirmed" : item.status === "partial" ? "Partial" : "Pending"}</strong>
+          <strong>{item.kind==="archive" ? uiString("Before the campaign") : item.closed ? uiString("Closed") : item.status === "confirmed" ? "Confirmed" : item.status === "disputed" ? uiString("Disputed") : item.status === "partial" ? "Partial" : "Pending"}</strong>
         </div>
         <div className="ef-pw-name">
           {item.scope === "local" && <span>Local · </span>}
           {item.scope === "regional" && <span>Regional · </span>}
-          {item.subject && ["decision","archive"].includes(item.kind) ? <span data-no-translate>{item.subject}</span> :
+          {item.kind==="authority" ? uiString(item.subject) :
+            item.subject && ["decision","archive"].includes(item.kind) ? <span data-no-translate>{item.subject}</span> :
             <>{label(contests, item.contest) || label(kinds, item.kind)}
               {item.subject && <> · <span data-no-translate>{item.subject}</span></>}</>}
           {item.percent != null && <> · {item.percent}%</>}
@@ -124,7 +126,7 @@ function RecordList({ rows, own, recent = false }) {
         {item.members?.length > 0 && <p data-no-translate>{item.members.join(" · ")}</p>}
         {item.detail && <p>{item.stance && <strong>{stance(item.stance)} · </strong>}{item.detail}</p>}
         {typeof item.passed === "boolean" && <p>{item.passed ? "Motion passed" : "Motion defeated"}</p>}
-        {item.status !== "confirmed" && <p>{route(item, own)}</p>}
+        {item.status !== "confirmed" && item.kind !== "authority" && <p>{route(item, own)}</p>}
         {item.returns?.length > 0 && <><ElectionBars item={item}/><ReturnTable item={item}/></>}
         {item.explanation?.length > 0 && <details className="ef-pw-returns ef-pw-explanation">
           <summary>{uiString("Why this result?")}</summary>
@@ -214,6 +216,64 @@ function Briefing({ view, choose }) {
         <AtlasIcon name={sections[key][0]}/><span><strong>{title}</strong><span>{detail}</span></span><AtlasIcon name="chevron"/>
       </button>)}</div>
   </Group>;
+}
+
+const arrangements = {
+  vacant:"Vacant", confirmed:"In office", disputed:"Disputed", pending:"Unconfirmed", acting:"Acting authority",
+  regent:"Regency", suspended:"Suspended",
+};
+const capacities = {
+  holder:"Legal holder", acting:"Acting", regent:"Regent", control:"Effective control",
+  claimant:"Claimant", recognition:"Recognition",
+};
+const duties = {
+  election:"Hold an election", council:"Convene the council", review:"Review the mandate",
+  regency:"Review the regency", appointment:"Confirm an appointment", confidence:"Hold a confidence vote",
+  succession:"Settle the succession", formation:"Form a government", negotiation:"Reply to an offer",
+  consent:"Obtain consent", dispute:"Resolve a dispute", bargain:"Reply to an offer",
+};
+
+const absences = { detention:"In custody", incapacity:"Unable to perform duties" };
+const routineReasons = { election:"Hold the required election.", council:"Convene the eligible members." };
+
+export function CurrentAuthority({view}) {
+  const { offices, obligations } = view;
+  return <>
+    {offices.length>0 && <Group title={uiString("Who exercises power")}>
+      {offices.map((office,index)=><div key={index} style={{marginBottom:".8rem"}}>
+        <div className="ef-pw-meta"><span data-no-translate>{office.label}</span>
+          <strong>{label(arrangements,office.status)}</strong>
+        </div>
+        <dl className="ef-pw-pairs">
+          {office.holders.map((holder,i)=><div key={i}
+            style={{display:"grid",gridTemplateColumns:"minmax(4rem,24%) minmax(0,1fr)"}}>
+            <dt>{label(capacities,holder.capacity)}</dt>
+            <dd>
+              <span data-no-translate>{holder.name}</span>
+              {holder.suspended && <p>{label(absences,holder.absence) || uiString("Temporarily unable to act")}</p>}
+              {holder.territory && <p data-no-translate>{holder.territory}</p>}
+              {holder.observer && <p>{uiString("Recognised by {{observer}}",{observer:holder.observer})}</p>}
+              {holder.scope.length>0 && <p>{holder.scope.map(power=>label(ruleChoices.powers,power)).join(" · ")}</p>}
+              {holder.powers.length>0 && <p>{holder.powers.map(power=>label(ruleChoices.powers,power)).join(" · ")}</p>}
+              {holder.from && <time>{uiString("Since {{date}}",{date:dateLabel(holder.from)})}</time>}
+              {holder.until && <time>{holder.from && " · "}{uiString("Ends {{date}}",{date:dateLabel(holder.until)})}</time>}
+            </dd>
+          </div>)}
+        </dl>
+      </div>)}
+    </Group>}
+    {obligations.length>0 && <Group title={uiString("Pending decisions")}>
+      {obligations.map((item,index)=><div key={index}>
+        <div className="ef-pw-meta">
+          <span data-no-translate>{item.label}</span>
+          {item.due && <strong>{item.overdue ? uiString("Overdue since {{date}}",{date:dateLabel(item.due)}) :
+            uiString("Due {{date}}",{date:dateLabel(item.due)})}</strong>}
+        </div>
+        <div className="ef-pw-name">{label(duties,item.kind) || uiString("Decision pending")}</div>
+        {item.detail && item.detail!==routineReasons[item.kind] && <p>{uiString(item.detail)}</p>}
+      </div>)}
+    </Group>}
+  </>;
 }
 
 function Mandate({ view }) {
@@ -459,6 +519,7 @@ export default function PoliticalWorldDashboard({
           {typeof government==="function"?government(view):government}
           <Standing {...{view,choose,chamber,profile,calendar}}/>
         </div>
+        <CurrentAuthority view={view}/>
         <Briefing view={view} choose={choose}/>
         <Mandate view={view}/>
         {programme.length > 0 && <Group title={uiString("Adopted measures")}><RecordList rows={programme} own={view.own}/></Group>}

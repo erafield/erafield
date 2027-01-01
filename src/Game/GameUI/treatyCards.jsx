@@ -358,6 +358,7 @@ export const TREATY_REASON_TEXT = Object.freeze({
   "stale-offer": "The terms have changed. Ask for a new offer.",
   "parties": "Only the two countries in this chat can agree to these terms.",
   "stale-actor": "The campaign changed. Send a new proposal.",
+  "diplomatic-authority": "One government currently lacks the power to make this treaty decision. Talks can continue.",
   "defence-invalid": "No military rights granted. Ask for exact permissions, force limits and both countries.",
   "volunteer-side": "You already support a different side in this conflict.",
   "volunteer-limit": "The volunteer request exceeds the scenario limit. Check the number of divisions.",

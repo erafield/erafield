@@ -133,3 +133,26 @@ test("full canonical references preserve established classification, while unkno
  assert.equal(Object.hasOwn(compact.parties.find(p=>p.id===id),"ideologyFamily"),false);
  assert.equal(JSON.stringify(w),frozen);
 });
+
+test("timeline and lookups apply visibility and the opening date before paginating parties or support",async()=>{
+  const {readPoliticalReferencePage,buildPoliticalReferenceContext}=await import("./politicalReferences.js");
+  const {withPoliticalWorldLookups}=await import("./politicalWorldLookups.js");
+  const {SIMULATION_AUDIENCE}=await import("./audience.js");
+  const w=fixture(), actor=w.politicalActors.byPolity[R];
+  const asOf="2026-01-01",later="2026-01-11";
+  const n=actor.parties.length;
+  actor.parties.unshift({id:"restricted",name:"Restricted Party",private:true},{id:"future",name:"Future Party",date:later});
+  Object.assign(actor.government,{coalitionName:"Future Party cabinet",coalitionPartyIds:["future","restricted"]});
+  actor.parties[2].support={percent:93,basis:"unreleased-poll",date:later};
+  const page=readPoliticalReferencePage(w,R,{asOf});
+  assert.equal(page.page.partyCount,n);
+  const enhanced=withPoliticalWorldLookups({tools:[],execute:()=>null},{world:w,audience:SIMULATION_AUDIENCE,originDate:asOf,targetDate:later});
+  const lookup=await enhanced.execute("political_references",{requests:[{polity:R}]});
+  assert.ok(lookup?.actors?.length);
+  for (const result of [page,lookup,buildPoliticalReferenceContext(w,[R],{asOf})])
+    assert.doesNotMatch(JSON.stringify(result),/future|restricted|unreleased-poll/i);
+  const next=readPoliticalReferencePage(w,R,{asOf:later});
+  assert.equal(next.page.partyCount,n+1);
+  assert.match(JSON.stringify(next),/Future Party/);
+  assert.doesNotMatch(JSON.stringify(next),/Restricted Party/);
+});

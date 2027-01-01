@@ -4,7 +4,7 @@ import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalA
 import { normalizePoliticalActors } from "./politicalActors.js";
 import { advancePoliticalBackgroundSafely, completePoliticalBatch } from "./politicalBackgroundClient.js";
 import { buildPoliticalClockPlan, normalizePoliticalSimulationClock } from "./politicalClock.js";
-import { derivePoliticalStructuralSignals, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
+import { derivePoliticalStructuralSignals, politicalPressureDays, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
 import { collectPoliticalEventPulses } from "./politicalEventPressure.js";
 import { politicalConsequencePulses } from "./politicalConsequences.js";
 import { governmentApprovalWindows } from "./governmentApproval.js";
@@ -67,6 +67,7 @@ export const advancePoliticalBackgroundSimulation = async ({
   host = "",
   world,
   previousWorld = null,
+  projection = null,
   events = [],
   regionCatalog = [],
   fromDate = "",
@@ -95,6 +96,11 @@ export const advancePoliticalBackgroundSimulation = async ({
     return { world: inputWorld, skipped: true, reason: "no-time-advanced", plan, pressureChangedPolities: 0, responseChangedEntities: 0 };
   }
 
+  if (projection && !hasEventPulses && !Object.values(projection.opening).some(rows=>rows.length) &&
+      !Object.values(projection.earlier || {}).some(rows=>rows.length) &&
+      !Object.values(inputWorld.politicalActors.byPolity).some(a=>Object.keys(a.politicalPressures?.issues || {}).length)) {
+    return {world:inputWorld,skipped:true,reason:"no-pressure",plan};
+  }
   const actors = normalizePoliticalActors(inputWorld.politicalActors);
   if (!Object.keys(actors.byPolity).length) {
     return {
@@ -109,8 +115,10 @@ export const advancePoliticalBackgroundSimulation = async ({
 
   const politicalWorld = { ...inputWorld, politicalActors: actors };
   const territorySnapshot = politicalTerritorySnapshot(politicalWorld, regionCatalog);
-  const signalsByPolity = derivePoliticalStructuralSignals(politicalWorld, {
-    months: plan.elapsedMonths,
+  const days = projection || (plan.effectiveFromDate === fromDate
+    ? politicalPressureDays(previousWorld, plan, {regionCatalog, groups}) : null);
+  const signalsByPolity = projection?.opening || derivePoliticalStructuralSignals(politicalWorld, {
+    months: days ? 12/365.2425 : plan.elapsedMonths,
     updatedAt: plan.toDate,
     fromDate: plan.effectiveFromDate,
     // A worker catch-up can begin before this turn; use dated native history
@@ -127,6 +135,7 @@ export const advancePoliticalBackgroundSimulation = async ({
     computed = await backgroundAdvance({
       actorsByPolity: cloneValue(actors.byPolity),
       signalsByPolity,
+      days,
       eventPulsesByPolity,
       approvalWindowByPolity,
       responseRemainderMonths: plan.nextClock.responseRemainderMonths,

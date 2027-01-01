@@ -593,3 +593,36 @@ test("compact capsules carry the pressure ledger, the wars and agreements, and t
   const open = buildPoliticalDecisionContext(makeWorld(), "Actor Republic", { maxChars: 2600 });
   assert.match(open.text, /Wars and agreements: war Regional War \(active\): The Actor Republic vs Third State; agreement Mutual Consultation Pact/);
 });
+
+test("group diplomacy keeps coalition positions distinct from stale labels and other people's offices", () => {
+  const world = makeWorld(), key = "Actor Republic", actor = world.politicalActors.byPolity[key];
+  const government = actor.government;
+  government.headOfState = { id: "crown", name: "Alex" };
+  government.rulingPartyIds = ["ports", "secret", "future"];
+  government.coalitionPartyIds = ["fish"];
+  actor.parties = [
+    { id: "former", name: "Old Guard", ruling: true, publicForeignPolicy: ["Close all ports"] },
+    { id: "ports", name: "Merchant League", publicForeignPolicy: ["Cut tolls"] },
+    { id: "fish", name: "Fishers", publicForeignPolicy: ["Protect coastal rights"] },
+    { id: "secret", name: "Hidden", hidden: true, publicForeignPolicy: ["Secret aim"] },
+    { id: "future", name: "Successor", date: "1901-01-01", publicForeignPolicy: ["Later aim"] },
+  ];
+  actor.powerBlocs = [
+    { id: "rival", name: "Rival", leader: { id: "other", name: "Alex" }, publicForeignPolicy: ["Wrong Alex"] },
+    { id: "court", name: "Council", leader: { id: "crown", name: "Old name" }, publicForeignPolicy: ["Protect shipping"] },
+  ];
+  const read = () => buildBoundedPoliticalDecisionContextSet(world, {
+    diplomacy: true, asOf: "1900-01-01", actorPolities: [key, "Counterpart State"],
+    perActorMaxChars: 900, maxTotalChars: 2500,
+  }).contexts;
+  const [ours, theirs] = read();
+  assert.match(ours.text, /Merchant League - public foreign policy: Cut tolls/);
+  assert.match(ours.text, /Fishers - public foreign policy: Protect coastal rights/);
+  assert.match(ours.text, /Council - public foreign policy: Protect shipping/);
+  assert.doesNotMatch(ours.text, /Close all ports|Wrong Alex|Secret aim|Later aim/);
+  assert.doesNotMatch(theirs.text, /Cut tolls|Protect coastal rights/);
+  assert.ok(ours.text.length <= 900);
+  government.rulingPartyIds = ["future"];
+  government.coalitionPartyIds = [];
+  assert.doesNotMatch(read()[0].text, /Close all ports|Later aim/);
+});

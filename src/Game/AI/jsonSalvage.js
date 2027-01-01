@@ -21,6 +21,8 @@ const maybeJsonParse = (value) => {
 const lenientJsonParse = (value) => {
   const direct = maybeJsonParse(value);
   if (direct) return direct;
+  const spaced = repairParagraphSpacing(value);
+  if (spaced) return spaced;
   const repaired = value
     .replace(/[“”]/g, '"')
     .replace(/,\s*([}\]])/g, "$1");
@@ -49,6 +51,27 @@ const uniqueJsonObjectKeys = source => {
   }
   return true;
 };
+
+// A provider may emit a paragraph break followed by a backslash-space
+// in an event description. Repair only that punctuation in a complete
+// timeline. Do not repair keys, operations, citations or encoded payloads.
+function repairParagraphSpacing(value) {
+  if (!value.includes("\\n\\ ") || !value.trimStart().startsWith("{")) return null;
+  const marker="\u0000paragraph-space\u0000";
+  let count=0;
+  const fixed=value.replace(/(^|[^\\])((?:\\\\)*)\\n\\ /g,(_,prefix,pairs)=>{
+    count++;
+    return prefix+pairs+"\\n\\u0000paragraph-space\\u0000";
+  });
+  if (!count || count>32) return null;
+  const payload=maybeJsonParse(fixed);
+  if (!Array.isArray(payload?.events) || !uniqueJsonObjectKeys(fixed)) return null;
+  for (const event of payload.events) {
+    if (typeof event?.description!=="string") continue;
+    event.description=event.description.replaceAll(marker,()=>{count--;return " ";});
+  }
+  return count===0 && !JSON.stringify(payload).includes("\\u0000paragraph-space\\u0000") ? payload : null;
+}
 
 // Jump events can arrive as one JSON array serialized into a string. Only
 // repair an unambiguous missing event-object closer at a sibling boundary:

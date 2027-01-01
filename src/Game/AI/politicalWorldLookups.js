@@ -78,7 +78,7 @@ export const withPoliticalWorldLookups = (base,{world,audience,originDate,target
     if(name==="political_references"){
       const requests=args?.requests;
       if(!Array.isArray(requests)||!requests.length||requests.length>3||requests.some(row=>!record(row)||!text(row.polity).trim()||!offset(row.partyOffset)||!offset(row.blocOffset)))return error("Request one to three exact polity names with optional nonnegative page offsets.");
-      return {actors:requests.map(row=>readPoliticalReferencePage(world,row.polity,{partyOffset:row.partyOffset,blocOffset:row.blocOffset,maxChars:4000})),authority:"Read-only canonical evidence."};
+      return {actors:requests.map(row=>readPoliticalReferencePage(world,row.polity,{partyOffset:row.partyOffset,blocOffset:row.blocOffset,maxChars:4000,asOf:originDate})),authority:"Read-only canonical evidence."};
     }
     if(name==="political_operation_contract"){
       const ops=args?.ops;

@@ -35,6 +35,8 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 export const buildDiplomaticPoliticalContext = ({
   world = {},
   speakingAs = "",
+  asOf,
+  authorityWorld = world,
   playerCountry = "",
 } = {}) => {
   const actorPolity = clean(speakingAs);
@@ -43,6 +45,9 @@ export const buildDiplomaticPoliticalContext = ({
 
   const context = buildPoliticalDecisionContext(world, actorPolity, {
     counterpartPolity,
+    diplomacy: true,
+    asOf,
+    authorityWorld,
     maxChars: DIPLOMATIC_POLITICAL_DECISION_MAX_CHARS,
     limits: DIPLOMATIC_POLITICAL_DECISION_LIMITS,
   });
@@ -50,7 +55,7 @@ export const buildDiplomaticPoliticalContext = ({
 
   const text = [
     "[Private Political Reasoning — Diplomatic Speaker]",
-    "Use this bounded canonical Political Actor capsule to decide this speaker's stance, priorities, risk tolerance, interpretation, concessions, red lines, and diplomatic tone in THIS exchange.",
+    "Speak for the current government. Weigh its stated aims against existing commitments and the other side's offer. A changed government may pursue a new line without erasing agreements.",
     "This is internal reasoning context, not a speech to quote. Do not expose private/internal goals, pressures, strategies, traits, perceptions, or intelligence merely because they are present. Reveal only what this government would plausibly communicate.",
     "Actor perceptions may be wrong. Objective canonical diplomacy/war state remains reality. This read-only context does not authorize changing Political Actors, casting the player's choices, or inventing player consent.",
     context.text,

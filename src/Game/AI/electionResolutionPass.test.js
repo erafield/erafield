@@ -547,3 +547,54 @@ test("only the engine determines candidate and finalist rosters, including on an
     assert.deepEqual(result.generated.find(e=>e.concerns[0]==="East").politicalOutcomes[0],proof);
   }
 });
+
+function distressedCampaign() {
+  const world = seed();
+  delete record(world,"East").government.nextElection;
+  const a = record(world,"West");
+  Object.assign(a.government,{nextElection:"2015-04-04",nextElectionKind:"legislative",
+    legislatureSeats:100,rulingPartyIds:["a"],approval:55});
+  a.parties.forEach((p,i)=>{
+    p.seats = i ? 39 : 61;
+    p.politicalResponse = {organization:90,credibility:85,inertia:10,issues:{
+      cost_of_living:{position:i?90:-90,sensitivity:100},
+      reform:{position:i?100:-100,sensitivity:100},
+    }};
+  });
+  world.countryStats = {West:{economy:{inflation:20}}};
+  return normalizeWorldState(world);
+}
+const allocation = result => result.generated.find(e=>e.concerns[0]==="West").politicalOutcomes[0].result.results.map(p=>p.seats);
+
+test("a jump counts the same chamber as stopping on the eve of the vote without committing projections", async () => {
+  const {advancePoliticalBackgroundSimulation} = await import("../../runtime/politicalBackground.js");
+  const world = distressedCampaign(), snapshot = structuredClone(world);
+  const targetDate = "2015-04-04", eve = "2015-04-03";
+  const background = {world,fromDate:originDate,round:1};
+  const direct = await run(world,{targetDate,background});
+  const stopped = await advancePoliticalBackgroundSimulation({world,previousWorld:world,fromDate:originDate,toDate:eve,round:1});
+  assert.equal(stopped.skipped,false);
+  const shorter = await run(stopped.world,{originDate:eve,targetDate,background:{world:stopped.world,fromDate:eve,round:2}});
+  assert.notDeepEqual(allocation(shorter),allocation(await run(world,{targetDate})));
+  assert.deepEqual(allocation(direct),allocation(shorter));
+  const settled = replay(world,direct.events,targetDate);
+  assert.deepEqual(record(settled,"West").parties.map(p=>p.seats),allocation(shorter));
+  assert.deepEqual(world,snapshot);
+});
+
+test("only preceding public pressure can inform a count, never private or later events or future stats", async () => {
+  const world = distressedCampaign();
+  world.countryStats.West.economy.inflation = 1;
+  const background = {world,fromDate:originDate,round:3};
+  const targetDate = "2015-05-01";
+  const event = {id:"march",date:"2014-04-12",concerns:["West"],title:"Public assembly",
+    impacts:{politicalPressureSignals:[{polityKey:"West",issue:"reform",direction:"positive",intensity:"major",contentious:true}]}};
+  const count = async (events,at=world) => allocation(await run(at,{targetDate,background,payload:{events}}));
+  const ordinary = await count([]);
+  assert.notDeepEqual(await count([event]),ordinary);
+  for (const changes of [{private:true},{hidden:true},{audience:["East"]},{date:"2015-04-04"},{date:"2015-04-05"}])
+    assert.deepEqual(await count([{...event,...changes}]),ordinary);
+  const future = structuredClone(world);
+  future.countryStats.West.economy.inflation = 45;
+  assert.deepEqual(await count([],future),ordinary);
+});

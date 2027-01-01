@@ -16,6 +16,7 @@ import {
   politicalPartyMatches,
   politicalPowerBlocMatches,
 } from "../../runtime/politicalActors.js";
+import { liveGovernment } from "../../runtime/politicalAuthority.js";
 import { publicElectionGovernment } from "../../runtime/electionReference.js";
 import {
   applyPoliticalActorOperation,
@@ -274,7 +275,7 @@ const actorRepairContext = (world, polityKey, policy = false) => {
     polityKey,
     decisionText: clean(decision?.text) || "No mature Political Decision Context exists for this polity yet.",
     registry: actor ? {
-      government: clone(publicElectionGovernment(actor.government) || {}),
+      government: clone(publicElectionGovernment(liveGovernment(actor.government)) || {}),
       ...(policy ? {electionObligation:electionObligationOf(actor.government)} : {}),
       politicalSystem: clone(actor.politicalSystem || {}),
       parties: list(actor.parties).slice(0, 24).map(party=>compactParty(party,policy)),
@@ -1184,6 +1185,28 @@ const validateRepairEnvelope = (payload, targets) => {
   return "";
 };
 
+// Exact declarations completed by a bounded native continuity repair.
+// Tokens exist for this operation in this event only. JSON, pasted flags,
+// other turns and subsequent edits cannot supply this provenance.
+const continuityReceipts=new WeakMap();
+function repairFingerprint(event) {
+  return JSON.stringify([event?.id,event?.date,event?.scriptedBeat,event?.impacts?.politicalActorOps]);
+}
+// Transfer only from the isolated, fully validated candidate back to the
+// originating timeline event. Require the exact operations to be retained.
+export function bindLinkedRepair(source,event) {
+  const receipt=continuityReceipts.get(source);
+  if (!receipt || !source.id || source.id!==event?.id ||
+      receipt.fingerprint!==repairFingerprint(source) || receipt.fingerprint!==repairFingerprint(event) ||
+      ![...receipt.operations].every(op=>list(event.impacts?.politicalActorOps).includes(op))) return;
+  continuityReceipts.set(event,receipt);
+}
+export function linkedRepairFor(event) {
+  const receipt=continuityReceipts.get(event);
+  if (!receipt || receipt.fingerprint!==repairFingerprint(event)) return () => false;
+  return op=>receipt.operations.has(op);
+}
+
 export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimContext, targets, payload, scriptedNativeOutcomes = [] } = {}) => {
   const envelopeError = validateRepairEnvelope(payload, targets || []);
   if (envelopeError) return { applied: false, added: 0, error: envelopeError };
@@ -1198,6 +1221,7 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       politicalActorOps: [...list(event?.impacts?.politicalActorOps)],
     },
   }));
+  const linked=new Set();
   const electionRepair = stageElectionRepairs(stagedEvents, targets || [], payload);
   if (electionRepair.error) return {applied:false,added:0,error:electionRepair.error};
   const stagedCandidate = { ...candidate, events: stagedEvents };
@@ -1393,6 +1417,14 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
         return { applied: false, added: 0, error: `Repair event ${index + 1} ${op} was refused: ${clean(outcome?.error) || "native Political Actor validation refused it"}` };
       }
       const canonicalPacked = packOperation(operation);
+      // A linked disposition needs its own exact entity, declared leader
+      // and an independently discovered gap. Ordinary edits do not inherit it.
+      if (native && (
+        op==="set-party-leader" && native.missingParties.includes(operation.partyId) ||
+        op==="update-party" && native.missingParties.includes(operation.partyId) &&
+          Object.keys(operation.patch || {}).join(",")==="leader" ||
+        op==="update-power-bloc" && native.missingBlocs.includes(operation.blocId) &&
+          Object.keys(operation.patch || {}).join(",")==="leader")) linked.add(canonicalPacked);
       event.impacts.politicalActorOps.push(canonicalPacked);
       if (conflictKey) existingConflictKeys.set(conflictKey, canonicalPacked);
       added += 1;
@@ -1423,6 +1455,8 @@ export const applyPoliticalClaimRepairResponse = ({ candidate, world, claimConte
       ...(source.impacts && typeof source.impacts === "object" && !Array.isArray(source.impacts) ? source.impacts : {}),
       politicalActorOps: after,
     };
+    const exact=after.filter(packed=>linked.has(packed));
+    if (exact.length) continuityReceipts.set(source,{operations:new Set(exact),fingerprint:repairFingerprint(source)});
   }
 
   return { applied: true, added, correctedElections: electionRepair.corrected, error: "", summary: clean(payload?.summary) };

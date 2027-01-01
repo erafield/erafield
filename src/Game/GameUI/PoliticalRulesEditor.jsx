@@ -1,5 +1,6 @@
 /*! erafield - shared scenario controls for political rules. AGPL-3.0-or-later. */
 import React from "react";
+import PoliticalAuthorityEditor from "./PoliticalAuthorityEditor.jsx";
 import { electionEditorActor } from "./countryEditorPolitical.js";
 import ElectionOptionsEditor from "./ElectionOptionsEditor.jsx";
 import { POLITICAL_SYSTEM_TYPES } from "../../runtime/politicalActors.js";
@@ -41,6 +42,7 @@ const lines = (name,value,onChange) => group(name,
   <textarea rows={3} value={Array.isArray(value)?value.join("\n"):""} style={{...input,resize:"vertical"}}
     onChange={event=>onChange(event.target.value ? event.target.value.split("\n") : [])}/>);
 const list = rows => Array.isArray(rows) ? rows : [];
+const controls = { grid, stack, band, button, select, entry, number, lines };
 
 function VotingRules({kind,rules,change}) {
   const values = kind === "legislative" ? ["", "pr","fptp","district-runoff","mixed"] : ["","plurality","runoff","indirect"];
@@ -126,6 +128,7 @@ export default function PoliticalRulesEditor({draft,edit,editing=true,owner,rows
     {law.heir && <p data-no-translate>{law.heir.name}</p>}
     {list(law.institutions).length > 0 && <div><small>Institutions</small><p data-no-translate>{law.institutions.join(" · ")}</p></div>}
     {list(law.authoritySources).length > 0 && <div><small>Sources of authority</small><p data-no-translate>{law.authoritySources.join(" · ")}</p></div>}
+    {!draft._reviewLocked && <PoliticalAuthorityEditor {...{draft,edit,editing,controls}}/>}
     {windows.map((row,index)=><div key={index} style={band}>
       <strong>{uiString(scopes[row.scope || "national"])} · {uiString(contests[row.kind])}</strong>
       <span data-no-translate>{row.contestId} {row.earliestDate} – {row.latestDate}</span>
@@ -156,6 +159,7 @@ export default function PoliticalRulesEditor({draft,edit,editing=true,owner,rows
         method=>edit("confidenceRules",method?{...confidence,method}:null))}
       {confidence && number("Quorum",confidence.quorum,quorum=>edit("confidenceRules",{...confidence,quorum}))}
     </div>}
+    {!draft._reviewLocked && <PoliticalAuthorityEditor {...{draft,edit,editing,controls}}/>}
     <div style={band}>
       <strong>Primary election</strong>
       <VotingRules kind={primary} rules={draft.electionRules} change={value=>edit("electionRules",value)}/>

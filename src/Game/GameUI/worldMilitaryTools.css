@@ -1,0 +1,81 @@
+/* erafield | World Tools - Military. AGPL-3.0-or-later. */
+.ef-home-side .ef-home-child[aria-current=true] {
+    color:var(--ef-accent); font-weight:600; opacity:1; box-shadow:inset 2px 0 var(--ef-accent);
+}
+.ef-wm-tools {
+    padding:0 6px; gap:18px; font-size:.875rem; line-height:1.35;
+    color:var(--ef-text); scrollbar-width:thin;
+}
+.ef-wm-tools * { box-sizing:border-box }
+.ef-wm-pane { flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:auto; position:relative; scrollbar-width:thin }
+.ef-wm-header {
+    display:grid; grid-template-columns:minmax(0,1fr) min(46%,300px); gap:0 12px;
+    align-items:center; border-bottom:1px solid var(--wt-rule); padding-bottom:14px;
+}
+.ef-wm-heading,.ef-wm-target,.ef-wm-picker,.ef-wm-review header,.ef-wm-review footer,
+.ef-wm-review-owner,.ef-wm-review-owner b,.ef-wm-alert,.ef-wm-summary {
+    display:flex; gap:12px; align-items:center; min-width:0;
+}
+.ef-wm-heading h2,.ef-wm-review h2,.ef-wm-review h3 {
+    margin:0; color:var(--ef-accent); font:normal 1.8rem/1.1 var(--ef-font-editorial,Georgia,serif);
+}
+.ef-wm-header p { margin:2px 0 0; color:var(--wt-faint); font-size:.85rem; grid-column:1/-1 }
+.ef-wm-heading button,.ef-wm-review button,.ef-wm-alert button {
+    display:inline-flex; align-items:center; justify-content:center; border-radius:4px;
+    font:inherit; font-weight:600; min-width:35px; min-height:35px; color:inherit;
+    cursor:pointer; padding:6px; background:var(--wt-paper); border:1px solid var(--wt-rule);
+}
+.ef-wm-heading button:hover,.ef-wm-review button:hover,.ef-wm-alert button:hover { border-color:var(--ef-accent) }
+.ef-wm-alert { padding:8px 12px; background:var(--wt-paper); justify-content:space-between; border:1px solid var(--wt-rule) }
+.ef-wm-alert[role=alert] { color:var(--ef-danger,#ffa59b) }
+.ef-wm-alert button { flex-shrink:0 }
+.ef-wm-target { font-weight:600; justify-content:end; color:var(--wt-faint); font-size:.84rem }
+.ef-wm-picker {
+    flex:1; position:relative; height:42px; border:1px solid var(--wt-rule); background:var(--wt-inset);
+    padding:0 12px; border-radius:4px; font-size:.94rem; color:var(--ef-text);
+}
+.ef-wm-picker:hover,.ef-wm-picker:focus-within { border-color:var(--ef-accent) }
+.ef-wm-picker b { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.ef-wm-picker select { position:absolute; inset:0; height:100%; width:100%; opacity:0; cursor:pointer }
+.ef-wm-tools .ef-land-flag { width:32px; height:20px; flex:none }
+.ef-wm-picker>svg,.ef-wm-alert button svg,.ef-wm-review button svg { width:17px; height:17px; color:var(--wt-faint) }
+.ef-wm-review {
+    width:min(624px,96vw); max-height:92dvh; padding:0; border:1px solid var(--ef-border-strong,var(--wt-rule));
+    border-radius:6px; color:var(--ef-text); background:var(--ef-surface); font:inherit; overflow-wrap:anywhere;
+}
+.ef-wm-review::backdrop { background:rgba(1,10,12,.8) }
+.ef-wm-review header { padding:14px 20px; background:var(--wt-inset); border-bottom:1px solid var(--wt-rule); justify-content:space-between }
+.ef-wm-review h2 { font-size:1.65rem }
+.ef-wm-review section { padding:20px 24px 12px }
+.ef-wm-review-owner { justify-content:space-between; margin-bottom:18px; flex-wrap:wrap }
+.ef-wm-review-owner b { font-size:1rem }
+.ef-wm-summary { background:var(--wt-paper); padding:16px; border:1px solid var(--wt-rule); border-radius:4px; margin-bottom:10px; color:var(--wt-faint) }
+.ef-wm-summary .ef-wmm-pennant { width:48px; height:56px; flex:none }
+.ef-wm-summary h3 { font-size:1.4rem; margin-bottom:8px; color:var(--ef-text) }
+.ef-wm-delta { display:grid; grid-template-columns:1.4fr 1fr 32px 1fr; gap:8px; padding:9px 0; align-items:center; text-align:right }
+.ef-wm-delta strong { text-align:left }
+.ef-wm-delta span { color:var(--wt-faint) }
+.ef-wm-delta span[aria-hidden] { text-align:center }
+.ef-wm-delta b[data-changed=true] { color:var(--ef-positive,#89d7b6) }
+.ef-wm-review p { color:var(--wt-faint); margin:12px 0 0 }
+.ef-wm-review footer { margin:0 24px; padding:16px 0 18px; border-top:1px solid var(--wt-rule); justify-content:flex-end; flex-wrap:wrap }
+.ef-wm-review footer button { padding:10px 20px; border-color:transparent; background:transparent; gap:4px; flex-wrap:wrap }
+.ef-wm-review .ef-wm-confirm { min-width:min(100%,196px); background:var(--ef-accent); color:var(--wt-inset) }
+.ef-wm-review .ef-wm-confirm[data-remove=true] { background:var(--ef-danger,#ffa59b) }
+.ef-wm-review footer button:hover { border-color:currentColor }
+@container worldwright-content (max-width:680px) {
+    .ef-wm-tools { padding:0; gap:10px }
+    .ef-wm-header { grid-template-columns:1fr; gap:8px; padding-bottom:8px }
+    .ef-wm-heading h2 { font-size:1.42rem }
+    .ef-wm-header p { display:none }
+    .ef-wm-pane { flex:1 0 auto; overflow:visible }
+    .ef-wm-pane .oh-cheats-forces-host { overflow:visible }
+    .ef-wm-alert { flex-wrap:wrap }
+}
+@media (max-width:480px) {
+    .ef-wm-review section { padding:12px }
+    .ef-wm-review footer { margin:0 12px }
+    .ef-wm-delta { grid-template-columns:1fr 20px 1fr }
+    .ef-wm-delta strong { grid-column:1/-1 }
+    .ef-wm-delta span { text-align:left }
+}

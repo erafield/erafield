@@ -27,6 +27,16 @@ test("registry bounds rendered rows separately from matching and admitted totals
     assert.equal(result.myCount,100);assert.equal(result.otherCount,91);assert.equal(result.total,191);
     assert.equal(projectForceRegistry(groups,{query:"m99"},labels).myRows[0].id,"m99");
 });
+test("paged manager can address all matches, preserving the legacy panel's render limit",()=>{
+    const myUnits=Array.from({length:FORCE_ROW_LIMIT+3},(_,i)=>formation(String(i)));
+    const groups={myUnits,otherUnits:[]},filters={owner:"france"};
+    assert.equal(projectForceRegistry(groups,filters,labels).myRows.length,FORCE_ROW_LIMIT);
+    assert.deepEqual(projectForceRegistry(groups,filters,labels,Infinity).myRows,myUnits);
+    assert.equal(projectForceRegistry(groups,{owner:"spain"},labels,Infinity).myRows.length,0);
+    const details={readiness:0,training:80};
+    assert.deepEqual(repair(myUnits[0],{details}),{details});
+    assert.deepEqual(prepareFormationRepair(myUnits[0],formationDraft(myUnits[0]),[],null,statuses,"France",{cancelOrder:true}),{});
+});
 test("owner filter keys deduplicate admitted aliases without changing canonical rows",()=>{
     const groups={myUnits:[formation("a",{ownerCode:"FRA"}),formation("b",{ownerCode:"French Republic"})],otherUnits:[formation("c",{ownerCode:"Spain"})]};
     assert.deepEqual(forceOwners(groups,labels),[{key:"france",label:"France"},{key:"spain",label:"Spain"}]);

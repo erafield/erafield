@@ -2,24 +2,11 @@
 import React from "react";
 import { MILITARY_RATINGS, militaryFactor } from "../../runtime/militaryModifiers.js";
 
-export const EFFECT_LABELS = Object.freeze({
-    quality: "Troop quality",
-    technology: "Technology",
-    land: "Land rating",
-    sea: "Naval rating",
-    air: "Air rating",
-    readiness: "Readiness",
-    attack: "Land attack",
-    defence: "Land defence",
-    speed: "Unit speed",
-    reinforcement: "Reinforcement rate",
-    supplyUse: "Division upkeep",
-    deliveries: "Equipment deliveries",
-});
+export { EFFECT_LABELS } from "../../runtime/militaryModifiers.js";
 
 export const ICON_LABELS = Object.freeze({
     shield: "Shield", star: "Star", swords: "Swords",
-    supply: "Supply", warning: "Warning", medal: "Medal",
+    supply: "Supply", warning: "Warning", medal: "Medal", winter: "Winter", fuel: "Fuel",
 });
 
 export const effectUnit = key => MILITARY_RATINGS.includes(key) ? "pts" : "%";
@@ -30,6 +17,8 @@ export function effectText(key, value) {
 
 // i18n-ignore: vector paths in a 24 x 24 square
 const badges = {
+    winter: "M12 1v22M3 6l18 12M3 18 21 6M9 3l3 3 3-3M9 21l3-3 3 3M3 10l4-1-1-4M3 14l4 1-1 4M21 10l-4-1 1-4M21 14l-4 1 1 4",
+    fuel: "M12 2C9 6 5 10 5 15a7 7 0 0 0 14 0c0-5-4-9-7-13ZM8 15q1 3 4 3",
     shield: "M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5z M12 6v11m-4-7h8",
     star: "m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1Z",
     swords: "m3 3 4 1 11 12-2 2L4 7z M14 20l6-6m-3 3 4 4 M14 7l3-3 4-1-1 4-5 5 M9 15l-4 4m-1-5 6 6M3 21l4-4",

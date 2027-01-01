@@ -1,0 +1,114 @@
+/*! erafield | Force Manager. AGPL-3.0-or-later. */
+.ef-command.ef-force-command {
+  --fm-soft:var(--ef-text-secondary,#b5cace);
+  --fm-good:var(--ef-positive,#9bd7b8);
+  --fm-gap:clamp(10px,1.9cqi,18px);
+  --fm-pad:clamp(12px,2.2cqi,21px);
+  --fm-input:clamp(34px,4.2cqi,40px);
+  container:force-manager / inline-size;
+  font-size:.875rem;
+  padding:0;
+}
+.ef-force-command .ef-c-body {gap:var(--fm-gap)}
+.ef-force-command :is(button,input,select) {margin:0;min-height:var(--fm-input);border-radius:5px}
+.ef-force-command button {display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.ef-force-command button svg {flex:none}
+.ef-force-command :is(input,select) {font-weight:600;color:var(--ef-text,#f0ede5)}
+.ef-force-command label {display:grid;gap:5px;font-weight:600;color:var(--fm-soft)}
+.ef-force-command small {font-size:.84rem;font-weight:400;color:var(--fm-soft)}
+.ef-force-command button.ef-c-danger {background:color-mix(in srgb,var(--ef-danger,#c8423f) 14%,var(--cmd-card));border-color:color-mix(in srgb,var(--ef-danger,#c8423f) 42%,var(--cmd-line))}
+.ef-force-command button.ef-c-primary {margin-left:0;border-color:var(--cmd-accent)}
+.ef-fm-toolbar {display:grid;align-items:stretch;grid-template-columns:35.7% auto minmax(0,1fr) 20.5% 20.5%;gap:12px}
+.ef-fm-toolbar button:nth-child(3){grid-column:4}
+.ef-fm-toolbar button:nth-child(2){min-width:102px}
+.ef-fm-search {position:relative}
+.ef-fm-search svg {position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--fm-soft)}
+.ef-fm-search input[type=search] {height:100%;padding-left:36px;font-weight:500}
+.ef-fm-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+.ef-fm-columns {display:grid;grid-template-columns:37.5% minmax(0,1fr);gap:var(--fm-gap);align-items:start}
+.ef-fm-index {display:grid;gap:8px;padding-right:var(--fm-gap);border-right:1px solid var(--cmd-line)}
+.ef-fm-index :is(header,footer),.ef-fm-footer,.ef-fm-modal :is(header,footer) {display:flex;align-items:center;gap:6px}
+.ef-fm-index :is(header,footer)>:first-child,.ef-fm-footer>span,.ef-fm-modal h3 {margin-right:auto}
+.ef-fm-index h3 span {margin-left:12px;color:var(--fm-soft);font:500 .9rem var(--ef-font-ui,system-ui)}
+.ef-fm-index :is(header,footer) button {background:transparent;border-color:transparent;min-height:34px;padding:4px 8px;color:var(--fm-soft)}
+.ef-fm-index header button {color:var(--cmd-accent);padding-right:5px}
+.ef-fm-index footer {margin-top:7px;color:var(--fm-soft);font-size:.84rem}
+.ef-command button.ef-fm-unit {display:grid;grid-template-columns:28px minmax(0,1fr) 31%;align-items:center;gap:10px;width:100%;min-height:clamp(64px,8.2cqi,78px);padding:11px 15px 11px 12px;text-align:left}
+.ef-fm-unit>svg {width:27px;height:26px;color:var(--fm-soft)}
+.ef-fm-unit[aria-pressed=true]>svg {color:var(--cmd-accent)}
+.ef-fm-unit span {display:block}
+.ef-fm-unit small {margin-top:6px}
+.ef-fm-unit>span:last-child {color:var(--fm-good);text-align:right}
+.ef-fm-bar {height:4px;width:100%;margin:16px 0 4px;overflow:hidden;border-radius:4px;background:var(--cmd-field)}
+.ef-fm-bar span {display:block;background:currentColor;height:100%;border-radius:4px}
+.ef-fm-editor,.ef-fm-empty {display:grid;gap:10px;padding:var(--fm-pad);border:1px solid var(--cmd-line);border-radius:6px;background:var(--cmd-card)}
+.ef-fm-editor>header {display:flex;align-items:flex-start;gap:15px;min-height:76px;border-bottom:1px solid var(--cmd-line);padding-bottom:12px}
+.ef-fm-editor>header>svg,.ef-fm-identity>svg {width:40px;height:38px;flex:none;color:var(--cmd-accent)}
+.ef-fm-editor>header>div {flex:1;padding-top:6px}
+.ef-fm-editor>header h3 {font-size:1.35rem}
+.ef-fm-editor>header small {margin-top:4px}
+.ef-fm-editor>header button {padding-inline:clamp(10px,2cqi,20px)}
+.ef-fm-fields,.ef-fm-condition {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--fm-gap)}
+.ef-fm-strength {display:grid;align-items:center;grid-template-columns:17% minmax(0,1fr) 24%;gap:var(--fm-gap);margin-bottom:4px}
+.ef-fm-slider {position:relative;display:grid;align-items:center;height:24px}
+.ef-fm-slider .ef-fm-bar {margin:0;height:6px;color:var(--fm-good)}
+.ef-fm-strength input[type=range] {position:absolute;inset:0;appearance:none;height:24px;min-height:0;border:none;cursor:pointer;background:transparent}
+.ef-fm-strength input[type=range]::-moz-range-thumb {width:9px;height:6px;border:none;border-radius:4px;background:var(--fm-good)}
+.ef-fm-strength input[type=range]:hover::-moz-range-thumb,.ef-fm-strength input[type=range]:focus-visible::-moz-range-thumb {height:15px;width:15px}
+.ef-fm-strength input[type=range]::-webkit-slider-thumb {appearance:none;width:9px;height:6px;border-radius:4px;background:var(--fm-good)}
+.ef-fm-strength input[type=range]:hover::-webkit-slider-thumb,.ef-fm-strength input[type=range]:focus-visible::-webkit-slider-thumb {height:15px;width:15px}
+.ef-fm-number {position:relative;display:block}
+.ef-fm-number input[type=number] {height:var(--fm-input);padding-right:5px;color-scheme:dark}
+.ef-fm-number input::-webkit-inner-spin-button {opacity:1;cursor:pointer;margin-left:20px}
+.ef-fm-number>span {position:absolute;right:32px;top:50%;transform:translateY(-50%);pointer-events:none}
+.ef-fm-actions {display:flex;gap:9px;border-top:1px solid var(--cmd-line);padding-top:var(--fm-pad);margin-top:10px;flex-wrap:wrap}
+.ef-fm-actions button {flex:1 0 auto;max-width:100%}
+.ef-fm-footer {border-top:1px solid var(--cmd-line);padding-top:15px;gap:12px;color:var(--fm-soft)}
+.ef-fm-footer button:last-child {min-width:20%}
+.ef-fm-modal {color:inherit;background:var(--ef-surface,var(--oh-ui-overlay,#172c31));padding:0;width:min(604px,94vw);max-width:94vw;max-height:92dvh;border:1px solid var(--cmd-line);border-radius:6px;box-shadow:0 12px 64px #0006;overscroll-behavior:contain}
+.ef-fm-modal::backdrop {background:#020a0bba}
+.ef-fm-modal header {background:var(--cmd-field);padding:13px 17px 13px 23px;border-bottom:1px solid var(--cmd-line)}
+.ef-fm-modal header h3 {color:var(--cmd-accent);font-size:1.55rem}
+.ef-fm-modal header button {padding:8px;min-height:32px}
+.ef-fm-dialog-body {display:grid;gap:14px;padding:20px 24px}
+.ef-fm-identity {display:flex;align-items:center;gap:12px}
+.ef-fm-identity>svg {width:33px}
+.oh-cheats-workspace .ef-fm-modal .ef-fm-identity input[aria-label] {
+  border-color:transparent!important;background:transparent!important;padding-inline:3px;
+  font:500 1.3rem var(--ef-font-editorial,Georgia,serif)!important;
+}
+.oh-cheats-workspace .ef-fm-modal .ef-fm-identity input[aria-label]:hover {border-color:var(--cmd-line)!important}
+.ef-fm-identity .ef-c-flag {flex:0 0 auto;max-width:42%}
+.ef-fm-condition {grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 16px}
+.ef-fm-modal summary {font-size:.84rem;color:var(--fm-soft)}
+.ef-fm-modal footer {justify-content:flex-end;gap:18px;padding-top:16px;border-top:1px solid var(--cmd-line)}
+.ef-fm-modal footer button:not(.ef-c-primary) {background:transparent;border-color:transparent}
+.ef-fm-modal footer .ef-c-primary {min-width:32%}
+@container force-manager (max-width:850px) {
+  .ef-fm-toolbar {grid-template-columns:1fr auto auto auto;gap:8px}
+  .ef-fm-toolbar button:nth-child(3){grid-column:auto}
+  .ef-fm-index header {flex-wrap:wrap}
+  .ef-command button.ef-fm-unit {grid-template-columns:24px minmax(0,1fr) 24%;padding:10px;gap:6px}
+  .ef-fm-strength {grid-template-columns:auto minmax(0,1fr) 104px}
+  .ef-fm-actions {display:grid;grid-template-columns:1fr 1fr}
+  .ef-fm-index footer button {padding-inline:4px}
+}
+@container force-manager (max-width:680px) {
+  .ef-fm-columns {grid-template-columns:minmax(0,1fr)}
+  .ef-fm-toolbar {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .ef-fm-index {padding:0;border:0;gap:5px}
+  .ef-command button.ef-fm-unit {grid-template-columns:24px minmax(0,1fr) 20%;min-height:50px;padding:6px 10px}
+  .ef-fm-index footer,.ef-fm-index small {margin-top:0}
+  .ef-fm-editor>header {flex-wrap:wrap}
+  .ef-fm-footer {flex-wrap:wrap}
+  .ef-fm-footer >span {flex:1}
+}
+@container force-manager (max-width:410px) {
+  .ef-fm-fields,.ef-fm-actions {grid-template-columns:minmax(0,1fr)}
+  .ef-fm-toolbar button svg,.ef-fm-footer svg,.ef-fm-editor>header>svg {display:none}
+}
+@media (max-width:520px) {
+  .ef-fm-condition {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .ef-fm-dialog-body {padding:14px}
+  .ef-fm-identity .ef-c-flag {max-width:32%;flex-wrap:wrap}
+}

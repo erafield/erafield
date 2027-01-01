@@ -5,7 +5,21 @@ export const MILITARY_RATINGS = Object.freeze(["quality", "technology", "land", 
 export const MILITARY_EFFECTS = Object.freeze([
   ...MILITARY_RATINGS, "attack", "defence", "speed", "reinforcement", "supplyUse", "deliveries",
 ]);
-const icons = ["shield", "star", "swords", "supply", "warning", "medal"];
+export const EFFECT_LABELS = Object.freeze({
+  quality: "Troop quality",
+  technology: "Technology",
+  land: "Land rating",
+  sea: "Naval rating",
+  air: "Air rating",
+  readiness: "Readiness",
+  attack: "Land attack",
+  defence: "Land defence",
+  speed: "Unit speed",
+  reinforcement: "Reinforcement rate",
+  supplyUse: "Division upkeep",
+  deliveries: "Equipment deliveries",
+});
+const icons = ["shield", "star", "swords", "supply", "warning", "medal", "winter", "fuel"];
 const text = (value, limit) => typeof value === "string" && value.trim().length <= limit ? value.trim() : "";
 const slug = id => typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id);
 const validDate = date => typeof date === "string" && date.trim() === date && isCanonicalGameDate(date);
@@ -48,8 +62,13 @@ export function normalizeMilitaryModifierChanges(raw) {
     if (!owner || !ref || !slug(item.id) || !validDate(item.date) || !["activate", "remove"].includes(item.op)) continue;
     const receipt = JSON.stringify([owner, item.id, ref]);
     if (seen.has(receipt)) continue;
+    // A World Tools edit replaces just this activation. Keep the scenario
+    // definition for past dates, later scripted activations and their IDs.
+    const [revision] = item.revision ? normalizeMilitaryModifiers([item.revision]) : [];
+    if (item.revision && (item.op !== "activate" || !ref.startsWith("tools:")
+        || revision?.owner !== owner || revision.id !== item.id)) continue;
     seen.add(receipt);
-    out.push({ owner, id: item.id, op: item.op, date: item.date, ref });
+    out.push({ owner, id: item.id, op: item.op, date: item.date, ref, ...(revision && { revision }) });
   }
   return out.sort((a, b) => compareGameDates(a.date, b.date));
 }
@@ -74,19 +93,22 @@ export function militaryCalendar(world, startDate) {
     const result = [];
     if (!byOwner.has(owner) || !validDate(date) || (validDate(start) && compareGameDates(date, start) < 0)) return result;
     for (const definition of byOwner.get(owner)) {
-      const { id, activation, durationDays } = definition;
+      const { id, activation } = definition;
+      let current = definition;
       let since = activation === "start" && validDate(start) ? start : "";
       let instance = id + "@" + since;
       for (const change of changes.get(id) ?? []) {
         if (compareGameDates(change.date, date) > 0) break;
         if (change.owner !== owner || (validDate(start) && compareGameDates(change.date, start) < 0)) continue;
+        current = change.revision ?? definition;
         since = change.op === "activate" ? change.date : "";
         instance = id + "@" + since + ":" + change.ref;
       }
       if (!since) continue;
+      const { durationDays } = current;
       const until = durationDays ? addGameDays(since, durationDays) : "";
       if (durationDays && diffGameDays(since, date) >= durationDays) continue;
-      result.push({ ...definition, since, until, instance });
+      result.push({ ...current, since, until, instance });
     }
     return result;
   };
@@ -120,17 +142,20 @@ export function militaryCalendar(world, startDate) {
     };
     let used = false;
     for (const def of byOwner.get(key) ?? []) {
-      if (!def.effects[field]) continue;
-      const mark = (date, activating) => {
+      const history = changes.get(def.id) ?? [];
+      if (!def.effects[field] && !history.some(change => change.revision?.effects[field])) continue;
+      const mark = (date, activating, duration = def.durationDays) => {
         if (!validDate(date)) return;
         const day = diffGameDays(from, date);
         if (day === null || day > span) return;
         if (activating) used = true;
         split(date);
-        if (def.durationDays && activating) split(addGameDays(date, def.durationDays));
+        if (duration && activating) split(addGameDays(date, duration));
       };
       if (def.activation === "start") mark(start, true);
-      for (const change of changes.get(def.id) ?? []) if (change.owner === key) mark(change.date, change.op === "activate");
+      for (const change of history) {
+        if (change.owner === key) mark(change.date, change.op === "activate", change.revision?.durationDays);
+      }
     }
     if (!used) return [];
     const cuts = [...edges].sort((a, b) => a - b);
@@ -171,9 +196,10 @@ export function militaryCalendar(world, startDate) {
 
 // Avoid building a calendar on the ordinary path, especially on every
 // review of a standing order in scenarios without movement modifiers.
-export const unitSpeedCalendar = (world, startDate) =>
+export const hasUnitSpeed = world =>
   rows(world?.warSettings?.militaryModifiers).some(row => row?.effects?.speed)
-    ? militaryCalendar(world, startDate) : null;
+  || rows(world?.militaryModifierChanges).some(row => row?.revision?.effects?.speed);
+export const unitSpeedCalendar = (world, startDate) => hasUnitSpeed(world) ? militaryCalendar(world, startDate) : null;
 
 export const activeMilitaryModifiers = (world, owner, date, startDate) =>
   militaryCalendar(world, startDate).active(owner, date);

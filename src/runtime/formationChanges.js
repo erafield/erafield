@@ -3,7 +3,8 @@ import { UNIT_STATUSES, UNIT_POSTURES, normalizeUnitEntry, pruneSatisfiedUnitOrd
 import { adminFormationOwners, adminFormationPosition, adminFormationTypes } from "./adminFormation.js";
 import { actorOwnerResolver } from "./playerControlOwnership.js";
 import { ownerIdentityKey } from "./ownerNames.js";
-import { postingFor } from "./formationRoster.js";
+import { updateFormationDetails, canSetGroundCondition } from "./adminFormationDetails.js";
+import { postingFor, readFrontService } from "./formationRoster.js";
 import { recordGmChange } from "./gmChanges.js";
 
 const check=(ok,message)=>{if(!ok)throw Error(message);};
@@ -11,14 +12,14 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fold=s=>String(s??"").trim().replace(/\s+/g," ").toLowerCase();
 const strength=n=>Number.isInteger(n)&&n>=0&&n<=100;
 const operations=["edit","move","strength","reinforce","transfer","disband"];
-const editable=["name","type","unitType","status","strength","composition","posture","note"];
+const editable=["name","type","unitType","status","strength","composition","posture","note","details"];
 
-export function formationNeedsMap({op,patch}){
-    return op==="move"||op==="transfer"||(op==="edit"&&!!patch&&("type" in patch||"unitType" in patch));
+export function formationNeedsMap({op,patch,selected}){
+    return op==="move"||op==="transfer"||(op==="edit"&&!!patch&&("type" in patch||"unitType" in patch||("details" in patch&&!selected?.[0]?.frontService)));
 }
 
-function checkPatch(patch){
-    check(patch&&typeof patch==="object"&&!Array.isArray(patch)&&Object.keys(patch).length&&
+function checkPatch(patch,cancelOrder){
+    check(patch&&typeof patch==="object"&&!Array.isArray(patch)&&(Object.keys(patch).length||cancelOrder)&&
         Object.keys(patch).every(k=>editable.includes(k)),"Choose a supported formation edit.");
     for(const field of ["name","composition","note","type","unitType","posture"]){
         if(!Object.hasOwn(patch,field))continue;
@@ -40,7 +41,7 @@ export function prepareFormationChanges({world,game,actions,rows,wars,draft,id,a
     check(Array.isArray(actions),"The player order queue could not be verified.");
     check(!actions.some(a=>(a?.status??"planned")==="planned"&&ids.has(a?.unitRevert?.unitId)),
         "Resolve the queued player order first. It can still undo this formation.");
-    if(op==="edit")checkPatch(patch);
+    if(op==="edit")checkPatch(patch,draft.cancelOrder===true);
     if(op==="strength")check(strength(draft.strength),"Enter a whole strength percentage from 0 to 100.");
     const resolve=actorOwnerResolver(world),key=name=>ownerIdentityKey(resolve(name));
     const units=world.units,initial=world.pendingUnitOrders;
@@ -59,7 +60,18 @@ export function prepareFormationChanges({world,game,actions,rows,wars,draft,id,a
         check(standing.length<=1,"Multiple standing orders reference this formation. Resolve the conflict first.");
         const order=standing[0]??null;
         let next={...unit},position=null;
-        if(op==="edit")Object.assign(next,patch);
+        if(op==="edit"){
+            const {details,...fields}=patch;
+            Object.assign(next,fields);
+            if(Object.hasOwn(patch,"details")){
+                check(wars.battlefields && canSetGroundCondition(unit) && canSetGroundCondition(next),
+                    "Choose an available ground formation with War Fronts enabled.");
+                if(!next.frontService)next.frontService=postingFor(next,adminFormationPosition(rows,next.lng,next.lat).controller,game.gameDate||game.startDate);
+                const service=updateFormationDetails(next,details);
+                if(details.personnel && ["admin","scenario"].includes(next.source))next.personnel=details.personnel;
+                next.frontService=readFrontService(service,next.type).frontService;
+            }
+        }
         if (wars.battlefields && next.type!==unit.type && [next.type,unit.type].some(t=>t==="naval" || t==="air"))
             throw new Error("Create a formation in the correct service instead.");
         if(op==="strength"||op==="reinforce")next.strength=op==="strength"?draft.strength:100;
@@ -127,7 +139,7 @@ export function prepareFormationChanges({world,game,actions,rows,wars,draft,id,a
     const summary=op==="transfer"?"Transferred "+label+" to "+owner+".":
         op==="disband"?"Disbanded "+label+".":
         op==="move"?"Relocated "+label+" to "+first.after.lng+", "+first.after.lat+".":
-        op==="edit"?"Updated "+label+" ("+Object.keys(patch).join(", ")+").":
+        op==="edit"?"Updated "+label+" ("+[...Object.keys(patch),...(draft.cancelOrder?["cancel order"]:[])].join(", ")+").":
         "Set strength to "+first.after.strength+"% for "+(changes.length===1?label:changes.length+" formations")+".";
     const result=recordGmChange(updated,{id,at,kind:"other",date:game.gameDate,round:game.round,summary});
     const receipt=result.gmChanges.find(c=>c.id===id);

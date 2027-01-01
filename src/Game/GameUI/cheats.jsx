@@ -34,6 +34,8 @@ import { mapAdminRegion, mapAdminRegionKey, prepareRegionImpact, mapAdminCoordin
 import MapFeatureTools from "./MapFeatureTools.jsx";
 import {armFeaturePick} from "../Map/featurePick.js";
 import {matchesTool} from "./worldToolsDirectory.js";
+import WorldMilitaryTools, { militaryTabs } from "./WorldMilitaryTools.jsx";
+import { createMilitaryToolsService } from "../../runtime/adminMilitaryTools.js";
 import {WorldNavigation,WorldHome,CampaignLabel,useShortcuts} from "./WorldToolsHome.jsx";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 
@@ -127,6 +129,7 @@ const noteGmChange = async (kind, summary, step = null) => {
 
 
 const TOOLS = [
+    ...(PRIVATE_BUILD ? militaryTabs.filter(t => t.id !== "forces") : []),
     { id: "master-ai", title: PRIVATE_BUILD ? "Game Master" : "GM Console", subtitle: PRIVATE_BUILD ? "Describe what you want to change in the world." : "Master AI · AI-assisted world intervention and canonical changes", icon: "✦", badge: "AI" },
     { id: "reminders", title: "Simulation Reminders", subtitle: "Keep public facts in the AI's memory until you withdraw them.", icon: "❖" },
     { id: "roll-back-turn", title: "Roll Back Turn", subtitle: "Restore the campaign to the start of an earlier round.", icon: "↶" },
@@ -164,9 +167,9 @@ const TOOL_GROUPS = [
     {
         id: "military",
         title: "Military",
-        subtitle: "Inspect and manually manipulate forces on the map.",
+        subtitle: PRIVATE_BUILD ? "Edit military ratings, modifiers, supplies and formations." : "Inspect and manually manipulate forces on the map.",
         icon: "⚔",
-        tools: ["forces"],
+        tools: PRIVATE_BUILD ? militaryTabs.map(t => t.id) : ["forces"],
     },
     {
         id: "simulation",
@@ -310,10 +313,25 @@ const PolitySelect = ({ polities, value, onChange, placeholder = "Pick a country
     </select>
 );
 
+const militaryService = createMilitaryToolsService({ loadPolities });
 const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
     const prefs=useShortcuts(TOOL_GROUPS.flatMap(g=>g.tools));
     const dirtyRef=useRef(false);
-    const leave=()=>!dirtyRef.current||window.confirm(uiString("Discard unsaved feature changes?"));
+    const [tool, setTool] = useState(null);
+    const militaryDirty = useRef(false);
+    const [militaryOwner, setMilitaryOwner] = useState(null);
+    const [modifierId, setModifierId] = useState("");
+    const leave=()=>!busy && (!militaryDirty.current || window.confirm(uiString("Discard unsaved military changes?")))
+        && (!dirtyRef.current||window.confirm(uiString("Discard unsaved feature changes?")));
+    useEffect(() => {
+        const clearMilitary = () => {
+            setMilitaryOwner(null);
+            setModifierId("");
+            setTool(current => PRIVATE_BUILD && militaryTabs.some(t => t.id === current) ? null : current);
+        };
+        window.addEventListener("oh:active-game-changed", clearMilitary);
+        return () => window.removeEventListener("oh:active-game-changed", clearMilitary);
+    }, []);
     const [initialRequest,seedRequest]=useState("");
     const focusSearch=useRef(false);
     useLayoutEffect(()=>{
@@ -321,7 +339,6 @@ const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
         focusSearch.current=false;
         document.querySelector(".ef-home .ef-home-search input")?.focus();
     });
-    const [tool, setTool] = useState(null);
     const [initialCountry, setInitialCountry] = useState("");
     const [category, setCategory] = useState("overview");
     const [toolQuery, setToolQuery] = useState("");
@@ -373,6 +390,7 @@ const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
             void refresh();
         } else {
             setTool(null);
+            setMilitaryOwner(null);
             setClickMode(null);
             clickHandlerRef.current = null;
         }
@@ -434,6 +452,10 @@ const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
 
     const chooseTool = (next,contextKey="",request="") => {
         if (busy || next===tool || !leave()) return;
+        if (PRIVATE_BUILD && militaryTabs.some(t => t.id === next)) {
+            if (contextKey) setMilitaryOwner(contextKey);
+            setModifierId(next === "modifiers" ? request : "");
+        }
         if(PRIVATE_BUILD)prefs.visit(next);
         seedRequest(next==="master-ai"?request:"");
         setInitialCountry(contextKey);
@@ -444,7 +466,9 @@ const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
         const group = TOOL_GROUPS.find(entry => entry.tools.includes(next));
         if (group) setCategory(group.id);
     };
+    const militaryOpen = PRIVATE_BUILD && militaryTabs.some(t => t.id === tool);
     const chooseCategory = next => {
+        if (PRIVATE_BUILD && next === "military" && !militaryOpen) return chooseTool("ratings");
         if (busy || !leave()) return;
         setCategory(next);
         setTool(null);
@@ -519,11 +543,15 @@ const CheatsPanel = ({ open, onClose, onForceHost, mapRef }) => {
                 </div>
             </>}
             {visitedCountry && <div className="oh-cheats-tool" hidden={tool!=="edit-country"}><ToolView tool="edit-country" {...toolProps}/></div>}
-            {tool==="forces" && <div className="oh-cheats-tool">
+            {militaryOpen && <WorldMilitaryTools key={tool} view={tool} service={militaryService}
+                chosen={militaryOwner} chooseOwner={setMilitaryOwner} dirty={militaryDirty} leave={leave}
+                initialModifierId={modifierId} navigate={(next, id) => chooseTool(next, "", id)}
+                onBack={() => chooseCategory("military")} {...{ onForceHost, busy, setBusy, refresh }}/>}
+            {!PRIVATE_BUILD && tool==="forces" && <div className="oh-cheats-tool">
                 {header(forceEntry.title,forceEntry.subtitle)}
                 <div className="oh-cheats-forces-host" ref={onForceHost}/>
             </div>}
-            {tool && tool!=="edit-country" && tool!=="forces" && <div key={tool} className="oh-cheats-tool"><ToolView tool={tool} {...toolProps}/></div>}
+            {tool && !militaryOpen && tool!=="edit-country" && tool!=="forces" && <div key={tool} className="oh-cheats-tool"><ToolView tool={tool} {...toolProps}/></div>}
             {status && !tool && <div role="status" style={{ color: statusFailed ? "#fca5a5" : "var(--oh-ui-text, #f4f4f5)",fontSize:"0.76rem",marginTop:"0.6rem" }}>{status}</div>}
         </CheatsWorkspace>
         </>
@@ -1476,12 +1504,18 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     <div style={{ ...editorFieldStyle, marginTop: "0.65rem" }} data-country-editor-capabilities="true">
                         <div style={editorSectionLabelStyle}>Intelligence & military capabilities</div>
                         <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.56))", fontSize: "0.65rem", lineHeight: 1.48, marginBottom: "0.55rem" }}>
+                            {PRIVATE_BUILD ? <>
+                                <p>Edit the intelligence service here. Open Military for ratings, modifiers, supplies and formations.</p>
+                                <button type="button" disabled={busy} style={buttonStyle} onClick={() => navigateTool("ratings", target)}>Open Military</button>
+                            </> : <>
                             Edit the live values used by espionage and war simulation. Blank military ratings inherit their scenario defaults.
                             Military Power is calculated from these ratings, population, and wartime conditions - not stored as an independent score.
                             War weariness and resources can change again when time advances. These native capabilities are editable independently of the scenario Stats definition.
+                            </>}
                         </div>
                         <div style={{ display: "grid", gap: "0.48rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr))" }}>
                             {COUNTRY_CAPABILITY_FIELDS.map((field) => {
+                                if (PRIVATE_BUILD && field.key !== "intelligence") return null;
                                 return (
                                     <div key={field.key} style={{ minWidth: 0 }}>
                                         <label style={{ ...labelStyle, fontSize: "0.64rem", marginTop: 0 }} htmlFor={`country-capability-${field.key}`}>

@@ -2,6 +2,7 @@
 import { assertActorStamp } from "../../server/runtimeActorTransition.js";
 import { inSharedGame } from "../multiplayer/client/sharedGameBridge.js";
 import { activateStanding, applyPost } from "./foreignForces.js";
+import { unitSpeedCalendar } from "./militaryModifiers.js";
 import { diffGameDays } from "./gameDates.js";
 import { activeWars } from "./gameFeatures.js";
 import { mutateWorldState, readGameData } from "./gameState.js";
@@ -77,8 +78,10 @@ export function previewUnassigned(world, game, id, chart) {
   const speed = kmPerDay(unit.type, game.gameDate || game.startDate, { era: eraSettingOf(world), seaShare, remainingKm: km })
     * unitFigures(normalizeUnitTypes(world.unitTypes), unit).speed;
   if (!(km > 0 && speed > 0)) throw new Error("This formation cannot travel to the selected city.");
+  const days = unitSpeedCalendar(world, game.startDate)?.journeyDays(unit.ownerCode, game.gameDate || game.startDate, km, speed) ?? Math.ceil(km / speed);
+  if (!Number.isFinite(days)) throw new Error("Unit speed is zero. This formation cannot move until the penalty lifts.");
   return { ...identity, action: "return", toLng: target.lng, toLat: target.lat, targetLabel: target.name,
-    seaShare, days: Math.ceil(km / speed), distance: Math.round(km) };
+    seaShare, days, distance: Math.round(km) };
 }
 
 export async function applyUnassigned(world, game, review, chart, absorb) {

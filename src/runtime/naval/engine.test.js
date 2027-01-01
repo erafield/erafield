@@ -235,6 +235,10 @@ test("a fleet that is withdrawing sails for its own coast, and under it is seldo
   const out = fleet("u2", "Eastern Fleet", "Teutonia", 4.25, 51.25, { posture: "withdrawing" });
   const where = (days) => runNaval({ ...input, days, units: [far, out] }).fleets.find((entry) => entry.name === "Eastern Fleet");
   const [first, second, tenth] = [where(1), where(2), where(10)];
+  const limited = runNaval({ ...input, days: 2, units: [far, out],
+    speedAt: (owner, date) => owner === "Teutonia" && date === "1200-05-02" ? 0 : 1,
+  }).fleets.find(entry => entry.name === "Eastern Fleet");
+  assert.deepEqual([limited.lng, limited.lat], [first.lng, first.lat]);
   assert.ok(first.lng > 4.25 && first.lng < second.lng, `${first.lng} / ${second.lng}`);
   assert.deepEqual([second.lng, second.lat], [6.75, 51.25], "the water under its own coast");
   assert.deepEqual([tenth.lng, tenth.lat], [6.75, 51.25], "and there it stays");

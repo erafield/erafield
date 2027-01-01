@@ -337,7 +337,7 @@ import { shippingBrief, afterMaritimeTurn } from "../../runtime/naval/maritimeRu
 import { advanceForeignForces } from "../../runtime/foreignForces.js";
 import { captureWarHistory } from "../../runtime/warArchive.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
-import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
+import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError, unreportedDiplomacy, missingDiplomaticDecisions } from "./jumpAnswerPipeline.js";
 import { openOfferBetween, peaceReplyKey, readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { aidBrief } from "../../runtime/militaryAid.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
@@ -879,10 +879,10 @@ ${rulesAbove ? `A war is opened, joined, left, halted or ended as ${WAR_LEDGER_R
 // The same for relations, agreements and client states.
 const DIPLOMATIC_LEDGER_RULES_HEADING = "[How Relations and Agreements Are Recorded]";
 const diplomaticLedgerRules = (playerName) => `A relation is the lasting political climate between two polities — friendly, cordial, neutral, cautious, strained, hostile or rival. It is a strong prior for how they deal with each other, never a veto: a friendly government can refuse a dangerous demand and a hostile one can cooperate under necessity. Formal agreements, warmth and war are separate facts. Other powers make their own diplomacy with each other, without waiting for ${playerName}, and it goes on the timeline as events.
-relationUpdates is one string, one record per line: A~B~score~status~eventNumbersCSV~summary — the new absolute score from -100 to 100, status blank to derive it from the score — only when an event changes the climate, never because time passed. agreementUpdates is one string, one record per line: agreementId~op~type~partiesCSV~eventNumbersCSV~title~terms~effects, where op is start, update, suspend, resume, end, expire or break (a party breaks it: partiesCSV names that party), effects the agreement's effects as JSON on a start line, and type is alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement or other; give it a stable id (franco-russian-alliance-1894) and reuse it; only start needs the type, parties, title and effects. ${AGREEMENT_EFFECTS_FORMAT} Every record needs an event that causes it, named by its number in this answer's events (1 for the first) in eventNumbersCSV: never a date or an id there.
+relationUpdates is one string, one record per line: A~B~score~status~eventNumbersCSV~summary — the new absolute score from -100 to 100, status blank to derive it from the score — only when an event changes the climate, never because time passed. agreementUpdates is one string, one record per line: agreementId~op~type~partiesCSV~eventNumbersCSV~title~terms~effects, where op is start, update, suspend, resume, end, expire or break (a party breaks it: partiesCSV names that party), effects the agreement's effects as JSON on a start line, and type is alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement or other; give it a stable id (franco-russian-alliance-1894) and reuse it; only start needs the type, parties, title and effects. ${AGREEMENT_EFFECTS_FORMAT} Put relationUpdates and agreementUpdates on the causal event outside impacts. Leave eventNumbersCSV blank. Record a concluded agreement even if relations stay the same. Talks or proposals alone do not start one. Use empty strings for no change.
 Each causal event's puppetUpdates is one string, one record per line: op~overlord~puppet~kind~loyalty~secrecy~eventNumbersCSV~note, for one polity directing another's will while it stays a separate country with its own land. op is install, reclassify (a new kind), loyalty (move the score), reveal (covert becomes open, for good), release, annex, revolt (thrown off) or suppress (a rising crushed; loyalty forced up, the overlord's reputation down). kind is protectorate (surrenders foreign policy), satellite (formal sovereignty, no real independence) or client (a bought or installed government) — which powers the overlord holds, not how tightly; loyalty is 0-100; secrecy is open or covert; only install needs kind, loyalty and secrecy. A polity has one overlord at most, and a puppet holds no puppets of its own. A puppet is a separate country with its own interests: it may refuse its overlord, loyalty says how likely that is, and a puppet whose loyalty has collapsed may rise (revolt) or be crushed (suppress) — unrest an overlord with an agent inside it or a strong service would see coming. The engine already charges an overlord's reputation for annexing its own puppet and a puppet's loyalty for refusing a demand in a chat; do not charge either again. A covert puppet acts as a fully independent country toward everyone outside the arrangement.
 Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another — by treaty, surrender terms, an installed government, a forced submission, or the player's own order succeeding — gets the matching install line in that event's puppetUpdates, with the event-number slot empty; a polity founded in the same event as someone's puppet is installed there too. An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way. These puppet lines belong directly on the causal event, not in impacts or beside the events. Leave the event-number slot empty; native code binds it. Without the line the story says it and the world never records it: the overlord has no puppet.
-A deal both sides accepted in a chat is an agreement from the moment it is made: an agreementUpdates start records it, naming by number the event that reports it, unless the ledger above already has it, with the terms written out in full — what each side does and by when. Chats fade from view after a while; the ledger does not, so a deal left out of it is forgotten.
+A deal both sides accepted in a chat is an agreement from the moment it is made: an agreementUpdates start records it on the event that reports it, unless the ledger above already has it, with the terms written out in full — what each side does and by when. Chats fade from view after a while; the ledger does not, so a deal left out of it is forgotten.
 The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms. Structured Agreement payment effects are settled by the native engine; describe the commitment and its consequences, but never book the same payment again as a separate stat or debt change.
 Empty strings when nothing changes.`;
 
@@ -4738,6 +4738,7 @@ const runJsonTask = async (taskKey, {
       // envelope, a singular event, synonym keys, doubled impacts wrappers —
       // rewritten to the canonical shape before the schema sees them.
       // It also drops the `interactive event` a time skip no longer proposes.
+      const missingDecisions = JUMP_TASK_KEYS.has(taskKey) ? unreportedDiplomacy(parsed?.events) : [];
       if (JUMP_TASK_KEYS.has(taskKey)) {
         const prepared=prepareJumpAnswer(taskKey,parsed,{fixedJumpWindow:transportDecodeError?null:fixedJumpWindow,customTurnRows,statSheetDefinition:customFullStatSheet?statSheetDefinition:null});
         parsed=prepared.payload;
@@ -5048,7 +5049,10 @@ const runJsonTask = async (taskKey, {
         // (salvageFirst above), so it is repaired here rather than sent back.
         let taskError;
         try {
-          taskError = normalizeString(await validatePayload(parsed, { attempt: outputAttempt, finalAttempt: lastChance }));
+          taskError = normalizeString(await validatePayload(parsed, {
+            attempt: outputAttempt, finalAttempt: lastChance,
+            ...(missingDecisions.length ? { missingDecisions } : {}),
+          }));
         } catch (error) {
           // A first-answer canonical contradiction deserves the existing
           // corrective retry, not an immediate hold, if the same budget can
@@ -19214,7 +19218,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               + "\nEach capsule is private to its OWN government. Do not reveal confidential political data to other Council members or narrate it publicly."
             : "",
           eventWritingReminder(WRITING_REMINDER, eventRange)].filter(Boolean).join("\n\n"),
-        validatePayload: withReceiptDraft(async (candidate, { attempt = 1, finalAttempt } = {}, draft) => {
+        validatePayload: withReceiptDraft(async (candidate, { attempt = 1, finalAttempt, missingDecisions = [] } = {}, draft) => {
           // Shape-of-story problems (event count, stray dates) are STRICT while a
           // retry remains — the model gets the exact error and usually fixes its
           // own answer — and SALVAGED on the final attempt: a finished generation
@@ -19251,6 +19255,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // "1" names whichever event is first by date (a probe: a war's id
           // and sides stamped onto a flood, a revolt onto a treaty).
           pinSegmentLedgers(candidate, segmentIndex);
+          if (missingDecisions.length && missingDiplomaticDecisions(candidate, missingDecisions).length) {
+            noteReceipt(draft, "short", "A diplomatic order had no relation or agreement decision. The ledger remains authoritative. Record any concluded deal on its causal event and use empty strings for no change.");
+          }
           // Mechanical: a batch whose dates are all real is put in date order
           // before anything counts positions (a malformed date is left for the
           // date validator below to report).

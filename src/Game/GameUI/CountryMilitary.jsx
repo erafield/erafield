@@ -164,7 +164,7 @@ function CombinedEffects({ overview, score }) {
             <p>Current ratings include all active modifiers. Base ratings stay unchanged.</p>
         </>}
         {direct.length > 0 && <div className="ef-mil-direct">
-            <strong>Combat and logistics</strong>
+            <strong>Combat, movement and logistics</strong>
             <dl className="ef-mil-records">
                 {direct.map(key => <div key={key}>
                     <dt>{EFFECT_LABELS[key]}</dt>

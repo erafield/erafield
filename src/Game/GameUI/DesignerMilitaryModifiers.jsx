@@ -8,6 +8,7 @@ import "./designerMilitaryModifiers.css";
 const directHints = {
   attack: "Applies to land attacks in battle.",
   defence: "Applies to land defence in battle.",
+  speed: "Changes how far units move each day. At -100% they stop until the penalty lifts.",
   reinforcement: "Changes how quickly replacements reach divisions, subject to available manpower.",
   supplyUse: "Changes upkeep for raised divisions. Positive values cost more.",
   deliveries: "Changes incoming deliveries of tracked ground equipment.",
@@ -112,7 +113,7 @@ export default function DesignerMilitaryModifiers({ draft, onChange, blocked, ru
             </div>
             <div className="oh-mod-guide">
               <strong>Effect preview</strong>
-              <small>Points change ratings on a 0 to 100 scale. Percentages affect combat or logistics directly.</small>
+              <small>Points change ratings on a 0 to 100 scale. Percentages affect combat, movement or logistics directly.</small>
               <small>This preview shows one modifier. In play, bonuses and penalties add together. A total of -100% or less reduces the effect to zero.</small>
             </div>
             <Effects {...{ item, patch, profile, settings }} />

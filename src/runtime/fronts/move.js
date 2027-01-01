@@ -133,7 +133,7 @@ import { awayOf, cellAt, cellsOf, distanceFrom, downhill, heldRound, measure, ne
 import { describePoint, inSector } from "./sectors.js";
 import { KIND_ARTILLERY, STATE_ADVANCING, controlRadius, isLive, reachCells, standOff, stands } from "./troops.js";
 import { aimOut, holdAtFrontage, leftOnLeg } from "./way.js";
-import { OWN_GROUND_PACE, marchKmOf, marchOn } from "./march.js";
+import { OWN_GROUND_PACE, clearMarch, marchKmOf, marchOn } from "./march.js";
 
 const toward = [0, 0];
 
@@ -280,6 +280,7 @@ const hold = (battle, side, troop, day, date, attackers) => {
   // (Told to WITHDRAW it goes back the same way with no end to how far: it is
   // on its way off the battlefield, and `home` says it can go no further back.)
   if (order && (order.kind === "fallback" || order.kind === "withdraw") && onOwn) {
+    if (troop.speedFactor === 0) return;
     const leaving = order.kind === "withdraw";
     if (!leaving && order.gone >= FALL_BACK_MAX_KM) return;
     let dx = 0;
@@ -296,11 +297,13 @@ const hold = (battle, side, troop, day, date, attackers) => {
       if (leaving) order.home = true;
       return;
     }
-    const step = Math.min(order.target ? gap : Infinity, FALL_BACK_KM_PER_DAY / km);
+    const speed = troop.speedFactor ?? 1;
+    const limit = !leaving && speed > 1 ? FALL_BACK_MAX_KM - order.gone : Infinity;
+    const step = Math.min(order.target ? gap : Infinity, Math.min(limit, FALL_BACK_KM_PER_DAY * speed) / km);
     for (const share of [1, 0.5, 0.25]) {
       const x = troop.x + (dx / gap) * step * share;
       const y = troop.y + (dy / gap) * step * share;
-      if (!stands(field, side, x, y)) continue;
+      if (!stands(field, side, x, y) || !clearMarch(field, side, troop, x, y)) continue;
       troop.x = x;
       troop.y = y;
       troop.movedKm += step * share * km;
@@ -387,7 +390,7 @@ const hold = (battle, side, troop, day, date, attackers) => {
   }
   // A personal Hold may still be driven back or outflanked. Do not
   // volunteer it to move along the line or keep up with an advance.
-  if (onPersonalHold(battle, troop)) return;
+  if (troop.speedFactor === 0 || onPersonalHold(battle, troop)) return;
   if (away >= depth * SLIDE_BAND[0] && away <= depth * SLIDE_BAND[1]) {
     // Fighting some way off along its own ground: it slides toward it, and
     // never turns back on itself to do so.
@@ -423,7 +426,9 @@ const hold = (battle, side, troop, day, date, attackers) => {
     const going = Math.sqrt(goX * goX + goY * goY);
     goX /= going;
     goY /= going;
-    const step = (SLIDE_KM / km) * troop.drive;
+    const normal = (SLIDE_KM / km) * troop.drive;
+    const step = Math.min(normal * (troop.speedFactor ?? 1), Math.max(closest, normal));
+    if (!clearMarch(field, side, troop, troop.x + goX * step, troop.y + goY * step)) return;
     const landing = cellAt(field, troop.x + goX * step, troop.y + goY * step);
     if (landing < 0 || field.holders[landing] !== side || toOther[landing] / 3 < depth * SLIDE_LEAST_DEPTH) return;
     troop.x += goX * step;
@@ -439,7 +444,8 @@ const hold = (battle, side, troop, day, date, attackers) => {
     const upX = toward[0];
     const upY = toward[1];
     // (Over its own ground: with troops marching, at their march: march.js.)
-    const step = Math.min((battle.marchKm ? Math.max(COME_UP_KM, battle.marchKm[troop.kind]) : COME_UP_KM) / km, away - depth * COME_UP_TO);
+    const step = Math.min((battle.marchKm ? Math.max(COME_UP_KM, battle.marchKm[troop.kind]) : COME_UP_KM) * (troop.speedFactor ?? 1) / km, away - depth * COME_UP_TO);
+    if (!clearMarch(field, side, troop, troop.x + upX * step, troop.y + upY * step)) return;
     const landing = cellAt(field, troop.x + upX * step, troop.y + upY * step);
     if (landing < 0 || field.holders[landing] !== side || outflanked(battle, side, troop.x + upX * step, troop.y + upY * step)) return;
     troop.x += upX * step;
@@ -846,7 +852,7 @@ export const moveDay = (battle, run, day) => {
       // more is given up when the run is saved (battle.js stuckOrders).
       if (acts.kind === "way" && acts.standing && acts.standing.chosen) {
         const apart = acts.markDay === undefined ? Infinity : Math.sqrt((troop.x - acts.markX) * (troop.x - acts.markX) + (troop.y - acts.markY) * (troop.y - acts.markY)) * kmAt(troop.y);
-        if (apart > HAND_STALL_KM) {
+        if (troop.speedFactor === 0 || apart > HAND_STALL_KM * Math.min(1, troop.speedFactor ?? 1)) {
           acts.markX = troop.x;
           acts.markY = troop.y;
           acts.markDay = day;

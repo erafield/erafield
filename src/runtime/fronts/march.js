@@ -134,6 +134,19 @@ export const sendInland = (battle, run, side, troops) => {
   }
 };
 
+// A boosted march can span an entire map. The destination alone cannot
+// establish passage across a strait or a neutral country.
+export const clearMarch = (field, side, troop, x, y) => {
+  if (!(troop.speedFactor > 1)) return true;
+  const dx = x - troop.x, dy = y - troop.y;
+  const steps = Math.ceil(2 * Math.max(Math.abs(dx), Math.abs(dy)));
+  for (let i = 1; i < steps; i++) {
+    const cell = cellAt(field, troop.x + dx * (i / steps), troop.y + dy * (i / steps));
+    if (cell < 0 || field.holders[cell] !== side || field.play[cell] !== 1) return false;
+  }
+  return true;
+};
+
 // A day's march of a troop on its way to the line: toward its goal over its own side's ground, at its pace there
 // (`marchKm` a day by its kind: the run's advance, its pace and OWN_GROUND_PACE). Done, it is with the line: there,
 // or where its goal is no longer its side's, or the line has come to meet it. Returns whether it marched today.
@@ -151,10 +164,12 @@ export const marchOn = (battle, side, troop, marchKm) => {
   const dy = goalY - troop.y;
   const gap = Math.sqrt(dx * dx + dy * dy);
   const km = place.kmAt(troop.y);
+  if (troop.speedFactor === 0) return false;
   const legs = troop.legs > 0 ? troop.legs : 1;
-  const step = (marchKm[troop.kind] * legs) / km;
-  if (!(step > 0)) return false;
-  if (gap <= step) {
+  const distance = (marchKm[troop.kind] * legs) / km;
+  if (!(distance > 0)) return false;
+  const step = Math.min(gap, distance);
+  if (gap <= step && clearMarch(field, side, troop, goalX, goalY)) {
     troop.x = goalX;
     troop.y = goalY;
     troop.movedKm = (troop.movedKm || 0) + gap * km;
@@ -165,7 +180,7 @@ export const marchOn = (battle, side, troop, marchKm) => {
     const x = troop.x + (dx / gap) * step * share;
     const y = troop.y + (dy / gap) * step * share;
     const cell = cellAt(field, x, y);
-    if (cell < 0 || field.holders[cell] !== side || field.play[cell] !== 1) continue;
+    if (cell < 0 || field.holders[cell] !== side || field.play[cell] !== 1 || !clearMarch(field, side, troop, x, y)) continue;
     troop.x = x;
     troop.y = y;
     troop.movedKm = (troop.movedKm || 0) + step * share * km;
@@ -187,6 +202,7 @@ export const walkRoute = (battle, side, troop, marchKm, day) => {
   if (!order || order.done || order.kind !== "way" || !Array.isArray(order.legs) || !(day >= order.since)) return false;
   const { field, place } = battle;
   const km = place.kmAt(troop.y);
+  if (troop.speedFactor === 0) return false;
   const legs = troop.legs > 0 ? troop.legs : 1;
   let left = (marchKm[troop.kind] * legs) / km;
   let went = false;
@@ -199,7 +215,7 @@ export const walkRoute = (battle, side, troop, marchKm, day) => {
     const x = troop.x + (gap > 0 ? (dx / gap) * step : 0);
     const y = troop.y + (gap > 0 ? (dy / gap) * step : 0);
     const cell = cellAt(field, x, y);
-    if (cell < 0 || field.holders[cell] !== side || field.play[cell] !== 1) break;
+    if (cell < 0 || field.holders[cell] !== side || field.play[cell] !== 1 || !clearMarch(field, side, troop, x, y)) break;
     troop.x = x;
     troop.y = y;
     troop.movedKm = (troop.movedKm || 0) + step * km;

@@ -11,6 +11,7 @@ export const EFFECT_LABELS = Object.freeze({
     readiness: "Readiness",
     attack: "Land attack",
     defence: "Land defence",
+    speed: "Unit speed",
     reinforcement: "Reinforcement rate",
     supplyUse: "Division upkeep",
     deliveries: "Equipment deliveries",

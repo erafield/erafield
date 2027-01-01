@@ -1,20 +1,19 @@
-# Open Historia — Developer Documentation
+# erafield developer documentation
 
-Open Historia is an AI-driven, map-based alternate-history strategy game: players run a world of owned regions on an interactive map and advance it turn-by-turn, with a language model narrating events and applying concrete changes back to the world state. The same codebase ships as three variants from one source tree — a Node/Express server build, a browser-only web build (openhistoria.com), and a Capacitor Android app that runs the web build on the device — gated by the compile-time `VITE_OH_WEB` flag. These docs are organized by subsystem: the map and in-game UI, the world/turn model, the AI pipeline, the standalone map editor, the backend and data layers, the web/mobile targets, and the delivery/release topology. Every page is a standalone reference; this index groups them and links each with a one-line summary.
+erafield is an independent AI-powered geopolitical sandbox. For contribution, start with [Contributing to erafield](../CONTRIBUTING.md). For current release and runtime boundaries, use [release channels](release-channels.md) and [local engineering constraints](ERAFIELD_LOCAL_ENGINEERING.md).
+
+The subsystem references below include inherited engineering documentation. Read them against the current source revision; historical project names, URLs, platform delivery claims and commands are not current Erafield operating instructions. Preserve original attribution and do not use historical instructions to run builds, fetch assets or publish anything.
 
 ## Start here
 
-New to the codebase? Read **[Architecture Overview](architecture.md)** first — it covers the tech stack, the three build variants and the `VITE_OH_WEB` flag, the boot sequence, the directory map, and the frontend↔`/api`↔storage data flow that every other page builds on. From there, follow the group that matches what you're working on.
-
-> **Editing AI prompts?** The **[Prompt-Making Guide](ai-prompts.md)** is the canonical reference — every placeholder/variable, all 13 tasks plus the advisor/leader roots, end-to-end prompt assembly, the override/frozen-prompt model, and recipes for adding a variable or a task. Start there before touching any prompt text.
-
-> **References are by name.** These pages point at code by file and symbol (a function, constant or route), never by line number: line numbers drift with every commit, and the old `file.js:123` anchors had drifted by hundreds of lines. Search the file for the name.
+- [Contributing to erafield](../CONTRIBUTING.md): repository participation, source review, tests and attribution.
+- [Historical development conventions](conventions.md): inherited reference only; not current setup or contribution instructions.
 
 ## Contents
 
 ### Getting Started
 - [Architecture Overview](architecture.md) — Tech stack, the three build variants and the `VITE_OH_WEB` flag, boot sequence, directory map, and the frontend↔`/api`↔storage data flow.
-- [Contributing & Conventions](conventions.md) — Repo/remote layout, release-channel workflow, PR-only process, commit/attribution and comment style, local dev, `node --test`, and frozen identifiers.
+- [Historical contributing and conventions](conventions.md) — inherited reference only. Current participation guidance is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ### Game
 - [Game Map & Rendering](game-map.md) — In-game MapLibre rendering: region/country layers, owner colouring, disputed stripes, labels, cities/markers/units, the decorative globe, and `world.json` data flow.

@@ -1,5 +1,7 @@
 # Contributing & Conventions
 
+> **Historical upstream reference only.** This page describes Open Historia's original repository, maintainers, branching and development setup. It is not current erafield operating or contributor guidance. For current contribution instructions, use [CONTRIBUTING.md](../CONTRIBUTING.md), the [README](../README.md) and [release channels](release-channels.md). Retained for historical context and attribution.
+
 Open Historia is an open-source, community-driven alternative to Pax Historia: a React + Vite client, an Express server (`server/server.js`), a vector map editor, and a small fleet of build/release scripts. This page is the practical orientation for a new contributor — where the code lives, how it flows to players through the release channels, how to run and test it locally, the commit/style rules the maintainer enforces, and the handful of identifiers and data-hosting rules you must **not** break. There is no `CONTRIBUTING.md` in the repo; this doc is the closest thing, distilled from `README.md`, `package.json`, `.github/workflows/`, the license banners in the source, and `.gitattributes`/`.gitignore`.
 
 For the systems these conventions govern, see [Architecture](architecture.md), [Server](server.md), [Assets & data](assets-and-data.md), and [Web build](web-build.md).

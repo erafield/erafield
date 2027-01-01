@@ -10,6 +10,21 @@ const {loadPoliticalWorldV2Checkpoint}=await import("../politicalWorldV2/storage
 const details=()=>({scenario:{id:"v3-review-source",name:"V3 review"},data:{game:{country:"A",startDate:"2026-01-01",gameDate:"2026-01-01"},world:{canonModelVersion:2,canonContext:{universe:{type:"custom"},referenceAuthority:"none"},ownerCodes:["A","B"],polityOverrides:{A:{name:"A",status:"active"},B:{name:"B",status:"active"}},politicalActors:{schemaVersion:1,byPolity:{}},institutions:{schemaVersion:1,byId:{}},agreements:[]}}});
 const foundation={government:{system:"parliamentary_republic",representation:"electoral",regime:"democratic",form:"Republic",headOfGovernment:{name:"Fictional PM"},legislature:"Assembly",capacity:100,ruling:["Civic Party (CP)"],coalition:[]},entities:{parties:[{name:"Civic Party",aliases:["CP"],role:"governing",seats:60,support:52},{name:"Rural Party",role:"opposition",seats:40,support:35}],vacancies:0,independentSeats:0}};
 const response=toolInput=>({toolInput});
+test("the roster can identify an appointing body while an invalid optional ballot stays out",async()=>{
+ const source=details();source.scenario.id="v3-appointing-body";
+ const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true});
+ const acquired=structuredClone(foundation);
+ acquired.government.constitution={office:"headOfState",legislature:"elected",succession:"appointment",
+   appointingActorId:"Civic Party",institutions:["Assembly"],authoritySources:[]};
+ acquired.government.electionRules={system:"runoff"};
+ const first=await runPoliticalActorReview({prepared,maxModelCalls:1,callModel:async()=>response(acquired)});
+ const patch=first.checkpoint.factDraftsByPolity.A.patch;
+ assert.equal(patch.government.constitution.appointingActorId,patch.parties.find(p=>p.name==="Civic Party").id);
+ assert.equal(patch.government.electionRules,undefined);
+ assert.equal(patch.government.legislatureSeats,100);
+ assert.equal(first.report.modelCalls,1);
+});
+
 test("V3 default actor review preserves acquired facts across durable resume and completes using missing-only enrichment",async()=>{
  const source=details(),before=structuredClone(source);
  const prepared=preparePoliticalActorReview({details:source,targets:["A"],fresh:true});
@@ -288,6 +303,8 @@ test("Full generation routes every native authorable field through actual reques
  const acquired=structuredClone(foundation);
  Object.assign(acquired.government,{systemLabel:"Synthetic parliamentary republic",systemNotes:"Synthetic constitution",status:"Active government",coalitionName:"Synthetic coalition",
    headOfState:{name:"Synthetic President",title:"President"},decisionMaker:{name:"Fictional PM",title:"Prime Minister",office:"headOfGovernment"},
+   constitution:{office:"headOfState",legislature:"elected",succession:"election",institutions:["Assembly"],authoritySources:["Electorate"]},
+   confidenceRules:{method:"simple"},electionRules:{system:"pr",method:"dhondt",thresholdPercent:0},
    election:{status:"scheduled",kind:"legislative",date:"2027-10",reason:"Known fictional election window"}});
  acquired.government.ruling=["party-civic-party"];
  acquired.entities.parties[0].shortName="CP";
@@ -348,6 +365,8 @@ test("Full generation routes every native authorable field through actual reques
  for(const f of fields.actor)assert.ok(Object.hasOwn(actor,f),"actor."+f);
  for(const f of fields.party)assert.ok(Object.hasOwn(actor.parties[0],f)||f==="influence","party."+f);
  for(const f of fields.bloc)assert.ok(Object.hasOwn(actor.powerBlocs[0],f),"bloc."+f);
+ for(const field of ["constitution","confidenceRules","electionRules"])
+   assert.deepEqual(actor.government[field],acquired.government[field]);
  for(const f of fields.government)assert.ok(Object.hasOwn(actor.government,f),"government."+f);
  for(const f of fields.system)assert.ok(Object.hasOwn(actor.politicalSystem,f),"system."+f);
  for(const f of fields.forbidden)assert.equal(next.checkpoint.generationEntriesByPolity.A.proposal.actorPatch[f],undefined);

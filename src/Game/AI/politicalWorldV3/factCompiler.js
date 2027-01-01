@@ -54,8 +54,21 @@ const compactIssueRows=keys=>arr(obj({
   s:{...issueRow.properties.sensitivity,description:"Sensitivity"},
   r:{...issueRow.properties.strainResponse,description:"Strain response"},
 },["i","p","s","r"]),24);
+// Optional, independently validated facts. These accompany the existing
+// government request and never create a new work item or model call.
+const ruleFacts={
+  constitution:obj({office:enumS(["headOfState","headOfGovernment"]),legislature:enumS(["elected","appointed","none","unknown"]),
+    succession:enumS(["election","hereditary","appointment","council","unknown"]),appointingActorId:short,
+    institutions:arr({...short,maxLength:120},32),authoritySources:arr({...short,maxLength:120},32)},
+    ["office","legislature","succession","institutions","authoritySources"]),
+  confidenceRules:obj({method:enumS(["absolute","simple"]),quorum:num(1,10000000,"integer")},["method"]),
+  electionRules:obj({system:enumS(["pr","mixed","fptp","district-runoff","runoff","plurality","indirect"]),
+    method:enumS(["dhondt","sainte-lague","largest-remainder","majority","plurality"]),thresholdPercent:percent,
+    mixedMode:enumS(["parallel","compensatory"]),districtCount:num(1,10000000,"integer"),electorCount:num(1,10000000,"integer")},["system"]),
+};
+const ruleInstruction="For requested rules use the scenario history and law in force at the start date. Distinguish elected, appointed and absent legislatures. Describe the legal route to the indicated office, not its current holder. For appointment or council give appointingActorId as the exact ID or full name of one party or bloc in this roster. Confidence uses absolute membership or simple votes cast. Voting rules belong only to the scheduled primary election: legislative PR or mixed requires method and thresholdPercent (zero is valid), mixed also districtCount and mixedMode. Indirect executive contests require electorCount and method. Omit unsupported or inapplicable rules.";
 const sections={
-  government:obj({system:enumS(actors.POLITICAL_SYSTEM_TYPES),representation:enumS(Object.values(actors.POLITICAL_REPRESENTATIONS)),regime:enumS(actors.POLITICAL_REGIME_CHARACTERS),form:short,headOfState:office,headOfGovernment:office,decisionMaker:decisionOffice,legislature:short,capacity:num(1,10000000,"integer"),election,ruling:arr(short,128),coalition:arr(short,128),status:short,coalitionName:short,systemLabel:short,systemNotes:S},[]),
+  government:obj({system:enumS(actors.POLITICAL_SYSTEM_TYPES),representation:enumS(Object.values(actors.POLITICAL_REPRESENTATIONS)),regime:enumS(actors.POLITICAL_REGIME_CHARACTERS),form:short,headOfState:office,headOfGovernment:office,decisionMaker:decisionOffice,legislature:short,capacity:num(1,10000000,"integer"),election,...ruleFacts,ruling:arr(short,128),coalition:arr(short,128),status:short,coalitionName:short,systemLabel:short,systemNotes:S},[]),
   roster:obj({parties:arr(identity),blocs:arr(identity)},[]),
   landscape:obj({parties:arr(numeric),blocs:arr(numeric),vacancies:seats,independentSeats:seats,reconcileReason:S},[]),
   national:obj({ideology:S,goals:texts,fears:texts,ambitions:texts,domesticPressures:texts,approval:percent,stability:percent,name:short,tags:arr(short,24)},[]),
@@ -163,6 +176,7 @@ function sectionPatch(input,draft,section,value){
       if(!own(a.government,k))g[k]=v;
     }
     if(own(value,"election"))g.nextElection=electionPatch(value.election,input.date);
+    for(const field of Object.keys(ruleFacts))if(own(value,field))g[field]=clone(value[field]);
     if(Object.keys(g).length)out.government=g;
     if(own(value,"decisionMaker"))out.leader=value.decisionMaker;
     const sys={};
@@ -871,6 +885,25 @@ export function applyFacts(input,draft,reply,allowed=wireGroups,plan=null){
     else if(group==="entities")applyEntities(input,draft,reply[group],outcomes,plan?.entities);
     else applyRoot(input,draft,reply[group],outcomes,group,plan?.[group]?.fields);
   }
+  // Resolve the appointing body only after this response's roster has
+  // passed its own checks. A rejected rule cannot discard valid offices.
+  if(allowed.includes("government")&&rec(reply.government)){
+    for(const field of Object.keys(ruleFacts)){
+      if(!own(reply.government,field)||plan?.government?.fields&&!plan.government.fields.includes(field))continue;
+      const value=clone(reply.government[field]);
+      if(field==="constitution"&&typeof value?.appointingActorId==="string"){
+        const actor=rawActor(input,draft);
+        const matches=[...list(actor.parties),...list(actor.powerBlocs)].filter(row=>
+          !row.residual&&(row.id===value.appointingActorId||row.name===value.appointingActorId));
+        if(matches.length!==1){
+          audit(draft,outcomes,"government","government."+field,"An appointing body must match one established actor.");
+          continue;
+        }
+        value.appointingActorId=matches[0].id;
+      }
+      attempt(input,draft,outcomes,"government","government."+field,"government",{[field]:value});
+    }
+  }
   // Resolve each independently, with exact entity names/IDs only. Do not
   // repeatedly request an office just because a party is not yet known.
   discardInapplicablePartyReferences(input,draft,outcomes);
@@ -978,6 +1011,7 @@ export function planWork(input,draft){
       const k={capacity:"legislatureSeats",election:"nextElection",ruling:"rulingPartyIds",coalition:"coalitionPartyIds"}[field]||field;
       if(field==="decisionMaker"?writable(raw,"leader"):writable(raw.government,k))gFields.add(field);
     }
+    for(const field of Object.keys(ruleFacts))if(!own(raw.government,field))gFields.add(field);
     gTasks.push("structure");
   }
   // The actual primary representation, not an empty secondary collection,
@@ -1163,6 +1197,7 @@ export function planWork(input,draft){
     if(writable(raw,"leader"))gov.push("decisionMaker");
     for(const [f,k] of [["regime","regimeCharacter"],["systemLabel","label"],["systemNotes","notes"]])if(writable(raw.politicalSystem,k))gov.push(f);
     if(writable(raw.government,"nextElection"))gov.push("election");
+    if(draft.calls===0)for(const field of Object.keys(ruleFacts))if(!own(raw.government,field))gov.push(field);
     if(partyReferencesApplicable(raw)&&writable(raw.government,"coalitionName"))gov.push("coalitionName");
     add("government",gov);
     const national=[];
@@ -1301,7 +1336,7 @@ function comprehensiveEntityFields(input,k){
     ...native.politicalPublicContextFields(input.depth).map(wireField)]);
 }
 const comprehensiveRootFields={
-  government:["system","representation","regime","form","headOfState","headOfGovernment","decisionMaker","legislature","capacity","election","ruling","coalition","coalitionName"],
+  government:["system","representation","regime","form","headOfState","headOfGovernment","decisionMaker","legislature","capacity","election",...Object.keys(ruleFacts),"ruling","coalition","coalitionName"],
   national:["ideology","goals","fears","ambitions","domesticPressures","approval","stability"],
   behavior:["traits","perceptions"]
 };
@@ -1314,6 +1349,7 @@ function comprehensiveInstruction(input,plan,{freshProfile,optionalChamberAccoun
     if(g.fields.some(f=>["system","representation","regime"].includes(f)))lines.push("Give a coherent system, representation and regime together: a dominant party in a competitive democracy uses electoral; a ruling-party state uses party_state; meaningful palace factions use court_factions. Use none only when no represented political forces apply.");
     if(g.fields.some(f=>["headOfState","headOfGovernment","decisionMaker","form"].includes(f)))lines.push("Give actual governing offices and government form where requested; omit inapplicable offices.");
     if(g.fields.some(f=>["ruling","coalition"].includes(f)))lines.push("Use exact party names from the roster for ruling and coalition, not coalition labels, people or blocs. Omit inapplicable lists.");
+    if(g.fields.some(field=>own(ruleFacts,field)))lines.push(ruleInstruction);
     if(g.fields.includes("election"))lines.push("For scheduled elections use YYYY, YYYY-MM, YYYY-MM-DD or an explicit date range; otherwise omit or give an explicit unknown reason.");
   }
   if(e){
@@ -1656,6 +1692,7 @@ export function buildRequest(input,draft,strategy="divided"){
     historicalExperiment?"Describe a politically plausible starting landscape for this historical strategy simulation, not engine state. Use one concise record per party or bloc. Fill requested applicable facts using canon, historical model knowledge and authorized estimates; omit inapplicable or genuinely unknowable fields. Return only requested groups and fields.":"Describe political facts for a historical strategy simulation, not engine state. Use one unified record per party or bloc; omit unsupported facts. Return only requested groups and fields.",
     input.authority?.referenceAllowed?"External historical evidence is allowed only within "+JSON.stringify(input.authority):"External reference authority is NONE. Supplied scenario canon is authoritative. Do not claim external reference dates. Scenario-supported estimates are not verified polls.",
     politicalEvidenceInstruction(input.evidencePolicy,input.date),
+    ...(plan.government?.fields.some(field=>own(ruleFacts,field))?[ruleInstruction]:[]),
     ...(authoring&&!input.acquisitionOnly?["Enrich only the listed established identities and requested national facts. Leave unresolved structural quantities and relationships for author review; do not reconcile the roster or account for missing seats in prose."]:[]),
     ...(input.acquisitionOnly?["Acquire the missing political foundations only. Distinguish known scenario facts from provisional estimates. Model memory and declared reference dates are not independent source verification. Electoral support is competitive party preference, not seats or the share of all surveyed respondents. If required tasks cannot be completed, return unavailable with exact requested task keys and a reason; omit unsupported facts."]:[]),
     ...(historicalExperiment&&draft.calls===0&&!input.acquisitionOnly?["Generate the complete requested political profile in this response. Cover the distinct material political forces, governing arrangements, national strategic outlook, pressures, issue positions and decision-maker behavior together. Give concise concrete priorities and tensions tied to local conditions; do not pad with generic prose. Use only the requested schema."]:[]),

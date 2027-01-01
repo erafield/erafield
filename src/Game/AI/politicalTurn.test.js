@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { settleCountedElection, settlePoliticalTurnEvent, bindPoliticalProof, advancePoliticalTurn, finalizePoliticalReports, verifyPoliticalProof } from "./politicalTurn.js";
-import { politicalFailureNotice, recoverPoliticalReport } from "./politicalReportRecovery.js";
+import { politicalFailureKind, politicalFailureNotice, recoverPoliticalReport } from "./politicalReportRecovery.js";
 import { preparePoliticalClaimContext, politicalImpactCompletenessIssue, politicalCompletenessRowsForEvent } from "./politicalImpactCompleteness.js";
 import { politicalQuestions, readPoliticalProposals } from "./politicalOutcomeWire.js";
 import { politicalDynamics } from "../../runtime/politicalDynamics.js";
@@ -375,6 +375,7 @@ test("rejected strategy preserves public pressure and a recorded index through c
   assert.match(event.title,/Internal security.*East.*62/);
   assert.match(event.description,/stronger executive.*moderate/);
   assert.match(politicalFailureNotice(event),/strategy change was rejected.*goals/);
+  assert.equal(politicalFailureKind(event),"strategy");
   const candidate = {events:[event],summary:"UNPROVEN outcome"};
   finalizePoliticalReports(candidate,[],null);
   assert.equal(candidate.summary,event.title);
@@ -452,4 +453,78 @@ test("large local returns settle through the normal checks without expanding the
     assert.ok(rejected.refused.length);
   }
   assert.deepEqual(settleCountedElection(opening,report([]),{...proposal,reason:"x".repeat(70000)}).operations,[]);
+});
+
+test("a separately admitted scenario transfer supersedes only an exact bare office repeat", () => {
+  const opening = world();
+  const g = opening.politicalActors.byPolity.East.government;
+  g.headOfState = {name:"Jan",title:"President"};
+  g.headOfGovernment = {...g.headOfState};
+  const changes = [{code:polityKey,operation:"update",stats:{leader:"Lee"}}];
+  const options = {nativeScheduledElections:true,authoredChanges:changes,verifiedBeatId:"scenario"};
+  const eventFor = args => report([], {scriptedBeat:"scenario",title:"A transfer of power",description:"A long account.",
+    impacts:{polityChanges:changes,politicalActorOps:[pack("replace-leader",args)]}});
+  const args = {leader:"Lee",office:"headOfState"};
+  const event = eventFor(args);
+  const proof = admit(opening,event,options);
+  assert.deepEqual(proof.refused,[]);
+  assert.equal(proof.operations.length,2);
+  assert.equal(event.politicalOutcomeIncomplete,undefined);
+  assert.equal(event.politicalOutcomes,undefined);
+  const kept = normalizeEvents([{...event,id:"event-ai-r0002-20280201-001"}]);
+  bindPoliticalProof(kept,[],game,opening);
+  const [reloaded] = normalizeEvents(JSON.parse(JSON.stringify(kept)));
+  assert.equal(reloaded.politicalScriptId,"scenario");
+  assert.equal(reloaded.description,event.description);
+  assert.equal(reloaded.title,event.title);
+  assert.equal(reloaded.impacts.politicalActorOps.length,2);
+  for (const other of [{...args,leader:"Sam"},{...args,role:"party"},{...args,leader:{name:"Lee"}}]) {
+    const conflict = eventFor(other);
+    assert.ok(admit(opening,conflict,options).refused.length);
+    assert.equal(conflict.politicalOutcomes[0].status,"pending");
+    assert.equal(conflict.politicalOutcomeIncomplete,true);
+    const retained = normalizeEvents([conflict]);
+    bindPoliticalProof(retained,[],game,opening);
+    assert.equal(retained[0].description,conflict.description);
+    assert.equal(retained[0].politicalOutcomeIncomplete,true);
+  }
+  const distinct = world();
+  const wrongOffice = eventFor({...args,office:"headOfGovernment"});
+  assert.ok(admit(distinct,wrongOffice,options).refused.length);
+  assert.equal(wrongOffice.impacts.politicalActorOps.length,1);
+  const spoofs = eventFor(args);
+  spoofs.politicalScriptId = "scenario";
+  const refused = admit(opening,spoofs,{nativeScheduledElections:true});
+  assert.equal(spoofs.politicalScriptId,undefined);
+  assert.equal(refused.operations.length,0);
+  assert.ok(refused.refused.length);
+  assert.notEqual(spoofs.description,"A long account.");
+});
+
+test("old articles explain an unconfirmed office change using only dated public evidence", () => {
+  const event = report([],{quote:{text:"SECRET"},impacts:{politicalActorOps:[
+    pack("replace-leader",{office:"headOfState",leader:"SECRET"})]}});
+  const result = admit(world(),event,{nativeScheduledElections:true});
+  assert.equal(result.operations.length,0);
+  assert.match(event.title,/Leadership change unconfirmed/);
+  assert.match(politicalFailureNotice(event),/appointment/);
+  assert.equal(politicalFailureKind(event),"office");
+  assert.equal(politicalFailureKind({...event,secret:true}),"");
+  assert.equal(event.quote,undefined);
+  const old = {...event,title:"Generic",description:"Generic"};
+  const before = structuredClone(old);
+  assert.doesNotMatch(JSON.stringify(recoverPoliticalReport(old)),/SECRET|Generic/);
+  assert.deepEqual(old,before);
+  old.impacts.politicalActorOps = ["headOfState","headOfGovernment"].map(office=>pack("replace-leader",{office,leader:"Kim"}));
+  old.impacts.polityChanges = [{operation:"update",code:polityKey,stats:{leader:"Kim"}}];
+  assert.match(recoverPoliticalReport(old).title,/Kim/);
+  assert.match(recoverPoliticalReport(old).description,/both/);
+  for (const mutate of [e=>{e.private=true;},e=>{e.impacts.politicalActorOps[0].private=true;},
+    e=>{e.impacts.polityChanges[0].stats.secret=true;},e=>{e.impacts.polityChanges[0].stats.leader="Other";},
+    e=>{e.impacts.politicalActorOps[0].argsJson="{";},e=>{e.id="other";},e=>{e.date=originDate;},
+    e=>{e.orderClaimEvidence={};},e=>{e.politicalScriptId="verified";}]) {
+    const copy=structuredClone(old);
+    mutate(copy);
+    assert.equal(recoverPoliticalReport(copy),null);
+  }
 });

@@ -1,4 +1,5 @@
 /*! erafield - public news from independent, retained event evidence. AGPL-3.0-or-later. */
+import { MISSING_OFFICE_ACT } from "../../runtime/politicalTransitions.js";
 import { isPublicPoliticalEvidence } from "../../runtime/politicalConsequences.js";
 import { publicDatedEvent, readEventPressureRows } from "../../runtime/politicalEventPressure.js";
 import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
@@ -10,15 +11,65 @@ const list = value => Array.isArray(value) ? value : [];
 // Only read native records bound to this public article, including after
 // curation changes the event id. Scripted and election copy has its own owner.
 function refusals(event) {
-  if (!event?.politicalOutcomeIncomplete || event.scriptedBeat || !event.id ||
+  if (!event?.politicalOutcomeIncomplete || event.scriptedBeat || event.politicalScriptId || !event.id ||
       !publicDatedEvent(event) || !isPublicPoliticalEvidence(event)) return [];
   return list(event.politicalOutcomes).filter(row => row?.kind === "legacy" &&
     row.status === "pending" && row.eventId === event.id && row.date === event.date &&
     isPublicPoliticalEvidence(row) && isPublicPoliticalEvidence(row.result));
 }
 
+function missingOffice(row) {
+  return row.result?.op === "replace-leader" && row.reason === MISSING_OFFICE_ACT;
+}
+
+// Old articles lost their source text. Only report an appointment when
+// the public country update and retained office operation agree exactly.
+// Refusal text, player orders and the current (possibly later) cabinet are
+// never sources of historical facts.
+function officeReport(event,polity) {
+  if (!isPublicPoliticalEvidence(event.impacts)) return null;
+  const ops = list(event.impacts.politicalActorOps).filter(op => op?.polityKey === polity &&
+    ["replace-leader","set-government","set-political-system"].includes(op.op));
+  const changes = list(event.impacts.polityChanges).filter(row => row?.code === polity && row.stats?.leader);
+  if (!ops.length && !changes.length) {
+    const title = uiString("Leadership change unconfirmed in {{polity}}",{polity});
+    const description = uiString("No transfer of office was recorded. The report did not establish how the successor took office.");
+    return {title,description,digest:description};
+  }
+  if (changes.length !== 1 || !ops.length || ops.length > 2) return null;
+  const [change] = changes;
+  const leader = change.stats.leader;
+  if (change.operation !== "update" || !isPublicPoliticalEvidence(change) ||
+      !isPublicPoliticalEvidence(change.stats) || typeof leader !== "string" ||
+      !leader.trim() || leader.length > 150) return null;
+  const offices = new Set();
+  for (const op of ops) {
+    if (op.op !== "replace-leader" || !isPublicPoliticalEvidence(op)) return null;
+    let args;
+    try { args = JSON.parse(op.argsJson); } catch { return null; }
+    if (args?.leader !== leader || !["headOfState","headOfGovernment"].includes(args.office) ||
+        Object.keys(args).length !== 2 || offices.has(args.office)) return null;
+    offices.add(args.office);
+  }
+  if (!offices.has("headOfState")) return null;
+  const title = uiString("{{leader}} takes office as head of state in {{polity}}",{leader,polity});
+  const description = offices.has("headOfGovernment")
+    ? uiString("The appointment covered both head of state and head of government.")
+    : uiString("The appointment as head of state was recorded.");
+  return {title,description,digest:description};
+}
+
+export function politicalFailureKind(event) {
+  const failed = refusals(event);
+  if (!failed.length || failed.length !== event.politicalOutcomes.length) return "";
+  if (failed.every(missingOffice)) return "office";
+  return failed.every(row => row.result?.op === "set-strategy" || row.reason === "strategy") ? "strategy" : "";
+}
+
 export function politicalFailureNotice(event) {
   const failed = refusals(event);
+  if (failed.length && failed.length === event.politicalOutcomes.length && failed.every(missingOffice))
+    return uiString("One proposed appointment could not be verified.");
   const strategy = failed.find(row => row.result.op === "set-strategy");
   if (strategy) {
     if (strategy.reason === "set-strategy requires a patch containing goals, fears, ambitions and/or domesticPressures." ||
@@ -76,8 +127,9 @@ export function recoverPoliticalReport(event) {
   const failed = refusals(event);
   if (!failed.length || failed.length !== event.politicalOutcomes.length || event.orderClaimEvidence) return null;
   const polity = failed[0].polityKey;
-  if (!polity || !list(event.concerns).includes(polity) || failed.some(row =>
-    row.polityKey !== polity || (row.result.op !== "set-strategy" && row.reason !== "strategy"))) return null;
+  if (!polity || !list(event.concerns).includes(polity) || failed.some(row => row.polityKey !== polity)) return null;
+  if (failed.every(missingOffice)) return officeReport(event,polity);
+  if (failed.some(row => row.result.op !== "set-strategy" && row.reason !== "strategy")) return null;
   const signals = readEventPressureRows(event.impacts?.politicalPressureSignals).rows
     .filter(row => row.polityKey === polity && row.direction !== "neutral");
   if (!signals.length) return null;

@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { applyPoliticalEditorStateToWorld, politicalActorToEditorState, politicalEditorStateFromWorld } from "./countryEditorPolitical.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
-import { POLITICAL_TEMPLATES } from "../../runtime/politicalConstitution.js";
+import { POLITICAL_TEMPLATES, politicalFlagRule, politicalFlagUrl } from "../../runtime/politicalConstitution.js";
+import { resolvePolityFlag } from "../../runtime/polityFlags.js";
+import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
 import { planPoliticalElections } from "../../runtime/politicalElectionCalendar.js";
 
 const key = "Realm";
@@ -69,6 +71,56 @@ test("rules and simultaneous national, regional and local windows survive save, 
   assert.deepEqual(new Set(plan.map(row=>row.scope)),new Set(["national","regional","local"]));
   assert.equal(plan.find(row=>row.primary).rules.thresholdPercent,5);
   assert.equal(plan.find(row=>row.scope==="regional").rules.districtCount,5);
+});
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+test("political flag picks survive a scenario round trip and only a matching transition shows the image", () => {
+  const type = "colonial_administration", world = fresh();
+  const save = (world,flagRule) => {
+    const draft = politicalEditorStateFromWorld(world,key);
+    draft.constitution = {...author(world).constitution,flagRule};
+    applyPoliticalEditorStateToWorld(world,key,draft);
+    return normalizeWorldState(JSON.parse(JSON.stringify(world)));
+  };
+  const stock = politicalFlagRule(type,"https://flagcdn.com/be.svg");
+  assert.deepEqual(stock,{systemType:type,code:"BEL"});
+  const loaded = save(save(world,stock),politicalFlagRule(type,png));
+  const draft = politicalEditorStateFromWorld(loaded,key);
+  assert.deepEqual(draft.constitution.flagRule,{systemType:type,dataUrl:png});
+  applyPoliticalEditorStateToWorld(loaded,key,{...draft,governmentStatus:"Serving"});
+  assert.equal(politicalFlagUrl(politicalEditorStateFromWorld(loaded,key).constitution.flagRule),png);
+  assert.ok(!JSON.stringify(buildPublicPoliticalView(loaded,key)).includes(png));
+  const flag = flags=>resolvePolityFlag({polity:key,world:loaded,flags});
+  assert.notEqual(flag().source,"constitution");
+  loaded.politicalActors.byPolity[key].politicalSystem.type=type;
+  loaded.politicalRecords=[{kind:"constitution",eventId:"event",polityKey:key,date,status:"pending",
+    result:{previousSystemType:"parliamentary_republic",systemType:type}}];
+  assert.notEqual(flag().source,"constitution");
+  loaded.politicalRecords[0].status="confirmed";
+  assert.deepEqual(flag(),{source:"constitution",polityKey:key,imageUrl:png});
+  assert.equal(flag({[key]:"chosen"}).source,"custom");
+  const restored = save(loaded,stock);
+  assert.deepEqual(politicalEditorStateFromWorld(restored,key).constitution.flagRule,stock);
+  const cleared = save(restored,undefined);
+  assert.equal(politicalEditorStateFromWorld(cleared,key).constitution.flagRule,undefined);
+  assert.notEqual(resolvePolityFlag({polity:key,world:cleared}).source,"constitution");
+});
+
+test("flag rules reject remote images, invalid data and ambiguous choices without changing the saved profile", () => {
+  const w = fresh(), before = structuredClone(w);
+  const systemType = "military_regime";
+  for (const fields of [
+    {dataUrl:"https://example.invalid/flag.png"}, {dataUrl:"data:image/svg+xml;base64,PHN2Zy8+"},
+    {dataUrl:"data:image/png;base64,AAAA"}, {dataUrl:png.slice(0,-4)+"!!!!"}, {dataUrl:png.slice(0,-4)+"A".repeat(2800000)},
+    {dataUrl:png,code:"BEL"}, {dataUrl:png,systemType:"bogus"},
+  ]) {
+    const flagRule={systemType,...fields};
+    assert.equal(politicalFlagUrl(flagRule),null);
+    const draft=author(w);
+    draft.constitution.flagRule=flagRule;
+    assert.throws(()=>applyPoliticalEditorStateToWorld(w,key,draft),/political system and a flag/);
+    assert.deepEqual(w,before);
+  }
 });
 
 test("invalid dates, contested jurisdiction, authority, flag and electoral arithmetic cannot partially save", () => {

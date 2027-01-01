@@ -865,6 +865,10 @@ export const settleGeneratedPoliticalEvent = (world,event,options={}) => {
     }
     if(!added)break;
   }
+  // Only surface authored operations that survived all event-wide checks.
+  for (const entry of result.accepted) {
+    if (entry.authored) options.authoredOperations?.add(entry.packed);
+  }
   return {world:result.world,operations:result.operations,refused:[...result.refused,...withheld.values()],adjusted:result.adjusted,partySplitGaps,partyReorganizationGaps,ideologyGaps};
 };
 

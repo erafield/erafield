@@ -10,6 +10,7 @@ const recovery=new Set(["requestRecovery","verifyRecoveryCode","setRecoveredPass
 const bounded=(v,max=16384)=>{try{return Buffer.byteLength(JSON.stringify(v))<=max;}catch{return false;}};
 export function validLaneCall(method,args,flags,allowSetup=false){
  if(!Array.isArray(args)||!bounded(args,method==="workshopAction"&&args.length===1&&args[0]?.operation==="editListing"?128002:16384)||recovery.has(method)&&flags.recoveryEnabled!==true)return false;
+ if(method==="beginSocialAuthenticatorSetup")return allowSetup===true&&args.length===1&&["google","discord"].includes(args[0])&&Array.isArray(flags.socialProviders)&&flags.socialProviders.includes(args[0]);
  if(method==="beginAuthenticatorSetup")return allowSetup===true&&args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
  if(method==="verifyAuthenticatorSetup")return allowSetup===true&&args.length===1&&typeof args[0]==="string"&&/^[0-9]{6}$/.test(args[0]);
  if(method==="cancelAuthenticatorSetup")return allowSetup===true&&args.length===0;
@@ -34,8 +35,9 @@ const chosenReplies=new Set(["signed_in_unverified","signed_in_session_only","pr
 const setupFailures=new Set(["invalid_input","busy","sign_out_required","sign_in_denied","email_verification_required","profile_required","existing_factor_requires_review","setup_unconfirmed","verification_unconfirmed","challenge_expired","unavailable","storage_unavailable","revocation_unconfirmed"]);
 function setupReply(method,v){
  if(exact(v,["phase"]))return setupFailures.has(v.phase)||
+  method==="beginSocialAuthenticatorSetup"&&["cancelled","denied","expired","account_mismatch"].includes(v.phase)||
   method==="verifyAuthenticatorSetup"&&v.phase==="verified"||method==="cancelAuthenticatorSetup"&&v.phase==="cancelled";
- if(method!=="beginAuthenticatorSetup"||!exact(v,["phase","expiresEpoch","qr"])||v.phase!=="challenge_ready"||
+ if(!["beginAuthenticatorSetup","beginSocialAuthenticatorSetup"].includes(method)||!exact(v,["phase","expiresEpoch","qr"])||v.phase!=="challenge_ready"||
     !Number.isSafeInteger(v.expiresEpoch)||v.expiresEpoch<=0||v.expiresEpoch>Math.floor(Date.now()/1000)+300)return false;
  const qr=v.qr;
  return Array.isArray(qr)&&qr.length>=21&&qr.length<=177&&qr.length%4===1&&Object.keys(qr).length===qr.length&&
@@ -43,8 +45,8 @@ function setupReply(method,v){
 }
 export function validLaneReply(method,v){
  if(method==="linkDiscord")return exact(v,["phase"])&&["linked","not_linked","session_changed","denied","cancelled","expired","unavailable","busy","outcome_unknown","revocation_unconfirmed"].includes(v.phase);
- if(method!=="beginAuthenticatorSetup"&&v&&Object.hasOwn(v,"qr"))return false;
- if(["beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"].includes(method))return setupReply(method,v);
+ if(!["beginAuthenticatorSetup","beginSocialAuthenticatorSetup"].includes(method)&&v&&Object.hasOwn(v,"qr"))return false;
+ if(["beginSocialAuthenticatorSetup","beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"].includes(method))return setupReply(method,v);
  if(["signInChosen","signInSocialChosen","finishChosenSignIn","cancelSocial"].includes(method))return exact(v,["phase"])&&(chosenReplies.has(v.phase)||method!=="cancelSocial"&&v.phase==="session_invalid");
  if(method==="getRememberPreference")return exact(v,["phase"])&&v.phase==="unavailable"||exact(v,["phase","remember"])&&typeof v.remember==="boolean"&&(v.phase==="known"||v.phase==="missing"&&v.remember===true);
  if(method==="assertCustody"||method==="startPersistence"||method==="shutdown")return typeof v==="boolean";

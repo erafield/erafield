@@ -14,7 +14,7 @@ const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).len
 const stateUnavailable=()=>Object.freeze({phase:"unavailable",account:null});
 const neutral=()=>Object.freeze({phase:"restoring",assurance:null,presentationEpoch:null,displayName:null,persistence:"restoring",activity:"idle"});
 const unavailableView=()=>Object.freeze({...neutral(),phase:"unavailable",persistence:"unavailable"});
-const socialMethods=new Set(["signInSocial","signInSocialChosen","linkDiscord"]);
+const socialMethods=new Set(["signInSocial","signInSocialChosen","linkDiscord","beginSocialAuthenticatorSetup"]);
 const manager=createAuthLaneOwnerFence(); // process-local exclusive owner
 export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume,workshopInstall=null,ordinaryWorkshop=null,inspectBackup=null}={}){
  if(!app.hasSingleInstanceLock()||app.getPath("userData")!==paths.root||socialProviders?.join(",")!=="google,discord"||typeof recoveryEnabled!=="boolean"||![openExternal,validSocialURL,validateNewPassword,isOnline,onResume,removeResume].every(f=>typeof f==="function")||!workshopContract)throw Error("Invalid connected worker host.");
@@ -59,7 +59,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if(closed)return;closed=true;ready=false;clearTimeout(bootTimer);clearStartupRetry();activeBrowser=null;closeInstall();gate?.revoke();finishStartup(false);failPending();unavailable();removeResume(resume);
   if(worker)void owner.close();else owner.abandonBeforeLaunch();
  }
- function send(method,args=[],{signal=null,allowClosing=false}={}){
+ function send(method,args=[],{signal=null,allowClosing=false,requestCode=null}={}){
   if(!ready||closed||(!allowClosing&&closing)||!owner.isCurrent()||gate?.isLive()!==true||pending.size>=16||next>=0x7ffffffe||!validLaneCall(method,args,flags,ordinaryWorkshop!==null))return Promise.resolve(method==="catalogue"?null:method==="assertCustody"||method==="startPersistence"||method==="shutdown"?false:laneUnavailable());
   if(socialMethods.has(method)&&[...pending.values()].some(p=>socialMethods.has(p.method)))return Promise.resolve({phase:"busy"});
   if(signal?.aborted)return Promise.resolve(null);
@@ -67,8 +67,8 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   return new Promise(resolve=>{
    // Desktop OAuth allows five minutes. Leave time for profile checks and
    // cleanup before treating a silent worker as lost.
-   const timeout=method==="beginAuthenticatorSetup"?120000:method==="verifyAuthenticatorSetup"?60000:socialMethods.has(method)?360000:method==="shutdown"?12000:method==="startPersistence"?60000:30000;
-   const p={method,args,resolve,timer:null,removeAbort:null,cancelled:false};
+   const timeout=method==="beginAuthenticatorSetup"?120000:method==="verifyAuthenticatorSetup"?60000:socialMethods.has(method)?480000:method==="shutdown"?12000:method==="startPersistence"?60000:30000;
+   const p={method,args,resolve,requestCode,timer:null,removeAbort:null,cancelled:false};
    p.timer=setTimeout(()=>{if(pending.has(id))fence(method==="startPersistence"?"persistenceTimeout":"requestTimeout");},timeout);
    if(signal){const abort=()=>{if(!pending.has(id))return;p.cancelled=true;try{worker.postMessage({ownerEpoch:owner.epoch,type:"cancelCatalogue",id});}catch{fence();}};signal.addEventListener("abort",abort,{once:true});p.removeAbort=()=>signal.removeEventListener("abort",abort);}
    pending.set(id,p);
@@ -100,6 +100,16 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if(activeBrowser===marker)activeBrowser=null;
   if(current()&&pending.get(m.id)===p&&!p.cancelled)try{w.postMessage({ownerEpoch:owner.epoch,type:"browserResult",id:m.id,ok});}catch{fence();}
  }
+ async function socialCode(w,id){
+  const p=pending.get(id);
+  if(!ordinaryWorkshop||!p||p.method!=="signInSocialChosen"||p.prompted){fence();return;}
+  p.prompted=true;
+  let code=null;
+  try{if(current()&&!p.cancelled&&p.requestCode)code=await p.requestCode();}catch{}
+  if(!current()||pending.get(id)!==p||p.cancelled)return;
+  if(typeof code!=="string"||code.length!==6||!/^[0-9]{6}$/.test(code))code=null;
+  try{w.postMessage({ownerEpoch:owner.epoch,type:"socialCodeResult",id,code});}catch{fence();}
+ }
  function receive(w,m){
   if(w!==worker||closed)return;
   if(!owner.isCurrent()||gate?.isLive()!==true||m?.ownerEpoch!==owner.epoch){fence("ownershipLost");return;}
@@ -107,6 +117,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if((m.type==="bootFailed"||m.type==="custodyLost")&&exact(m,["ownerEpoch","type"])){fence(m.type==="bootFailed"?"bootFailed":"ownershipLost");return;}
   if(!ready){fence();return;}
   if(m.type==="snapshot"&&exact(m,["ownerEpoch","type","sequence","snapshot"])){acceptSnapshot(w,m);return;}
+  if(m.type==="socialCodeRequired"&&exact(m,["ownerEpoch","type","id"])){void socialCode(w,m.id);return;}
   if(m.type==="browser"&&exact(m,["ownerEpoch","type","id","url"])){void browser(w,m);return;}
   const p=pending.get(m.id);
   if(!p||!(m.type==="result"&&exact(m,["ownerEpoch","type","id","value"])||m.type==="failure"&&exact(m,["ownerEpoch","type","id"]))){fence();return;}
@@ -146,7 +157,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if(!initialized)return null;
   return send("reconcilePresentation",[reason]);
  }
- async function withPersistence(method,args){
+ async function withPersistence(method,args,options){
   // Only dialog initialization may await startup. A mutation must not be queued
   // behind it, where closing its initiating dialog could not cancel dispatch.
   if(method==="profileStatus"){
@@ -154,7 +165,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
    if(!await ensurePersistence()||!current())return laneUnavailable();
   }
   else if(!started||!current())return laneUnavailable();
-  return send(method,args);
+  return send(method,args,options);
  }
  function resume(){
   if(!localReady||!current()||!ready)return;
@@ -189,13 +200,14 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
    if(!drained||!installDrained)throw Error("Account lifecycle shutdown could not be confirmed.");
   })();return closePromise;
  }
- const methods=[...(ordinaryWorkshop?["beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"]:[]),"signIn","signInChosen","signUp","verifySignupEmail","profileStatus","finishChosenSignIn","completeProfile","signOut","signInSocial","signInSocialChosen","getRememberPreference","rememberSession","restoreRememberedSession","forgetRememberedSession","renameAccount",...(recoveryEnabled?["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]:[])];
+ const methods=[...(ordinaryWorkshop?["beginSocialAuthenticatorSetup","beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"]:[]),"signIn","signInChosen","signUp","verifySignupEmail","profileStatus","finishChosenSignIn","completeProfile","signOut","signInSocial","getRememberPreference","rememberSession","restoreRememberedSession","forgetRememberedSession","renameAccount",...(recoveryEnabled?["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]:[])];
  const accountRuntime=Object.freeze({
   ...(ordinaryWorkshop&&flags.socialProviders.includes("discord")?{
    linkDiscord:()=>withPersistence("linkDiscord",["discord"]),
    cancelDiscordLink:()=>[...pending.values()].some(p=>p.method==="linkDiscord")?cancelSocial():Promise.resolve(laneUnavailable())
   }:{}),
   ...Object.fromEntries(methods.map(k=>[k,(...args)=>k==="getRememberPreference"?send(k,args):withPersistence(k,args)])),signIn:(...args)=>withPersistence("signInChosen",[...args,false]),signInSocial:p=>withPersistence("signInSocialChosen",[p,false]),cancelSocial,
+  signInSocialChosen:(provider,remember,requestCode=null)=>withPersistence("signInSocialChosen",[provider,remember],{requestCode}),
   sessionClient:Object.freeze({getState:()=>current()?state:stateUnavailable(),verify:()=>send("verify"),invalidate:()=>{}}),
   getPresentation:()=>current()?view:worker||closed?unavailableView():view,
   reconcilePresentation,

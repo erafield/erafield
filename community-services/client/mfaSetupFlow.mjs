@@ -1,14 +1,14 @@
 // Trusted host-only first TOTP enrollment. No removal or recovery bypass.
 // Host must exclusively fence ordinary access, clear remembered state and
-// provide independent fresh-password eligibility and canonical AAL2 checks.
+// provide independent fresh sign-in eligibility and canonical AAL2 checks.
 import {randomUUID} from 'node:crypto';
 import {createAccountSessionClient} from './accountSessionClient.mjs';
 import {createMfaSetupAdmission} from './mfaSetupAdmission.mjs';
 import {uuid} from '../api/contentWriterContracts.mjs';
 import {mfaCode} from './mfaChallengeAdmission.mjs';
 const phase=p=>Object.freeze({phase:p}),token=v=>typeof v==='string'&&v.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
-export function createMfaSetupFlow({auth,admission,assertExclusive,authorizeFreshPassword,verifyCanonical,presentSetupKey,clock=()=>Math.floor(Date.now()/1000)}={}){
- if(!['getSession','getUser'].every(k=>typeof auth?.[k]==='function')||!['enroll','challenge','verify'].every(k=>typeof auth?.mfa?.[k]==='function')||!['arm','clear','wasAccepted','close'].every(k=>typeof admission?.[k]==='function')||![assertExclusive,authorizeFreshPassword,verifyCanonical,presentSetupKey,clock].every(f=>typeof f==='function'))throw Error('INVALID_MFA_SETUP');
+export function createMfaSetupFlow({auth,admission,assertExclusive,authorizeFreshSignIn,verifyCanonical,presentSetupKey,clock=()=>Math.floor(Date.now()/1000)}={}){
+ if(!['getSession','getUser'].every(k=>typeof auth?.[k]==='function')||!['enroll','challenge','verify'].every(k=>typeof auth?.mfa?.[k]==='function')||!['arm','clear','wasAccepted','close'].every(k=>typeof admission?.[k]==='function')||![assertExclusive,authorizeFreshSignIn,verifyCanonical,presentSetupKey,clock].every(f=>typeof f==='function'))throw Error('INVALID_MFA_SETUP');
  let mode='idle',busy=false,closed=false,access=null,subject=null,accountId=null,factor=null,challenge=null;
  function check(v){if(closed||assertExclusive()!==true||!v)throw Error('MFA_SETUP_UNAVAILABLE');}
  function terminal(p){access=null;subject=null;accountId=null;factor=null;challenge=null;admission.clear();mode=p;return phase(p);}
@@ -25,8 +25,8 @@ export function createMfaSetupFlow({auth,admission,assertExclusive,authorizeFres
   if(closed||mode!=='idle')return phase('unavailable');if(busy)return phase('busy');busy=true;
   try{
    access=await session();const u=await user(access);subject=u.subject;
-   const eligible=await authorizeFreshPassword(access,subject);
-   check(eligible?.phase==='verified'&&uuid(eligible.accountId)&&eligible.freshPassword===true&&eligible.mfaSatisfied===false&&await session()===access);
+   const eligible=await authorizeFreshSignIn(access,subject);
+   check(eligible?.phase==='verified'&&uuid(eligible.accountId)&&eligible.freshSignIn===true&&eligible.mfaSatisfied===false&&await session()===access);
    accountId=eligible.accountId;
    if(u.factors.length)return terminal('existing_factor_requires_review');
    const r=await permitted('enroll',{authorization:'Bearer '+access},()=>auth.mfa.enroll({factorType:'totp',friendlyName:'erafield',issuer:'erafield'})),v=r?.data;
@@ -55,12 +55,12 @@ export function createMfaSetupFlow({auth,admission,assertExclusive,authorizeFres
  return Object.freeze({start,verify,dispose(){closed=true;terminal('closed');admission.close();}});
 }
 
-// A setup uses its own in-memory SDK and a single-use admission. The password
+// A setup uses its own in-memory SDK and a single-use admission. The temporary
 // session and the upgraded session are never available to normal gameplay.
-export function createAuthenticatorSetupSession({origin,provider,publishableKey,createClient,fetchImpl,mfaTransportFactory,assertExclusive,presentSetupKey}){
+export function createAuthenticatorSetupSession({origin,provider,publishableKey,createClient,fetchImpl,mfaTransportFactory,assertExclusive,presentSetupKey,oauth=null,expectedAccountId=null}){
  const admission=createMfaSetupAdmission();
  const transport=mfaTransportFactory({publishableKey,lifecycleMode:'mfa-setup',authorizeLifecycle:admission.consume});
- let mode='login',flow=null,auth=null,issued=false,logoutAck=false,cancelled=false;
+ let mode='login',flow=null,auth=null,issued=false,logoutAck=false,cancelled=false,uncertain=false;
  const active=()=>!cancelled&&assertExclusive()===true;
  function check(ok){if(!ok)throw Error('MFA_SETUP_UNAVAILABLE');}
  async function fetch(input,init){
@@ -88,6 +88,21 @@ export function createAuthenticatorSetupSession({origin,provider,publishableKey,
   try{const state=await client.verifyFresh();check(active());return state;}
   finally{client.invalidate();}
  }
+ async function startProvider(selected){
+  check(active()&&mode==='login'&&oauth&&uuid(expectedAccountId)&&['discord','google'].includes(selected));
+  mode='authorizing';
+  uncertain=true;
+  const result=await oauth.start(selected);
+  uncertain=result?.phase==='revocation_unconfirmed';
+  if(result?.phase!=='signed_in_unverified')return phase(['revocation_unconfirmed','cancelled','denied','expired'].includes(result?.phase)?result.phase:'sign_in_denied');
+  issued=true;
+  check(active());
+  auth=oauth.factorClient(transport);
+  const {data,error}=await auth.getSession();
+  const user=data?.session?.user;
+  check(!error&&Array.isArray(user?.identities)&&user.identities.some(i=>i?.provider===selected));
+  return pair({...data,user},'oauth');
+ }
  async function start(email,password,captchaToken){
   check(active()&&mode==='login');
   const sdk=createClient(provider,publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,debug:false,storageKey:randomUUID()},global:{fetch}});
@@ -98,37 +113,46 @@ export function createAuthenticatorSetupSession({origin,provider,publishableKey,
    if(error.code==='email_not_confirmed')return phase('email_verification_required');
    return phase(['invalid_credentials','captcha_failed','over_request_rate_limit'].includes(error.code)?'sign_in_denied':'unavailable');
   }
+  check(!error);
+  return pair(data,'password');
+ }
+ async function pair(data,method){
   const access=data?.session?.access_token,subject=data?.user?.id;
-  check(active()&&issued&&!error&&token(access)&&uuid(subject));
-  if(data.user.factors?.length)return phase('existing_factor_requires_review');
+  check(active()&&issued&&token(access)&&uuid(subject));
+  if(method==='password'&&data.user.factors?.length)return phase('existing_factor_requires_review');
   const claims=JSON.parse(Buffer.from(access.split('.')[1],'base64url').toString('utf8'));
   const fresh=()=>claims.sub===subject&&claims.iss===provider+'/auth/v1'&&claims.aal==='aal1'&&
-   Array.isArray(claims.amr)&&claims.amr.some(a=>a?.method==='password'&&Number.isSafeInteger(a.timestamp)&&Math.abs(Date.now()/1000-a.timestamp)<120);
+   Array.isArray(claims.amr)&&claims.amr.some(a=>a?.method===method&&Number.isSafeInteger(a.timestamp)&&Math.abs(Date.now()/1000-a.timestamp)<120);
   check(fresh());
   mode='pairing';
   let refusal=null;
   flow=createMfaSetupFlow({auth,admission,assertExclusive:active,presentSetupKey,verifyCanonical:canonical,
-   async authorizeFreshPassword(bearer,id){
+   async authorizeFreshSignIn(bearer,id){
     check(active()&&access===bearer&&subject===id);
     const v=await canonical(bearer);
-    check(v.phase==='verified'&&fresh());
+    if(method==='oauth'&&(v.phase==='session_invalid'||v.phase==='verified'&&v.account?.accountId!==expectedAccountId))refusal='account_mismatch';
+    check(!refusal&&v.phase==='verified'&&fresh());
     if(!v.account.emailVerified)refusal='email_verification_required';
     else if(!v.account.profileComplete)refusal='profile_required';
     check(!refusal);
-    return {phase:v.phase,accountId:v.account.accountId,freshPassword:true,mfaSatisfied:v.account.mfaSatisfied};
+    return {phase:v.phase,accountId:v.account.accountId,freshSignIn:true,mfaSatisfied:v.account.mfaSatisfied};
    }
   });
   const result=await flow.start();
   return refusal?phase(refusal):result;
  }
- function cancel(){if(cancelled)return;cancelled=true;flow?.dispose();admission.close();transport.dispose();}
+ function cancel(){if(cancelled)return;cancelled=true;if(oauth&&!issued)void oauth.cancel();flow?.dispose();admission.close();transport.dispose();}
  async function close(){
   cancel();
+  if(oauth){
+   try{return issued?(await oauth.signOut()).phase==='signed_out':!uncertain;}
+   finally{oauth.dispose();mode='closed';auth=null;flow=null;}
+  }
   if(!issued)return true;
   mode='logout';
   try{const result=await auth.signOut({scope:'local'});return !result?.error&&logoutAck;}
   catch{return false;}
   finally{mode='closed';auth=null;flow=null;}
  }
- return Object.freeze({start,verify:code=>flow.verify(code),cancel,close});
+ return Object.freeze({start,startProvider,verify:code=>flow.verify(code),cancel,close});
 }

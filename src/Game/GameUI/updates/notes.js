@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-social-authenticator", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Two-factor authentication with Discord and Google",
+      items: [
+        "On desktop, open Account and choose Set up authenticator.",
+        "Confirm your account with Discord or Google, then scan the QR code in your authenticator app.",
+        "Next time you sign in, finish in your browser and enter a fresh six-digit code in the game.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-community-accounts", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Accounts and moderation",

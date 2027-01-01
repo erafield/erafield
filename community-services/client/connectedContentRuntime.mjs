@@ -118,10 +118,13 @@ export async function createConnectedContentRuntime({publishableKey,createClient
    beginAuthenticatorSetup:(email,password,captcha,present)=>typeof present==='function'
     ?lifecycle('beginAuthenticatorSetup',[email,password,captcha,key=>current()&&present(key)===true])
     :Promise.resolve(phase('invalid_input')),
+   ...(providers?{beginSocialAuthenticatorSetup:(provider,present)=>typeof present==='function'
+    ?lifecycle('beginSocialAuthenticatorSetup',[provider,key=>current()&&present(key)===true])
+    :Promise.resolve(phase('invalid_input'))}:{}),
    verifyAuthenticatorSetup:code=>lifecycle('verifyAuthenticatorSetup',[code]),
    cancelAuthenticatorSetup:()=>lifecycle('cancelAuthenticatorSetup',[])
   }:{}),
-  ...(providers?{signInSocialChosen:(provider,remember,cancelRequested=null)=>lifecycle('signInSocialChosen',[provider,remember,cancelRequested])}:{}),
+  ...(providers?{signInSocialChosen:(provider,remember,cancelRequested=null,requestCode=null)=>lifecycle('signInSocialChosen',[provider,remember,cancelRequested,requestCode])}:{}),
   finishChosenSignIn:()=>lifecycle('finishChosenSignIn',[]),
   initializePersistence:async v=>{if(!current())return;await runtime.initializePersistence(v);current();},
   reconcilePresentation:async reason=>{if(!current())return;await runtime.reconcilePresentation(reason);current();},

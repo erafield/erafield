@@ -69,7 +69,7 @@ COMMIT;
 
 Check the updated governance revision, matching community_admin_history event and effective access with a fresh session. The Discord Trustee role is managed by hand.
 
-The desktop password path and browser sign-in continuation support one already verified authenticator. Enrolment and recovery stay with the trusted provider. A fresh password or authenticator session within five minutes is required to appeal a temporary publishing restriction. A banned account cannot use the ordinary session for recovery. Permanent-ban reversal requires independent session revocation evidence and stays closed through this interface. Exclude real permanent bans from a pilot.
+On desktop, sign in and open Account > Set up authenticator. After sign-out, confirm the same account with Discord or Google in your browser, or enter your erafield email and password. Scan the private QR code, verify it, then sign in again with a fresh six-digit code. For Discord and Google, enter the code in the desktop window after the browser returns. First-time setup never replaces an existing or unfinished factor. Recovery stays with the trusted provider. A fresh password or authenticator session within five minutes is required to appeal a temporary publishing restriction. A banned account cannot use the ordinary session for recovery. Permanent-ban reversal requires independent session revocation evidence and stays closed through this interface. Exclude real permanent bans from a pilot.
 
 ## Optional Discord worker
 

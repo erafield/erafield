@@ -28,7 +28,7 @@ async function fixture(opts={}){
   const r=new Request(input,{...init,credentials:'omit',cache:'no-store',redirect:'error'});if(r.url===issuer+'/auth/v1/token?grant_type=password')return Response.json(authResponse(old));return transport.request(r);
  }}});
  const login=await sdk.auth.signInWithPassword({email:'fixture@example.invalid',password:'Fixture1!'});assert.equal(login.error,null);
- const flow=createMfaSetupFlow({auth:sdk.auth,admission,assertExclusive:()=>exclusive,authorizeFreshPassword:async(a,s)=>({phase:'verified',accountId,freshPassword:!opts.stale&&a===old&&s===subject,mfaSatisfied:false}),verifyCanonical:async a=>({phase:'verified',account:{accountId:opts.wrongAccount?randomUUID():accountId,emailVerified:true,profileComplete:true,mfaSatisfied:a===up}}),presentSetupKey:k=>{presentations.push(k);return true;},clock:()=>now});
+ const flow=createMfaSetupFlow({auth:sdk.auth,admission,assertExclusive:()=>exclusive,authorizeFreshSignIn:async(a,s)=>({phase:'verified',accountId,freshSignIn:!opts.stale&&a===old&&s===subject,mfaSatisfied:false}),verifyCanonical:async a=>({phase:'verified',account:{accountId:opts.wrongAccount?randomUUID():accountId,emailVerified:true,profileComplete:true,mfaSatisfied:a===up}}),presentSetupKey:k=>{presentations.push(k);return true;},clock:()=>now});
  return {flow,calls,presentations,advance(){now+=301;},invalidate(){exclusive=false;},dispose(){flow.dispose();transport.dispose();}};
 }
 test('real pinned SDK and exact setup transport enroll first TOTP, present only manual key, require canonical same-account AAL2',async()=>{

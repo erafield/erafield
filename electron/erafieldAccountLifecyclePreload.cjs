@@ -9,7 +9,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
  const remember=$("remember-session"),authenticator=$("authenticator");
  const screens={
   sign_in:["Sign in","Sign in to your erafield account.","Sign in",["email","password"]],
-  setup_start:["Set up authenticator","Have an authenticator app ready. Confirm your email and password to create a private QR code.","Show QR code",["email","password"]],
+  setup_start:["Set up authenticator","For Discord or Google, sign in first and choose Account > Set up authenticator. Otherwise confirm your erafield email and password here.","Show QR code",["email","password"]],
   setup_verify:["Scan the QR code","Add an account in your authenticator app, scan the code, then enter the six digits it shows.","Verify and finish",[]],
   sign_up:["Create an account","Register with your email address. You will need to verify it before signing in.","Create account",["email","password"]],
   verify_signup:["Verify your email","Enter the 8-digit code sent to your email address. After verification, sign in with your password.","Verify email",["email","code"]],
@@ -25,7 +25,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   ready:"",invalid_input:"Check the fields and password requirements.",busy:"An account operation is already in progress.",challenge_cancelled:"Security check cancelled.",challenge_expired:"Security check expired. Start a new check.",challenge_unavailable:"Security check is unavailable. No account request was sent.",cancel_requested:"Cancellation requested. Checking the outcome...",sign_in_denied:"Sign-in denied. Check your email, password and authenticator code.",email_verification_required:"Verify your email before signing in.",check_email:"If eligible, check your inbox for the email code. Delivery is not confirmed.",registration_request_unconfirmed:"Registration request could not be confirmed. If you receive a code, verify your email.",email_verified_sign_in_required:"Email verified. Sign in with your password.",profile_required:"Choose a username to finish your account.",profile_unconfirmed:"Canonical account status could not be confirmed.",username_unavailable:"That username is unavailable. Choose another.",verification_denied:"Code verification denied. Check the code or cancel recovery.",recovery_ready:"Code verified. Choose a new password.",password_reset_sign_in_required:"Password reset acknowledged. Sign in with your new password.",request_unconfirmed:"Recovery request could not be confirmed.",verification_unconfirmed:"Verification could not be confirmed.",reset_unconfirmed:"Password reset could not be confirmed.",revocation_unconfirmed:"Session revocation could not be confirmed. Account access is fenced.",unavailable:"Account operation unavailable.",outcome_unknown:"The operation could not be confirmed.",cancelled:"Operation cancelled.",denied:"Browser sign-in was denied.",expired:"Operation expired.",signed_out:"Signed out.",recovery_in_progress:"Finish or cancel recovery first.",signed_in_unverified:"Sign-in acknowledged.",signed_in_session_only:"Signed in for this session. Remembered storage was not confirmed."
  };
  const setupMessages={
-  authenticator_added:"Authenticator verified. Sign in with your password and a fresh six-digit code from your app.",
+  authenticator_added:"Authenticator verified. Sign in again with your usual method and a fresh six-digit code from your app.",
   existing_factor_requires_review:"An authenticator is already active or pending. Use your existing code to sign in. If you never finished setup, contact support.",
   setup_cancelled:"Setup cancelled. If you scanned the code, keep the entry. An unfinished setup may still be pending.",
   setup_expired:"Setup timed out. If you scanned the code, keep the entry. Check your account before trying again.",
@@ -35,6 +35,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   profile_required:"Sign in and finish creating your profile first.",
   storage_unavailable:"Could not start a private session. Close this window and try again."
  };
+ let providerSetup=false,waitingForCode=false,socialPending=false;
  let setupEnabled=false,setupTimer=null;
  const setupCode=$("setup-code"),setupCanvas=$("setup-qr"),feedback=$("setup-feedback");
  function eraseSetup(){
@@ -85,9 +86,12 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
 
  function draw(next,focus=false){
   if(!Object.hasOwn(screens,next))next="fenced";const changed=screen!==next;screen=next;
-  const [title,description,label,shown]=screens[screen];$("heading").textContent=title;$("description").textContent=description;
+  const [title,description,label,shown]=screens[screen];$("heading").textContent=title;$("description").textContent=screen==="setup_start"&&providerSetup
+   ?"Use the same Discord or Google account you used to sign in, or confirm your erafield email and password. Have your authenticator app ready."
+   :description;
   for(const [key,input] of Object.entries(fields)){const visible=shown.includes(key);$(key+"-field").hidden=!visible;input.disabled=busy||!visible;input.required=visible;if(!visible&&key!=="email")input.value="";}
   if(changed)password.value="";
+  $("authenticator-field").firstChild.textContent="Authenticator code (if enabled)";
   const showAuthenticator=screen==="sign_in"&&rememberEnabled;
   $("authenticator-field").hidden=!showAuthenticator;authenticator.disabled=busy||!showAuthenticator;
   if(!showAuthenticator)authenticator.value="";
@@ -103,7 +107,16 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   $("cancel-setup").textContent=scan?"Cancel setup":"Back to sign in";
   form.hidden=!shown.length&&!scan;submit.textContent=label;submit.disabled=busy||!ready||screen==="sign_in"&&!rememberKnown;
   $("remember-session-field").hidden=screen!=="sign_in"||!rememberEnabled;remember.disabled=busy||!ready||!rememberEnabled||!rememberKnown;
-  $("social").hidden=screen!=="sign_in"||providers.length===0;
+  const social=$("social"),providerFirst=screen==="setup_start"&&providerSetup&&providers.length>0;
+  social.hidden=!providerFirst&&(screen!=="sign_in"||providers.length===0);
+  if(changed&&providerSetup){
+   const divider=social.querySelector(".divider");
+   if(providerFirst){
+    form.before(social);social.append(divider);divider.textContent="or use your erafield password";
+   }else{
+    $("remember-session-field").after(social);social.prepend(divider);divider.textContent="or continue with";
+   }
+  }
   for(const b of document.querySelectorAll("[data-provider]")){b.hidden=!providers.includes(b.dataset.provider);b.disabled=busy||!ready||!rememberKnown;}
   const nav=["sign_in","sign_up","verify_signup","recover_request"].includes(screen);
   $("navigation").hidden=!nav;
@@ -115,31 +128,45 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   $("sign-out").hidden=!["profile","profile_check","fenced"].includes(screen);$("sign-out").disabled=busy;
   if(focus&&changed&&!busy){
    if(scan)setupCode.focus();
+   else if(providerFirst)social.querySelector("[data-provider]:not([hidden])")?.focus();
    else if(shown.length)fields[shown[0]].focus();
   }
  }
  async function call(action,args={},pendingText="Working...",expired=false){
   if(busy)return;busy=true;feedback.hidden=true;feedback.textContent="";
+  socialPending=action==="social";
+  if(socialPending||action==="setup_social"){authenticator.value="";password.value="";}
   if(screen==="setup_verify")eraseSetup();
   draw(screen);status.textContent=pendingText;
   try{
    const r=await ipcRenderer.invoke(channel,action,args);
-   if(action==="init"){setupEnabled=r?.authenticatorSetupEnabled===true;providers=Array.isArray(r?.providers)?r.providers.filter(p=>["google","discord"].includes(p)):[];recoveryEnabled=r?.recoveryEnabled===true;rememberEnabled=r?.rememberedSession===true;rememberKnown=!rememberEnabled||!Object.hasOwn(r,"rememberDefault")||typeof r.rememberDefault==="boolean";if(typeof r?.rememberDefault==="boolean")remember.checked=r.rememberDefault;ready=true;}
+   if(action==="init"){providerSetup=r?.providerSetup===true;setupEnabled=r?.authenticatorSetupEnabled===true;providers=Array.isArray(r?.providers)?r.providers.filter(p=>["google","discord"].includes(p)):[];recoveryEnabled=r?.recoveryEnabled===true;rememberEnabled=r?.rememberedSession===true;rememberKnown=!rememberEnabled||!Object.hasOwn(r,"rememberDefault")||typeof r.rememberDefault==="boolean";if(typeof r?.rememberDefault==="boolean")remember.checked=r.rememberDefault;ready=true;}
    if(!r||!Object.hasOwn(screens,r.screen)){screen="fenced";status.textContent=messages.unavailable;return;}
    const next=r.screen;
-   const fromSetup=action==="setup_start"||action==="setup_verify"||action==="cancel_setup";
-   if(next==="setup_verify"&&r.phase==="challenge_ready"&&action==="setup_start"&&setupEnabled){
+   const fromSetup=action==="setup_social"||action==="setup_start"||action==="setup_verify"||action==="cancel_setup";
+   if(next==="setup_verify"&&r.phase==="challenge_ready"&&(action==="setup_start"||action==="setup_social")&&setupEnabled){
     showSetup(r.qr,r.expiresEpoch);
    }
    const note=fromSetup&&next==="sign_in"?setupMessages[expired?"setup_expired":r.phase]:null;
    if(note){feedback.textContent=note;feedback.hidden=false;}
    status.textContent=note||r.phase==="challenge_ready"?"":next==="sign_in"&&!rememberKnown?"Remembered-session preference unavailable. Close and reopen this window to retry. Local play remains available.":fromSetup&&r.phase==="sign_in_denied"?"Check your email and password.":messages[r.phase]??messages.unavailable;
+   if(r.phase==="account_mismatch")status.textContent="That sign-in did not match your erafield account. Choose the same account in your browser and try again.";
+   if(action==="setup_social"&&r.phase==="sign_in_denied")status.textContent="Could not confirm your browser sign-in. Please try again.";
+   if(action==="social"&&r.phase==="sign_in_denied")status.textContent="Could not verify the authenticator code. Sign in again with a fresh code.";
    busy=false;draw(next,true);
   }catch{screen="fenced";status.textContent=messages.outcome_unknown;}
-  finally{for(const k of Object.keys(args))args[k]=null;password.value="";code.value="";busy=false;draw(screen);}
+  finally{socialPending=false;waitingForCode=false;authenticator.value="";for(const k of Object.keys(args))args[k]=null;password.value="";code.value="";busy=false;draw(screen);}
  }
  form.addEventListener("submit",event=>{
-  event.preventDefault();if(busy||!ready||screen==="sign_in"&&!rememberKnown)return;
+  event.preventDefault();
+  if(waitingForCode&&socialPending&&busy){
+   const value=authenticator.value;
+   if(!/^[0-9]{6}$/.test(value))return;
+   waitingForCode=false;authenticator.value="";draw(screen);status.textContent="Verifying your code...";
+   void ipcRenderer.invoke(channel,"social_code",{code:value}).catch(()=>{status.textContent=messages.outcome_unknown;});
+   return;
+  }
+  if(busy||!ready||screen==="sign_in"&&!rememberKnown)return;
   const args={};
   if(screen==="setup_verify"){
    if(/^[0-9]{6}$/.test(setupCode.value))void call("setup_verify",{code:setupCode.value},"Verifying your code...");
@@ -155,7 +182,25 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   void call(screen==="profile"?"complete_profile":screen,args,["sign_in","sign_up","verify_signup","recover_request","recover_code","setup_start"].includes(screen)?"Complete the security check when prompted...":screen==="recover_password"?"Updating your password...":screen==="profile"?"Creating your account...":"Checking your account...");
  });
  for(const b of document.querySelectorAll("[data-screen]"))b.addEventListener("click",()=>void call("navigate",{screen:b.dataset.screen},""));
- for(const b of document.querySelectorAll("[data-provider]"))b.addEventListener("click",()=>void call("social",{provider:b.dataset.provider,...(rememberEnabled?{remember:remember.checked===true}:{})},"Continue in your system browser. Return here when finished."));
+ ipcRenderer.on(channel+":social-code",()=>{
+  if(!busy||!socialPending||screen!=="sign_in"||waitingForCode)return;
+  waitingForCode=true;
+  $("heading").textContent="Two-factor authentication";
+  $("description").textContent="Enter a fresh six-digit code from your authenticator app to finish signing in.";
+  for(const key of Object.keys(fields))$(key+"-field").hidden=true;
+  $("remember-session-field").hidden=$("social").hidden=$("open-setup").hidden=true;
+  $("authenticator-field").firstChild.textContent="Authenticator code";
+  $("navigation").hidden=$("account-foot").hidden=true;
+  $("authenticator-field").hidden=false;
+  authenticator.disabled=false;authenticator.value="";submit.disabled=false;submit.textContent="Verify and sign in";
+  const progress=$("account-progress");if(progress)progress.hidden=true;
+  status.textContent="";authenticator.focus();
+ });
+ for(const b of document.querySelectorAll("[data-provider]"))b.addEventListener("click",()=>{
+  const provider=b.dataset.provider;
+  void (screen==="setup_start"?call("setup_social",{provider},"Confirm your account in your system browser."):
+   call("social",{provider,...(rememberEnabled?{remember:remember.checked===true}:{})},"Continue in your system browser. Return here when finished."));
+ });
  $("cancel-operation").addEventListener("click",async()=>{if(!busy)return;try{const r=await ipcRenderer.invoke(channel,"cancel_operation",{});if(busy)status.textContent=messages[r?.phase]??messages.outcome_unknown;}catch{if(busy)status.textContent=messages.outcome_unknown;}});
  $("open-setup").addEventListener("click",()=>void call("open_setup",{},""));
  $("cancel-setup").addEventListener("click",()=>void call("cancel_setup",{},"Closing setup..."));

@@ -17,7 +17,16 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
  const custody=()=>{try{return assertCustody()===true;}catch{return false;}};
  function check(){if(closed||!custody())throw fail();}
  function terminal(p){if(closed)return phase(mode);closed=true;mode=p;attempt?.abort();operation?.abort();callback?.cancel();admission.close();transport.dispose();auth=null;access=null;refresh=null;return phase(p);}
+ // Route only one SDK factor call at a time through the caller's single-use
+ // MFA admission. PKCE, refresh and logout keep their own transport.
+ let factorTransport=null;
  async function sdkFetch(input,init){
+  if(factorTransport){
+   check();
+   const request=new Request(input,{...init,credentials:'omit',cache:'no-store',redirect:'error'});
+   const reply=await factorTransport.request(request);
+   check();wireStatus=reply.status;return reply;
+  }
   check();if(!operation)throw fail();
   const raw=new Request(input,init),r=new Request(raw,{redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.any([raw.signal,operation.signal])});
   if(new URL(r.url).pathname+new URL(r.url).search==='/auth/v1/token?grant_type=refresh_token'&&beforeRefresh&&await beforeRefresh()!==true)throw fail();
@@ -77,6 +86,33 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
   })();
   active=p;return p;
  }
+ // Private adapter for the trusted account runtime. Never cross IPC with it.
+ function factorClient(channel){
+  check();
+  async function run(fn,upgrade=false){
+   check();
+   if(mode!=='ready'||busy||operation||unsettled||factorTransport)throw fail();
+   busy=true;wireStatus=null;factorTransport=channel;
+   try{
+    const reply=await fn();check();
+    if(upgrade&&!reply?.error){
+     const current=await auth.getSession();check();
+     if(!reply?.data?.access_token||current?.data?.session?.access_token!==reply.data.access_token)throw fail();
+     adopt(current);
+    }
+    return reply;
+   }finally{factorTransport=null;busy=false;}
+  }
+  return Object.freeze({
+   getSession:()=>run(async()=>{
+    const r=await auth.getSession();
+    if(r?.error||r.data?.session?.access_token!==access)throw fail();
+    return {data:{session:{access_token:access,user:r.data.session.user}}};
+   }),
+   getUser:bearer=>run(()=>{if(bearer!==access)throw fail();return auth.getUser(bearer);}),
+   mfa:Object.freeze({enroll:v=>run(()=>auth.mfa.enroll(v)),challenge:v=>run(()=>auth.mfa.challenge(v)),verify:v=>run(()=>auth.mfa.verify(v),true)})
+  });
+ }
  async function readCurrent(){const r=await call('refresh',{refreshToken:refresh},()=>auth.getSession());adopt(r,true);return {data:{session:{access_token:access}}};}
  async function readSession(includeRefresh=false){
   if(closed||mode!=='ready'||busy)return unavailable();
@@ -97,5 +133,5 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
   active=p;return p;
  }
  async function cancel(){if(closed)return phase(mode);if(mode!=='waiting_browser'&&mode!=='exchanging')return phase('unavailable');attempt?.abort();callback?.cancel();return active?await active:terminal(possiblyIssued?'revocation_unconfirmed':'cancelled');}
- return Object.freeze({start,getSession:readSession,signOut,cancel,dispose(){terminal(possiblyIssued?'revocation_unconfirmed':'unavailable');}});
+ return Object.freeze({start,factorClient,getSession:readSession,signOut,cancel,dispose(){terminal(possiblyIssued?'revocation_unconfirmed':'unavailable');}});
 }

@@ -7,6 +7,7 @@ const labels={moderator:"moderator",qaTester:"qatester",verified:"verified",trus
 const suffixes={log:"erafield-log",reports:"erafield-reports"};
 const admin=8n, view=1024n, send=2048n, embed=16384n, manage=1n<<28n;
 export const readHistory=65536n;
+export const attachFiles=1n<<15n;
 export const validId=id=>typeof id==="string"&&/^[1-9]\d{16,19}$/.test(id)&&BigInt(id)<=18446744073709551615n;
 export function requireThat(ok,code="DISCORD_INVALID_RESPONSE"){if(!ok)throw Error(code);}
 const bits=value=>{
@@ -19,13 +20,14 @@ export function rest({token,fetchImpl=fetch,sleep=delay}){
   return async function request(path,{method="GET",data,member=false,interaction=false}={}){
     const headers={"User-Agent":"DiscordBot (https://erafield.net, 1.0)"};
     if(!interaction)headers.Authorization="Bot "+token;
-    if(data)headers["Content-Type"]="application/json";
+    const form=data instanceof FormData;
+    if(data&&!form)headers["Content-Type"]="application/json";
     for(let i=0;i<3;i++){
       if(!interaction&&blockedUntil>Date.now())await sleep(blockedUntil-Date.now());
       let response,body;
       try{
         response=await fetchImpl("https://discord.com/api/v10"+path,{
-          method,headers,body:data?JSON.stringify(data):undefined,redirect:"error",cache:"no-store",
+          method,headers,body:form?data:data?JSON.stringify(data):undefined,redirect:"error",cache:"no-store",
           signal:AbortSignal.timeout(interaction?2500:12000)
         });
         if(response.status!==204)body=await response.json().catch(()=>null);
@@ -37,6 +39,9 @@ export function rest({token,fetchImpl=fetch,sleep=delay}){
       }
       if(response.status===429&&!interaction&&Number(cooldown)<=30)continue;
       if(member&&response.status===404&&body?.code===10007)return null;
+      if(form&&((response.status===403&&body?.code===50013)||(response.status===400&&body?.code===50035))){
+        throw Error("DISCORD_ATTACHMENT_REJECTED");
+      }
       requireThat(response.ok,"DISCORD_HTTP_"+response.status);
       if(response.status===204)return undefined;
       requireThat(body);
@@ -112,8 +117,12 @@ export async function preflight(api,c){
   validateConfig(c);
   const g=await guildAccess(api,await identity(api));
   checkGuild(g,c);
-  for(const key of Object.keys(suffixes))checkChannel(g,c,key,await api("/channels/"+c[key+"ChannelId"]));
-  return g;
+  let canAttachBadges=false;
+  for(const key of Object.keys(suffixes)){
+    const permissions=checkChannel(g,c,key,await api("/channels/"+c[key+"ChannelId"]));
+    if(key==="log")canAttachBadges=!!(permissions&attachFiles);
+  }
+  return {...g,canAttachBadges};
 }
 
 export async function discover(options){

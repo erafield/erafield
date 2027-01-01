@@ -1,7 +1,8 @@
 import {mkdir,open,readFile,rename,unlink} from "node:fs/promises";
 import {join,isAbsolute,resolve} from "node:path";
 import {randomUUID} from "node:crypto";
-import {checkChannel,checkGuild,fields,guildAccess,guildId,preflight,readHistory,requireThat,validId} from "./discord.mjs";
+import {attachFiles,checkChannel,checkGuild,fields,guildAccess,guildId,preflight,readHistory,requireThat,validId} from "./discord.mjs";
+import {badgePng,illustratedMessage} from "./badgeArtwork.mjs";
 
 const editorialTitles={
   feature:"Scenario featured",unfeature:"Scenario removed from Featured",
@@ -251,9 +252,22 @@ async function findPrior(ctx,channel,permissions,body){
     "DISCORD_HISTORY_GAP");
   return false;
 }
+async function postEvent(api,channel,event,body,permissions){
+  const post=data=>api("/channels/"+channel+"/messages",{method:"POST",data});
+  const png=permissions&attachFiles?badgePng(event):null;
+  if(png){
+    try{return await post(illustratedMessage(body,png));}
+    catch(error){
+      // Only a definitive rejection can retry as text. Ambiguous failures
+      // must use the existing pending-message recovery and the same nonce.
+      if(error.message!=="DISCORD_ATTACHMENT_REJECTED")throw error;
+    }
+  }
+  return post(body);
+}
 async function events(ctx){
   const {api,botId,state,config:c,query,commit,stats,dryRun}=ctx;
-  const page=await query({operation:"events",after:state.cursor,limit:25});
+  const page=await query({operation:"events",after:state.cursor,limit:25,badgeArt:true});
   requireThat(Array.isArray(page?.items)&&page.items.length<=25&&
     (page.next===null||page.items.length>0&&page.next===page.items.at(-1).id),"DISCORD_BAD_EVENTS");
   requireThat(!state.pending||state.pending.id===page.items[0]?.id,"DISCORD_OUTBOX_CHANGED");
@@ -268,7 +282,7 @@ async function events(ctx){
       if(state.pending&&await findPrior(ctx,channel,permissions,body))stats.recovered++;
       else{
         if(!state.pending){state.pending={id:event.id,since:Date.now()};await commit();}
-        const receipt=await api("/channels/"+channel+"/messages",{method:"POST",data:body});
+        const receipt=await postEvent(api,channel,event,body,permissions);
         requireThat(validId(receipt?.id)&&receipt.channel_id===channel&&receipt.author?.id===botId,
           "DISCORD_UNCONFIRMED_MESSAGE");
       }
@@ -287,9 +301,9 @@ export function worker({api,config,query,stateDir}){
     requireThat(!active.has(lock)&&typeof dryRun==="boolean","DISCORD_WORKER_BUSY");
     active.add(lock);
     try{
-      const {botId}=await preflight(api,config);
+      const {botId,canAttachBadges}=await preflight(api,config);
       const state=await load(path,binding(config,botId));
-      const stats={dryRun,added:0,removed:0,absent:0,changed:0,events:0,recovered:0,more:false,failures:0};
+      const stats={dryRun,canAttachBadges,added:0,removed:0,absent:0,changed:0,events:0,recovered:0,more:false,failures:0};
       const commit=async()=>{if(!dryRun)await save(stateDir,path,state);};
       const ctx={api,config,query,state,commit,stats,botId,dryRun};
       if(subject){

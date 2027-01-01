@@ -45,8 +45,13 @@ async function fixture(t){
   };
   const fetchImpl=async(url,o)=>{
     const path=new URL(url).pathname.replace(/^\/api\/v10/,"");
-    const {method}=o,data=o.body?JSON.parse(o.body):null;
-    f.calls.push({method,path,data,auth:!!o.headers.Authorization});
+    const form=o.body instanceof FormData?o.body:null;
+    const {method}=o,data=form?JSON.parse(form.get("payload_json")):o.body?JSON.parse(o.body):null;
+    f.calls.push({method,path,data,auth:!!o.headers.Authorization,...(form?{form}:{})});
+    if(form){
+      assert.equal(o.headers["Content-Type"],undefined);
+      if(f.rejectFile)return json({code:50013},403);
+    }
     assert.equal(o.redirect,"error");
     assert.equal(new URL(url).origin,"https://discord.com");
     if(path==="/gateway/bot")return json({url:"wss://gateway.discord.gg/",session_start_limit:{remaining:5}});
@@ -369,6 +374,77 @@ test("no Gateway identification or registration on invalid endpoint",async t=>{
   await assert.rejects(f.bot().start(),/GATEWAY_UNAVAILABLE/);
   assert.equal(f.socket,undefined);
   assert.equal(f.writes().length,0);
+});
+
+const icon="iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAJ0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAIB3A0BAAAGP8slRAAAAAElFTkSuQmCC";
+const badgeEvent=(n,action,extra={})=>({...event(n,"badge_"+action),caseId:null,category:"account",
+  badge:"custom_"+"a".repeat(32),badgeName:"Cartographer",badgeImage:icon,actorUsername:"Atlas",...extra});
+const enableFiles=f=>{f.channels[0].permission_overwrites[1].allow=String(1024+32768);};
+
+test("all seven log actions send the exact badge as a single attached thumbnail",async t=>{
+  const f=await fixture(t);enableFiles(f);
+  f.events=["create","edit","retire","restore","delete","award","revoke"].map((a,i)=>badgeEvent(i+1,a));
+  const result=await f.bot().runOnce();
+  assert.equal(result.canAttachBadges,true);
+  assert.equal(result.events,7);
+  assert.ok(f.queries.some(q=>q.operation==="events"&&q.badgeArt===true));
+  const uploads=f.calls.filter(c=>c.form);
+  assert.equal(uploads.length,7);
+  for(const [i,{path,form,data}] of uploads.entries()){
+    assert.equal(path,"/channels/"+config.logChannelId+"/messages");
+    assert.deepEqual([...form.keys()],["payload_json","files[0]"]);
+    assert.deepEqual(data.attachments,[{id:0,filename:"badge.png"}]);
+    assert.equal(data.embeds[0].thumbnail.url,"attachment://badge.png");
+    assert.deepEqual(data.allowed_mentions,{parse:[]});
+    assert.equal(data.nonce,"ef-"+(i+1));assert.equal(data.enforce_nonce,true);
+    assert.ok(!JSON.stringify(data).includes(icon));
+    const file=form.get("files[0]");
+    assert.equal(file.name,"badge.png");assert.equal(file.type,"image/png");
+    assert.equal(Buffer.from(await file.arrayBuffer()).toString("base64"),icon);
+  }
+  assert.equal((await f.bot().runOnce()).events,0);
+});
+
+test("stock badges use distinct game artwork until an administrator replaces it",async t=>{
+  const f=await fixture(t);enableFiles(f);
+  f.events=["developer","verified_designer","closed_beta_tester"].map((badge,i)=>
+    badgeEvent(i+1,"award",{badge,badgeImage:undefined}));
+  f.events.push(badgeEvent(4,"edit",{badge:"developer"}));
+  await f.bot().runOnce();
+  const pngs=await Promise.all(f.calls.filter(c=>c.form).map(async c=>
+    Buffer.from(await c.form.get("files[0]").arrayBuffer()).toString("base64")));
+  assert.equal(pngs.length,4);assert.equal(new Set(pngs).size,4);assert.equal(pngs[3],icon);
+});
+
+test("no files for reports, ordinary events, malformed icons or channels without Attach Files",async t=>{
+  const f=await fixture(t);
+  f.events=[badgeEvent(1,"award")];
+  assert.equal((await f.bot().runOnce()).canAttachBadges,false);
+  enableFiles(f);
+  const corrupt=Buffer.from(icon,"base64");corrupt[45]^=1;
+  for(const badgeImage of [undefined,"https://example.invalid/x.png",icon+" ","A".repeat(12292),corrupt.toString("base64")]){
+    f.events.push(badgeEvent(f.events.length+1,"edit",{badgeImage}));
+  }
+  for(const type of ["report","appeal","ban"])f.events.push({...event(f.events.length+1,type),
+    category:"account",badge:"developer",badgeImage:icon});
+  await f.bot().runOnce();
+  assert.equal(f.messages.length,f.events.length);
+  assert.ok(f.messages.every(m=>!m.attachments&&!m.embeds[0].thumbnail));
+  assert.ok(!JSON.stringify(f.messages).includes(icon));
+  assert.equal(f.calls.filter(c=>c.form).length,0);
+});
+
+test("a rejected upload falls back to one text log, a lost response recovers without reposting",async t=>{
+  const f=await fixture(t);enableFiles(f);f.rejectFile=true;
+  f.events=[badgeEvent(1,"create")];
+  await f.bot().runOnce();
+  assert.equal(f.messages.length,1);assert.equal(f.messages[0].attachments,undefined);
+  assert.equal(f.calls.filter(c=>c.form).length,1);
+  f.rejectFile=false;f.lose=true;f.events.push(badgeEvent(2,"edit"));
+  await assert.rejects(f.bot().runOnce(),/DISCORD_NETWORK/);
+  assert.equal((await f.bot().runOnce()).recovered,1);
+  assert.equal(f.messages.length,2);
+  assert.equal(f.calls.filter(c=>c.form).length,2);
 });
 
 test("custom badge activity keeps names inert and private profile labels follow display choices",()=>{

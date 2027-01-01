@@ -17,6 +17,7 @@ import {
   validatePoliticalGenerationProposal,
 } from "../../runtime/politicalWorldGeneration.js";
 import { canonicalPoliticalIssueKey, politicalIssuePrompt } from "../../runtime/politicalIssueRegistry.js";
+import { generatedRuleFields } from "../../runtime/politicalRuleCompletion.js";
 import { LEGISLATIVE_EXTRA_SEAT_FIELDS } from "../../runtime/politicalLegislature.js";
 import { normalizePoliticalActorEnvelope, stagedActorTool, validateStagedActorWire, compileStagedActorProposal, buildStagedPolityResolver } from "./politicalWorldV2/stagedActorContract.js";
 import { generatedPathOwns } from "./politicalWorldV2/historicalCorrectionStaging.js";
@@ -648,7 +649,7 @@ const allowedTopLevelFields = (needs) => {
 const allowedGovernmentFields = (needs) => {
   const set = new Set();
   if (needs.includes(POLITICAL_GENERATION_NEEDS.GOVERNING_STRUCTURE)) {
-    for (const key of ["form", "status", "headOfState", "headOfGovernment", "legislature", "legislatureSeats", "nextElection", ...LEGISLATIVE_EXTRA_SEAT_FIELDS]) set.add(key);
+    for (const key of ["form", "status", "headOfState", "headOfGovernment", "legislature", "legislatureSeats", "nextElection", ...Object.keys(generatedRuleFields), ...LEGISLATIVE_EXTRA_SEAT_FIELDS]) set.add(key);
   }
   if (needs.includes(POLITICAL_GENERATION_NEEDS.STRATEGIC_CONTEXT)) set.add("ideology");
   if (needs.includes(POLITICAL_GENERATION_NEEDS.REPRESENTATION_ENTITIES)) {
@@ -1252,7 +1253,7 @@ export const POLITICAL_WORLD_TEMPORAL_SENTINEL_TOOL = Object.freeze({
   }),
 });
 
-const HISTORICAL_GOVERNMENT_STRUCTURE_FIELDS = Object.freeze(["form", "status", "coalitionName", "legislature", "legislatureSeats", "nextElection", ...LEGISLATIVE_EXTRA_SEAT_FIELDS]);
+const HISTORICAL_GOVERNMENT_STRUCTURE_FIELDS = Object.freeze(["form", "status", "coalitionName", "legislature", "legislatureSeats", "nextElection", ...Object.keys(generatedRuleFields), ...LEGISLATIVE_EXTRA_SEAT_FIELDS]);
 const HISTORICAL_GOVERNMENT_FIELDS = Object.freeze([...HISTORICAL_GOVERNMENT_STRUCTURE_FIELDS, "headOfState", "headOfGovernment", "rulingPartyIds", "coalitionPartyIds", "ideology"]);
 const HISTORICAL_ENTITY_IDENTITY_FIELDS = Object.freeze(["id", "name", "shortName", "nameNative", "shortNameNative", "status", "kind", "leader", "founded", "role", "seats"]);
 
@@ -1365,7 +1366,7 @@ export const buildPoliticalWorldHistoricalVerificationPrompt = ({
     + `- If all generated temporal fields are admissible on the exact date, verdict=confirmed, correctionScopes=[], and correctedIdentityJson="".\n`
     + `- With verdict=corrected, issueKind says what kind of fault it is: temporal when a generated fact is wrong on the exact date, naming when only spelling, translation, demonym or a label differs (that is no correction: confirm instead), other for any other correction.\n`
     + `- If any generated field is temporally wrong, verdict=corrected. correctionScopes must list only the concrete temporal categories being changed. correctedIdentityJson must contain ONLY the generated field(s) that require correction; do not rewrite unrelated generated state. Runtime-derived behavioralDisposition/politicalPressures are always forbidden.\n`
-    + `- Scope meanings: officeholders = headOfState/headOfGovernment/leader; government_structure = government form/status/coalition identity, legislature, its capacity and next election schedule; political_system = politicalSystem type/representation; representation_roster = date-sensitive party/faction membership, governing references, leaders, founding, roles, seats, status, or kind; strategic_semantics = top-level goals/fears/ambitions; governing_semantics = government.ideology plus ideology/goals/priorities/foreign-policy/strategy semantics on already-generated party/powerBloc ids; perceptions = top-level perceptions; domestic_semantics = top-level domesticPressures. A display-only rename is not representation_roster correction.\n`
+    + `- Scope meanings: officeholders = headOfState/headOfGovernment/leader; government_structure = government form/status/coalition identity, legislature, its capacity, succession, confidence procedure, voting rules and next election schedule; political_system = politicalSystem type/representation; representation_roster = date-sensitive party/faction membership, governing references, leaders, founding, roles, seats, status, or kind; strategic_semantics = top-level goals/fears/ambitions; governing_semantics = government.ideology plus ideology/goals/priorities/foreign-policy/strategy semantics on already-generated party/powerBloc ids; perceptions = top-level perceptions; domestic_semantics = top-level domesticPressures. A display-only rename is not representation_roster correction.\n`
     + (foundation ? "- FOUNDATION REVIEW: Check the target-date chamber and actual sitting political forces, not merely the last election result. A wholly generated roster may be replaced for a concrete temporal error even without a representation-system change. Set replaceRepresentationEntities=true and return full canonical rows for every generated collection being replaced, explicit seats and generated-estimate support/influence objects, and consistent stable governing IDs. Preserve IDs of continuing entities. Do not copy seat shares into support or invent precise polls. Include explicit missing vacancies, independent seats or nextElection only if established and declare government_structure for those fields. Preserve authored state; never replace an authored roster. Do not return enrichment.\n"
       : `- If correcting politicalSystem.representation, include political_system AND representation_roster in correctionScopes, include the accurate representation entities, and set replaceRepresentationEntities=true so stale generated parties/powerBlocs can be replaced. Otherwise keep replaceRepresentationEntities=false.\n`)
     + `- Do not invent exact polling/support. Do not create events. Do not simulate anything after the start date.\n`
@@ -1433,7 +1434,7 @@ const temporalSentinelFactsForEntry = (entry) => {
     push("government.form", actorPatch.government.form);
     push("government.status", actorPatch.government.status);
     push("government.coalitionName", actorPatch.government.coalitionName);
-    for (const key of ["legislature", "legislatureSeats", "nextElection", ...LEGISLATIVE_EXTRA_SEAT_FIELDS]) push(`government.${key}`, actorPatch.government[key]);
+    for (const key of ["legislature", "legislatureSeats", "nextElection", ...Object.keys(generatedRuleFields), ...LEGISLATIVE_EXTRA_SEAT_FIELDS]) push(`government.${key}`, actorPatch.government[key]);
     push("government.headOfState", foundation ? actorPatch.government.headOfState : officeholderDisplayText(actorPatch.government.headOfState));
     push("government.headOfGovernment", foundation ? actorPatch.government.headOfGovernment : officeholderDisplayText(actorPatch.government.headOfGovernment));
     if (Array.isArray(actorPatch.government.rulingPartyIds) && actorPatch.government.rulingPartyIds.length) {

@@ -8218,6 +8218,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
         actions, playerCountry, players, claimContext:politicalClaimContext,
         nativeScheduledElections,
         admit:(politicalValidationWorld,event,options)=>settleGeneratedPoliticalEvent(politicalValidationWorld,event,options),
+        verifiedBeatId:authored?.id,
         authoredChanges:authored?scriptedImpactsOf(authored).polityChanges:[],
         scriptedNativeOutcomes,
       });

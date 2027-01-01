@@ -14,6 +14,7 @@ dialog.fp-dialog::backdrop{background:rgba(4,11,14,.78)}
 .fp-inspector p{margin:0;color:#b9c9c8}
 .fp-dialog .fp-inspector>.fs-primary{margin-top:auto}
 .fp-dialog .fs-gallery article{padding:.68rem}
+.fp-dialog .fs-community .fs-card-actions button{flex:1 1 auto;white-space:normal}
 .fp-dialog .fs-gallery .fs-flag-card{margin:0}
 .fp-dialog .fs-flag-card[aria-pressed=true]{border-color:var(--flag-gold)}
 .fp-dialog .fp-results>input{width:100%}

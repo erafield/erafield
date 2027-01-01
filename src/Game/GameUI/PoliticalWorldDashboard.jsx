@@ -2,6 +2,7 @@
 import React, { useId, useMemo, useRef, useState } from "react";
 import { compareGameDates,formatGameDateReadable } from "../../runtime/gameDates.js";
 import { uiString } from "../../runtime/translator.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { buildPoliticalDashboard, rankedParties, seatMargin } from "./politicalWorldDashboard.js";
 import { AssemblyArt, Emblem, BallotArt } from "./PoliticalArtwork.jsx";
@@ -144,7 +145,7 @@ function Masthead({identity={},world,polityKey,profile,date}){
   const capital=identity.capital || (!override && landmark?.city);
   return <header className="ef-pw-mast" data-warm={["sejm","saeima","orszaghaz"].includes(art.id)}>
     <div><small>{uiString("Politics")}</small>
-      <h2 data-no-translate>{identity.flag ? <img src={identity.flag} alt="" onError={identity.onFlagError}/> :
+      <h2 data-no-translate>{identity.flag ? <img src={bundledFlagUrl(identity.flag)} alt="" onError={identity.onFlagError}/> :
         identity.initials && <span>{identity.initials}</span>}{name}</h2>
       <div className="ef-pw-dateline">{capital&&<strong data-no-translate>{capital}</strong>}<time>{politicalDate(date)}</time></div>
     </div>

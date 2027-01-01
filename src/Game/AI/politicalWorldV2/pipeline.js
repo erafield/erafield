@@ -1,5 +1,6 @@
 /*! Open Historia Continuum — resumable Political World v2 orchestration */
 
+import { completeGeneratedRules } from "../../../runtime/politicalRuleCompletion.js";
 import { materializeScenarioCanon } from "../../../runtime/scenarioCanon.js";
 import { compareGameDates, isCanonicalGameDate } from "../../../runtime/gameDates.js";
 import { resolveScenarioHistoryAuthority } from "../../../runtime/scenarioHistoryAuthority.js";
@@ -444,7 +445,9 @@ export const applyPoliticalWorldV2Checkpoint = ({
     throw new Error("Political World v2 has not reached Canonical quality and cannot be applied yet.");
   }
   assertCheckpointMatchesScenario({ checkpoint, freshWorld, freshRoundZeroContext, scenarioId, scenarioDate });
-  const staged = checkpoint.stagedWorld || {};
+  const source = checkpoint.stagedWorld || {};
+  const staged = {...source,politicalActors:completeGeneratedRules(
+    freshWorld.politicalActors,source.politicalActors,scenarioDate,checkpoint.actorEvidencePolicy)};
   const materialized = materializeScenarioCanon(freshWorld, {
     canonContext: freshWorld?.canonContext ?? staged?.canonContext,
     politicalActors: staged.politicalActors,
@@ -521,7 +524,8 @@ export const applyCompletePoliticalWorldV2Work = ({
   }
   const materialized = materializeScenarioCanon(freshWorld, {
     canonContext: freshWorld?.canonContext ?? staged?.canonContext,
-    politicalActors,
+    politicalActors: completeGeneratedRules(freshWorld.politicalActors,politicalActors,
+      scenarioDate,checkpoint.actorEvidencePolicy,complete.polities),
     powerStatus,
     ...(complete.institutions ? { institutions: staged.institutions, agreements: staged.agreements } : {}),
   });

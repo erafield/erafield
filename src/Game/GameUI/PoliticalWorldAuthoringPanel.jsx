@@ -502,7 +502,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
                   </details>
                   <details style={sectionStyle}>
                     <summary style={{ cursor: "pointer", fontSize: "0.78rem", fontWeight: 850 }}>Institutions and succession</summary>
-                    <PoliticalRulesEditor {...{draft,edit}}/>
+                    <PoliticalRulesEditor owner={actorLabel(world,selectedKey)} {...{draft,edit,rows,flagFor}}/>
                   </details>
 
                   <details style={sectionStyle} data-politics-section={designer?"strategy":undefined} hidden={designer&&section!=="strategy"} open={designer?true:undefined}>

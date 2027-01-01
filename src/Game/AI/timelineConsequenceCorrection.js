@@ -32,6 +32,7 @@ export const resetPoliticalOutcomeAnnotations=(events,preflightRefusals)=>{
   for(const event of list(events)){
     if(!event)continue;
     delete event.orderClaimEvidence;
+    delete event.politicalScriptId;
     if(preflightRefusals?.has(event.id))event.politicalOutcomeIncomplete=true;
     else delete event.politicalOutcomeIncomplete;
   }

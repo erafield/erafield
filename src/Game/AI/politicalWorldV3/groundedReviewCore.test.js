@@ -131,6 +131,21 @@ test("legacy verifier-shaped sentinel response and partial fact attestation neve
   }
 });
 
+function removeAlignmentIds(options) {
+  for (const patch of [options.protectedPatch,options.proposal.actorPatch]) {
+    delete patch.government.rulingPartyIds;
+    delete patch.government.coalitionPartyIds;
+  }
+}
+
+test("explicit governing roles still identify the government when the ID lists are absent",async()=>{
+  const options=create();
+  removeAlignmentIds(options);
+  assert.ok(options.protectedPatch.parties.some(p=>p.role==="governing"));
+  const result=await reviewGroundedPoliticalDraftCore({...options,maxCalls:2,generatedAt:fixedNow,callModel:mock(options.polityKey)});
+  assert.equal(result.ready,true,JSON.stringify(result.errors));
+});
+
 test("invalid inputs, unauthorized dates, changed seed, missing metrics and incomplete enrichment spend no requests",async()=>{
   const edits=[
     [o=>o.historyAuthority.referenceAllowed=false,/explicit historical authority/],
@@ -143,7 +158,12 @@ test("invalid inputs, unauthorized dates, changed seed, missing metrics and inco
     [o=>delete o.proposal.actorPatch.parties[0].publicDescription,/incomplete/],
     [o=>{delete o.protectedPatch.parties[0].support;delete o.proposal.actorPatch.parties[0].support;},/baseline incomplete/],
     [o=>o.protectedPatch={},/baseline incomplete/],
-    [o=>{for(const p of [o.protectedPatch,o.proposal.actorPatch]) {delete p.government.rulingPartyIds;delete p.government.coalitionPartyIds;}},/requires governing alignment/],
+    [o=>{
+      removeAlignmentIds(o);
+      // The normalizer can recover party IDs from explicit roles as well.
+      for(const patch of [o.protectedPatch,o.proposal.actorPatch])
+        for(const party of patch.parties)if(["governing","coalition"].includes(party.role))delete party.role;
+    },/requires governing alignment/],
   ];
   for(const [edit,error] of edits){
     const options=create();edit(options);

@@ -3937,6 +3937,8 @@ export const normalizeEventEntry = (entry, index = 0) => {
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
     // Native admission evidence, not an AI-writable political record.
+    ...(typeof entry.politicalScriptId === "string" && entry.politicalScriptId.trim() &&
+      entry.politicalScriptId.length <= 256 ? {politicalScriptId:entry.politicalScriptId} : {}),
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
       ...(Array.isArray(entry.politicalOutcomes) ? { politicalOutcomes:normalizePoliticalOutcomes(entry.politicalOutcomes) } : {}),
     ...(entry.politicalOutcomeIncomplete === true && typeof entry.orderClaimEvidence?.polityKey === "string" &&

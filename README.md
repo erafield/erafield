@@ -131,7 +131,7 @@ A successful check does not by itself establish gameplay or release readiness.
 
 We welcome contributions from the team, whether they involve code, scenario design, art, writing or testing. Keep changes focused, explain what changed and why, identify third-party material and its licence, and include relevant test results and screenshots for interface changes.
 
-Coordinate changes with the maintainers before starting larger work. The existing upstream [`CLA.md`](CLA.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md) are retained for provenance; they do not establish an erafield copyright-assignment policy. Follow the team's agreed contribution process.
+Coordinate changes with the maintainers before starting larger work. See [Contributing to erafield](CONTRIBUTING.md) for repository-specific guidance. Visit [erafield.net](https://erafield.net/) to discover ways to participate.
 
 ## Our foundations
 

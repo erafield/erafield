@@ -48,7 +48,8 @@ export function selectPrTests(changed) {
  const additional=new Set([
   "src/Game/GameUI/browserSource.test.js",
   // These cross-cutting tests live outside the changed-file search roots.
-  "tests/communityAdministrationUI.test.mjs","tests/communityStaff.test.mjs","tests/communityDiscordBot.test.mjs"
+  "tests/communityAdministrationUI.test.mjs","tests/communityStaff.test.mjs","tests/communityDiscordBot.test.mjs",
+  "tests/badgeManagerUI.test.mjs"
  ]);
  for(const name of readdirSync(path.join(root,"community-services/browser")).sort()){
   if(name.endsWith(".test.mjs"))additional.add("community-services/browser/"+name);

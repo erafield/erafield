@@ -3,7 +3,8 @@ import {createPortal} from "react-dom";
 import {getCommunitySelf,StaffSetupPrompt} from "./StaffSetupPrompt.jsx";
 import {getNativeWorkshopPresentation, getWorkshopAccountScope} from "../../runtime/erafieldNativeWorkshopPresentation.js";
 import "./erafieldCommunityAdministration.css";
-import {BadgeStrip, CommunityBadge, Insignia, badgeNames, recognition} from "./ErafieldCommunityBadges.jsx";
+import {BadgeStrip, CommunityBadge, Insignia, badgeNames, badgeColors, BadgeCatalogueProvider, useBadgeCatalogue} from "./ErafieldCommunityBadges.jsx";
+import {ErafieldBadgeManager} from "./ErafieldBadgeManager.jsx";
 
 const Access = createContext(null);
 const staffRole = role => role === "administrator" || role === "moderator";
@@ -34,6 +35,7 @@ const actionNames = {
   uphold:"Uphold decision", reverse:"Reverse restriction", report:"Report", direct:"Direct removal",
   decide:"Report decision", reviewAppeal:"Appeal decision", sanctionReview:"Account appeal decision",
   feature:"Feature for 30 days", unfeature:"Remove from Featured", verify:"Verify this version", unverify:"Remove verification",
+  badgeManage:"Badge catalogue change", badgeBatch:"Badge assignments",
   badge:"Badge change", govern:"Account change", appeal:"Appeal", sanctionAppeal:"Account appeal"
 };
 const noticeNames = {
@@ -49,7 +51,7 @@ function useRead(call, payload) {
   const {account} = useContext(Access);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState(null);
-  const key = JSON.stringify(payload);
+  const key = payload == null ? null : JSON.stringify(payload);
   const current = result && result.key === key && result.call === call && result.refresh === refresh ? result : null;
   // Access checks temporarily close admission without changing the identity
   // of call. Wait for access instead of caching a local busy response.
@@ -152,7 +154,7 @@ export function CommunityAccess({controller, children, menuOpen = true}) {
     if (!available || !menuOpen || current) return;
     let active = true, timer;
     const check = async retry => {
-      const reply = await getCommunitySelf(request);
+      const reply = await getCommunitySelf(request,true);
       if (!active || serial.current !== revision) return;
       // Only a transient, read-only failure gets one delayed retry. Do not
       // grant access while waiting or retry a refusal or a mutation.
@@ -181,13 +183,22 @@ export function CommunityAccess({controller, children, menuOpen = true}) {
 
   // Preserve read callbacks for the same actor so a focus check does not
   // refetch every record, clear unsubmitted text or retry any write.
+  const dynamic = typeof self?.catalogRevision === "string";
+  const writing = useRef(0);
   const call = useCallback(async payload => {
     const live = admitted.current;
     if (live?.scope !== scope) return {ok:false,code:"busy"};
-    const reply = await live.request(payload);
+    if (payload.operation === "badgeArt" && writing.current) return {ok:false,code:"busy"};
+    if (dynamic && ["indicators","account","directory","selectBadges","audit"].includes(payload.operation)) {
+      payload = {...payload,badgeCatalog:true};
+    }
+    const write = !!payload.requestId;
+    if (write) writing.current++;
+    let reply;
+    try {reply = await live.request(payload);} finally {if (write) writing.current--;}
     if (live === admitted.current && ["SESSION_INVALID","session_invalid","session_changed","sign_in_required","COMMUNITY_FORBIDDEN"].includes(reply.code)) reload();
     return reply;
-  }, [scope,reload]);
+  }, [scope,reload,dynamic]);
   const awaySince = useRef(null);
   useLayoutEffect(() => {
     if (!available) return;
@@ -214,9 +225,14 @@ export function CommunityAccess({controller, children, menuOpen = true}) {
   }, [available,session,reload,menuOpen]);
   // Marker presentation is public. Reuse it across same-actor focus checks
   // and remounted cards, never for a permission decision.
-  const batch = useMemo(() => makeBatch(call), [call, self?.badgeRevision, self?.displayed?.join(",")]);
-  return <Access.Provider value={available || quiet ? {scope,authority,self,staff,account,call,batch,concealed} : null}>
-    {children}
+  const [change,refreshIndicators] = useState(0);
+  const badgesChanged = useCallback(() => {refreshIndicators(n => n+1);reload();},[reload]);
+  const markerVersion = JSON.stringify([change,self?.catalogRevision,self?.badgeRevision,self?.displayed]);
+  const batch = useMemo(() => ({markerVersion,subscribe:makeBatch(call)}), [call,markerVersion]);
+  return <Access.Provider value={available || quiet ? {scope,authority,self,staff,account,call,batch,concealed,badgesChanged} : null}>
+    <BadgeCatalogueProvider call={call} checking={account.busy} revision={self?.catalogRevision}>
+      {children}
+    </BadgeCatalogueProvider>
     <StaffSetupPrompt controller={controller} active={!!(menuOpen && available && !concealed && self?.staffSetup && !assured)}
       session={session} opening={openingSetup}/>
   </Access.Provider>;
@@ -262,7 +278,7 @@ export function CommunityIndicators({row}) {
   const id = row?.[field];
   const [value,setValue] = useState(null);
   useEffect(() => {
-    if (batch && id) return batch(field,id,item => setValue({batch,item}));
+    if (batch && id) return batch.subscribe(field,id,item => setValue({batch,item}));
   }, [batch,field,id]);
   if (!batch || value?.batch !== batch || value.item[field] !== id) return null;
   const {staffRole:role,displayed} = value.item;
@@ -278,7 +294,10 @@ export function CommunityLinks({section,select}) {
 }
 
 function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount}) {
-  const [badge,pickBadge] = useState(recognition[0]);
+  const catalog = useBadgeCatalogue(!!badgeAccount);
+  const available = catalog.items.filter(item => !item.retired || badgeAccount?.badges.includes(item.key));
+  const [picked,pickBadge] = useState(null);
+  const badge = picked ?? available[0]?.key;
   const [selected,choose] = useState(options?.[0]);
   const choice = badgeAccount ? (badgeAccount.badges.includes(badge) ? "revoke" : "award") : selected;
   const [rule,setRule] = useState("");
@@ -295,7 +314,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
   // Review only previews the draft. Every submission still requires
   // current access and an explicit confirmation after the check.
   const preview = !review && !report && !appeal;
-  const disabled = !valid || busy || (!preview && checking);
+  const disabled = !valid || busy || (!preview && checking) || (badgeAccount && !available.some(item => item.key === badge));
   function submit(e) {
     e.preventDefault();
     if (disabled) return;
@@ -313,10 +332,11 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
     {badgeAccount && <>
       <Title>Manage badges</Title>
       <div className="ef-badge-options">
-        {recognition.map(kind=><button type="button" className="ef-badge-choice" key={kind}
+        <ReadState read={catalog}/>
+        {available.map(({key:kind,name})=><button style={badgeColors(catalog.definitions.get(kind))} type="button" className="ef-badge-choice" key={kind}
           data-badge={kind} aria-pressed={kind===badge} disabled={busy || review}
           onClick={()=>{if (kind!==badge) {pickBadge(kind); setText("");}}}>
-          <Insignia kind={kind}/><span>{badgeNames[kind]}<small>
+          <Insignia kind={kind}/><span><bdi data-no-translate="">{name}</bdi><small>
             {badgeAccount.badges.includes(kind) ? "Revoke badge" : "Award badge"}
           </small></span>
         </button>)}
@@ -335,7 +355,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
         onChange={e => setText(e.target.value.replace(/[\p{Cc}]+/gu," "))}/>
     </label>
     {!report && !appeal && <p className="ef-caption">The reason may appear in the private staff log. Leave out personal details, reporter names and private evidence.</p>}
-    {review && <p role="status">Confirm this action? <strong>{label}{badgeAccount && " "+badgeNames[badge]}</strong></p>}
+    {review && <p role="status">Confirm this action? <strong>{label}{badgeAccount && <bdi data-no-translate="">{" "+catalog.definitions.get(badge)?.name}</bdi>}</strong></p>}
     {operation==="feature"&&<p>A placement needs a free slot for the full 30 days. Remove an existing pick first if all five slots are in use.</p>}
     {feedback}
     <div className="ef-community-actions">
@@ -450,15 +470,85 @@ function Case({item,operation,done}) {
   </article>;
 }
 
+const auditTypes = {
+  decide:["Reports","Report reviewed","Report ID"], direct:["Reports","Publication removed","Publication ID"],
+  reviewAppeal:["Appeals","Content appeal reviewed","Appeal ID"], sanctionReview:["Appeals","Account appeal reviewed","Appeal ID"],
+  govern:["Accounts","Account updated","Affected account ID"],
+  badge:["Badges","Badge assignment changed","Affected account ID"],
+  badgeBatch:["Badges","Badge assignments changed"], badgeManage:["Badges","Badge catalogue updated"],
+  feature:["Scenarios","Scenario featured","Scenario version ID"], unfeature:["Scenarios","Scenario removed from Featured","Scenario version ID"],
+  verify:["Scenarios","Scenario version verified","Scenario version ID"], unverify:["Scenarios","Verification removed","Scenario version ID"]
+};
+const auditActions = {
+  create:"Badge created", edit:"Badge edited", retire:"Badge retired", restore:"Badge restored", delete:"Badge deleted",
+  award:"Badge awarded", revoke:"Badge revoked", dismiss:"Report dismissed", remove:"Publication removed",
+  appoint_moderator:"Moderator appointed", revoke_moderator:"Moderator access revoked",
+  restrict_publishing:"Publishing restricted", lift_publishing:"Publishing restored", ban:"Account banned",
+  reverse:"Restriction reversed", uphold:"Decision upheld"
+};
+function auditTitle(item) {
+  if (item.operation === "reviewAppeal" && item.detailAction === "restore") return "Publication restored";
+  return auditActions[item.detailAction] || auditTypes[item.operation][1];
+}
+
 function AuditEntry({item}) {
-  return <article className="ef-panel ef-com-case">
-    <div className="ef-community-heading"><Title>{actionNames[item.operation] || item.operation}</Title>
-      <span className="ef-caption">{day(item.createdAt)}</span></div>
-    {item.reason && <Detail>{item.reason}</Detail>}
-    <dl><dt>Staff account</dt><dd data-no-translate="">{item.actorId}</dd>
-      <dt>Record</dt><dd data-no-translate="">{item.targetId}</dd>
-      <dt>Request</dt><dd data-no-translate="">{item.requestId}</dd></dl>
+  const [group,,target] = auditTypes[item.operation];
+  return <article className="ef-panel ef-com-case ef-audit-entry">
+    <header>
+      <span className="ef-audit-actor" data-no-translate="">{item.actorUsername || "Unknown staff member"}</span>
+      <h3 className="ef-section-title">{auditTitle(item)}</h3>
+      {item.subjectName && <bdi data-no-translate="">{item.subjectName}</bdi>}
+      <time dateTime={item.createdAt}>{day(item.createdAt)}</time>
+    </header>
+    <p className="ef-audit-reason"><strong>Reason</strong> {item.reason ? <bdi data-no-translate="">{item.reason}</bdi> : "No reason recorded"}</p>
+    <details>
+      <summary>Technical details</summary>
+      <dl>
+        <dt>Staff account ID</dt><dd data-no-translate="">{item.actorId}</dd>
+        {item.targetId && <><dt>{target || group}</dt><dd data-no-translate="">{item.targetId}</dd></>}
+        <dt>Request ID</dt><dd data-no-translate="">{item.requestId}</dd>
+      </dl>
+      <p className="ef-caption">The request ID identifies this submission, including any retries. Include it when reporting a problem.</p>
+    </details>
   </article>;
+}
+
+function ActivityLog() {
+  const {call} = useContext(Access);
+  const read = useRead(call,{operation:"audit"});
+  const [query,search] = useState("");
+  const [group,filter] = useState("");
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const items = read.value?.items || [];
+  const matches = items.filter(item => {
+    if (group && group !== auditTypes[item.operation][0]) return false;
+    const text = [item.actorUsername,item.subjectName,auditTitle(item),item.reason,
+      item.actorId,item.requestId,item.targetId].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+  return <section className="ef-com-list ef-audit">
+    <div className="ef-audit-controls">
+      <label>Search activity
+        <input type="search" className="ef-community-input" placeholder="Staff name, subject, reason or ID"
+          value={query} onChange={event => search(event.target.value)}/>
+      </label>
+      <label>Action
+        <select className="ef-community-input" value={group} onChange={event => filter(event.target.value)}>
+          <option value="">All actions</option>
+          {Array.from(new Set(Object.values(auditTypes).map(([name]) => name))).map(name =>
+            <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>
+      <Button disabled={read.busy} onClick={read.reload}>Refresh list</Button>
+    </div>
+    <ReadState read={read}/>
+    {read.value && <div className="ef-audit-count" aria-live="polite">
+      {items.length ? <span>Showing {matches.length} of {items.length} recent actions</span> : <span>No entries on this page.</span>}
+      {(query || group) && <Button onClick={() => {search("");filter("");}}>Clear filters</Button>}
+    </div>}
+    {read.value && !!items.length && !matches.length && <p>No recent activity matches these filters.</p>}
+    {matches.map(item => <AuditEntry key={item.actorId+"/"+item.requestId} item={item}/>)}
+  </section>;
 }
 
 function CaseList({operation}) {
@@ -476,14 +566,12 @@ function CaseList({operation}) {
     {saved && <p role="status">{operation === "notices" ? "Appeal submitted." : "Decision recorded."}</p>}
     <ReadState read={read}/>
     {items?.length === 0 && <p>No entries on this page.</p>}
-    {items?.map(item => operation === "audit"
-      ? <AuditEntry key={item.actorId+"/"+item.requestId} item={item}/>
-      : <Case key={item.reportId || item.decisionId || item.appealId} item={item} operation={operation} done={done}/>)}
+    {items?.map(item => <Case key={item.reportId || item.decisionId || item.appealId} item={item} operation={operation} done={done}/>)}
   </section>;
 }
 
 function AccountRecord({accountId,onRefresh}) {
-  const {call,self} = useContext(Access);
+  const {call,self,badgesChanged} = useContext(Access);
   const result = useRead(call,{operation:"account",accountId});
   const [mode,setMode] = useState(null);
   const account = result.value?.status === "disabled" ? null : result.value;
@@ -491,9 +579,9 @@ function AccountRecord({accountId,onRefresh}) {
     if (account) onRefresh?.(account);
   },[account,onRefresh]);
   const admin = self.role === "administrator";
+  const restricted = usePublishingRestriction(account?.until);
   const actions = [];
   if (account?.status === "active" && account.role === "player") {
-    const restricted = account.until && Date.parse(account.until) > Date.now();
     actions.push(restricted ? "lift_publishing" : "restrict_publishing");
     if (admin) {
       if (!restricted) actions.push("appoint_moderator");
@@ -502,8 +590,8 @@ function AccountRecord({accountId,onRefresh}) {
   }
   if (admin && account?.role === "moderator") actions.push("revoke_moderator");
   const awards = mode === "badge";
-  const done = () => {setMode("saved");result.reload();};
-  const canAward = admin && account?.status === "active";
+  const done = () => {setMode("saved");result.reload();if (awards) badgesChanged();};
+  const canAward = admin && account?.status === "active" && accountId !== self.accountId;
   return <section className="ef-panel ef-com-case ef-account-record">
     <ReadState read={result}/>
     {result.value && !account && <p role="status">No accounts match your search.</p>}
@@ -531,12 +619,29 @@ function AccountRecord({accountId,onRefresh}) {
   </section>;
 }
 
+// A restriction can expire while the directory is open. Update its label
+// and available actions locally, without polling or resetting the form.
+function usePublishingRestriction(until) {
+  const deadline = until ? Date.parse(until) : 0;
+  const subscribe = useCallback(notify => {
+    let timer;
+    function schedule() {
+      const left = deadline - Date.now();
+      if (left > 0) timer = setTimeout(schedule,Math.min(left,2147483647));
+      else notify();
+    }
+    if (deadline > 0) schedule();
+    return () => clearTimeout(timer);
+  },[deadline]);
+  return useSyncExternalStore(subscribe,() => deadline > Date.now(),() => false);
+}
+
 // Rows are a page-local summary. Opening a record always checks the latest
 // revisions, and saving refreshes just that account in its original position.
 function DirectoryRow({item,selected,onToggle}) {
   const [fresh,setFresh] = useState(null);
   const user = fresh || item;
-  const restricted = user.until && Date.parse(user.until) > Date.now();
+  const restricted = usePublishingRestriction(user.until);
   const status = user.status === "banned" ? "Banned" : user.status !== "active" ? "Disabled"
     : restricted ? "Publishing restricted" : "Active";
   return <li className="ef-user-row">
@@ -603,20 +708,26 @@ function Accounts() {
 }
 
 function Staff() {
+  const {self,staff,call,account,badgesChanged} = useContext(Access);
+  const manage = staff && self.role === "administrator" && typeof self.catalogRevision === "string";
   const [tab,select] = useState("queue");
   return <>
     <h2 className="ef-heading">Community moderation</h2>
     <nav className="ef-community-actions ef-community-nav" aria-label="Staff tools">
-      {[["queue","Reports"],["appeals","Content appeals"],["sanctionQueue","Account appeals"],["account","Accounts"],["audit","Activity log"]]
+      {[["queue","Reports"],["appeals","Content appeals"],["sanctionQueue","Account appeals"],["account","Accounts"],...(manage ? [["badges","Badges"]] : []),["audit","Activity log"]]
         .map(([key,title]) => <Button key={key} aria-pressed={tab===key} onClick={() => select(key)}>{title}</Button>)}
     </nav>
-    {tab === "account" ? <Accounts/> : <CaseList key={tab} operation={tab}/>}
+    {tab === "badges" && manage
+      ? <ErafieldBadgeManager self={self} call={call} checking={account.busy} useRead={useRead} useWrite={useWrite}
+          ReadState={ReadState} onChanged={badgesChanged}/>
+      : tab === "account" ? <Accounts/> : tab === "audit" ? <ActivityLog/> : <CaseList key={tab} operation={tab === "badges" ? "queue" : tab}/>}
   </>;
 }
 
 function BadgeChoice() {
   const {self,account} = useContext(Access);
-  const earned = recognition.filter(kind=>self.badges.includes(kind));
+  const catalog = useBadgeCatalogue(self.badges.length > 0);
+  const earned = catalog.items.map(item => item.key).filter(kind=>self.badges.includes(kind));
   const [selected,select] = useState(self.displayed);
   const visible = earned.filter(kind=>selected.includes(kind));
   const dirty = earned.some(kind=>selected.includes(kind)!==self.displayed.includes(kind));
@@ -628,11 +739,13 @@ function BadgeChoice() {
         <Insignia kind={self.role}/><span>{badgeNames[self.role]}<small>Shown with your staff role</small></span>
       </div>
     </div>}
-    {earned.length ? <>
+    {self.badges.length > 0 && (catalog.busy || catalog.error) ? <ReadState read={catalog}/> : earned.length ? <>
       <p>Choose which badges appear beside your name on your profile, worlds, flags, packs and reviews.</p>
       <div className="ef-badge-options">
-        {earned.map(kind=><label className="ef-badge-choice" key={kind} data-badge={kind}>
-          <Insignia kind={kind}/><span>{badgeNames[kind]}</span>
+        {earned.map(kind=><label className="ef-badge-choice" key={kind} data-badge={kind} style={badgeColors(catalog.definitions.get(kind))}>
+          <Insignia kind={kind}/><span data-no-translate="" dir="auto">{catalog.definitions.get(kind).name}
+            {catalog.definitions.get(kind).description && <small>{catalog.definitions.get(kind).description}</small>}
+          </span>
           <input type="checkbox" checked={selected.includes(kind)} disabled={busy}
             onChange={e=>select(e.target.checked ? [...selected,kind] : selected.filter(item=>item!==kind))}/>
         </label>)}
@@ -640,7 +753,7 @@ function BadgeChoice() {
       {(visible.length>0 || staffRole(self.role)) && <>
         <span className="ef-caption">Beside your name</span><BadgeStrip role={self.role} displayed={visible}/>
       </>}
-      <Button disabled={busy || checking || !dirty} onClick={() => send({operation:"selectBadges",
+      <Button disabled={busy || checking || !dirty || earned.length !== self.badges.length} onClick={() => send({operation:"selectBadges",
         revision:self.badgeRevision,badges:visible})}>Save display choice</Button>
       {feedback}
     </> : !staffRole(self.role) && <p>You have no badges to display.</p>}

@@ -61,7 +61,7 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  let identity;
  if(doc.schema==="erafield-windows-build/2"){
   identity=doc.identity;
-  permitted(doc.admissionSha256==="fd63618b0b138a595da1d663cc8acd26d33df723a1fe244bbf7ed6f6d8433ec7","admission");
+  permitted(doc.admissionSha256==="04ea60bba1f75d37d1c556df82fa7aa65018c0a5dc5c3410d60e503669e90e77","admission");
  }else if(doc.schema==="erafield-release-delivery/2"){
   identity=doc.desktop.identity;
   permitted(doc.channel==="beta"&&doc.web===null&&doc.sourceCommit===claims.sha&&doc.gameVersion===identity.gameVersion,"manifest");

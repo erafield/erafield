@@ -67,6 +67,17 @@ const NEW_UPDATES = [
     }],
   },
   {
+    id: "2027-01-community-badge-manager", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Community badges and staff activity",
+      items: [
+        "Open Account to choose which of your badges appear beside your name.",
+        "Administrators can create badges, upload artwork and manage who has each badge under Community > Staff > Badges.",
+        "Staff can search the activity log by username, subject or reason and filter by action.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-military-ratings", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Military ratings in the World Designer",

@@ -154,6 +154,28 @@ test('disabled service and mismatched or private replies fail closed', async t =
   assert.equal((await f.call({ operation: 'indicators', revisionIds: [id()] })).ok, false);
 });
 
+test('browser badge catalog reads omit holder counts and batch writes require current MFA', async t => {
+  const f = await fixture(t);
+  const badge = 'custom_' + id().replaceAll('-', '');
+  const entry = { key: badge, name: 'Contributor', description: '', priority: 10, color: '#bca874',
+    retired: false, revision: '2', artId: id() };
+  const catalog = { operation: 'badgeCatalog', manage: false };
+  const batch = { operation: 'badgeBatch', badge, revision: entry.revision, requestId: id(),
+    action: 'award', accountIds: [id(), id()], reason: 'Scenario contributions' };
+  const receipt = { eventId: id() };
+  f.respond(p => p.operation === 'badgeBatch' ? receipt :
+    { items: [p.manage ? { ...entry, holders: 2 } : entry], revision: '3' });
+  assert.deepEqual(await f.call(catalog), { ok: true, value: { items: [entry], revision: '3' } });
+  assert.equal((await f.call({ ...catalog, manage: true })).value.items[0].holders, 2);
+  assert.deepEqual(await f.call(batch), { ok: true, value: receipt });
+  assert.deepEqual(f.database.at(-1).payload, batch);
+  f.loseMfa();
+  assert.deepEqual(await f.call({ ...batch, requestId: id() }), { ok: false, code: 'COMMUNITY_FORBIDDEN' });
+  assert.deepEqual(await f.call({ ...catalog, manage: true }), { ok: false, code: 'COMMUNITY_FORBIDDEN' });
+  assert.equal(f.database.length, 3);
+  assert.ok(f.observations.every(value => value === 'no-store'));
+});
+
 test('directory search stays on the authenticated no-store browser route and rejects private fields', async t => {
   const f = await fixture(t);
   const page = { items: [{ accountId: id(), username: 'Match_Player', role: 'player', status: 'active',

@@ -1,4 +1,4 @@
-import {badgeTitles} from "./worker.mjs";
+import {displayedBadgeLabels} from "./worker.mjs";
 import {guildId,requireThat,validId} from "./discord.mjs";
 
 const descriptions={
@@ -48,7 +48,7 @@ async function answer({query,run},name,discordId){
   if(!profile)return unlinked;
   if(name==="verify")return "Your Discord account is linked to erafield.";
   if(name==="badges"){
-    const labels=Object.keys(badgeTitles).filter(k=>Array.isArray(profile.displayed)&&profile.displayed.includes(k)).map(k=>badgeTitles[k]);
+    const labels=displayedBadgeLabels(profile);
     if(profile.staffRole==="administrator")labels.unshift("Administrator");
     else if(profile.staffRole==="moderator")labels.unshift("Moderator");
     return labels.length?"Displayed badges: "+labels.join(", ")+".":"No badges displayed.";

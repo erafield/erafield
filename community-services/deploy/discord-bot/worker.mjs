@@ -14,7 +14,9 @@ const titles={
   appoint_moderator:"Moderator appointed",revoke_moderator:"Moderator access revoked",
   appoint_administrator:"Administrator appointed",revoke_administrator:"Administrator access revoked",
   restrict_publishing:"Publishing restricted",lift_publishing:"Publishing restored",ban:"Account banned",
-  badge_award:"Closed Beta Tester awarded",badge_revoke:"Closed Beta Tester revoked"
+  badge_award:"Closed Beta Tester awarded",badge_revoke:"Closed Beta Tester revoked",
+  badge_create:"Badge created",badge_edit:"Badge edited",badge_retire:"Badge retired",
+  badge_restore:"Badge restored",badge_delete:"Badge deleted"
 };
 export const badgeTitles=Object.freeze({
   developer:"Developer",verified_designer:"Verified Designer",closed_beta_tester:"Closed Beta Tester"
@@ -79,6 +81,26 @@ function reportFields(kind,details){
   return fields;
 }
 
+const customBadge=key=>typeof key==="string"&&/^custom_[0-9a-f]{32}$/.test(key);
+function badgeLabel(name){
+  return typeof name==="string"&&Array.from(name).length<=40?inertText(name):"";
+}
+
+export function displayedBadgeLabels(profile){
+  const displayed=Array.isArray(profile.displayed)?profile.displayed:[];
+  if(!profile.badgeNames)return Object.keys(badgeTitles).filter(k=>displayed.includes(k)).map(k=>badgeTitles[k]);
+  const labels=[];
+  let length=0;
+  for(const key of new Set(displayed)){
+    if(typeof key!=="string"||(!customBadge(key)&&!Object.hasOwn(badgeTitles,key)))continue;
+    const label=badgeLabel(profile.badgeNames[key])||badgeTitles[key];
+    if(!label)continue;
+    if((length+=label.length+2)>1920){labels.push("…");break;}
+    labels.push(label);
+  }
+  return labels;
+}
+
 export function renderEvent(event){
   const {type,channel,category,createdAt,caseId,id}=event;
   const report=type==="report"||type==="appeal";
@@ -89,18 +111,26 @@ export function renderEvent(event){
   const editorial=Object.hasOwn(editorialTitles,type);
   if(editorial)requireThat(category==="scenario"&&uuid(caseId),"DISCORD_BAD_EVENT");
   let title=titles[type];
-  if((type==="badge_award"||type==="badge_revoke")&&event.badge!=null){
-    requireThat(typeof event.badge==="string"&&Object.hasOwn(badgeTitles,event.badge),"DISCORD_BAD_EVENT");
-    title=badgeTitles[event.badge]+(type==="badge_award"?" awarded":" revoked");
+  const assignment=type==="badge_award"||type==="badge_revoke";
+  const catalog=type.startsWith("badge_")&&!assignment;
+  let badge="";
+  if(catalog||(assignment&&event.badge!=null)){
+    requireThat(typeof event.badge==="string"&&(customBadge(event.badge)||Object.hasOwn(badgeTitles,event.badge)),"DISCORD_BAD_EVENT");
+    if(catalog||event.badgeName!=null||customBadge(event.badge)){
+      requireThat(category==="account","DISCORD_BAD_EVENT");
+      badge=badgeLabel(event.badgeName)||badgeTitles[event.badge]||"Custom badge";
+    }
+    if(assignment)title=(badge?"Badge":badgeTitles[event.badge])+(type==="badge_award"?" awarded":" revoked");
   }
   const manual=type==="appoint_administrator"||type==="revoke_administrator";
   const fields=type==="report"&&category!=="account"&&caseId?reportFields(category,event.reportDetails):[];
-  const target=!report&&safeName(event.targetUsername);
+  const target=!report&&!catalog&&safeName(event.targetUsername);
   // Public, user-supplied names are inert text, never markdown or mentions.
   const scenario=editorial&&typeof event.scenarioTitle==="string"&&
     Number.isSafeInteger(event.scenarioOrdinal)&&event.scenarioOrdinal>0
     ?Array.from(event.scenarioTitle.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ").replace(/[`@<>]/g," ").replace(/\s+/g," ").trim()).slice(0,160).join(""):"";
   if(fields.length)title="New "+categories[category].toLowerCase()+" report";
+  else if(badge)fields.push({name:"Badge",value:badge,inline:true});
   else if(scenario)fields.push({name:"Scenario",value:"`"+scenario+"`",inline:true});
   else if(!target||category!=="account")fields.push({name:"Subject",value:categories[category],inline:true});
   if(target)fields.push({name:category==="account"?"Account":category==="review"?"Author":"Creator",

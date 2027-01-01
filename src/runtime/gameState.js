@@ -126,6 +126,7 @@ import {
   normalizePoliticalActors,
   POLITICAL_ACTORS_SCHEMA_VERSION,
 } from "./politicalActors.js";
+import { normalizedPoliticalNarrative } from "./politicalNarrative.js";
 import { normalizePoliticalRecords, normalizePoliticalOutcomes } from "./politicalDecisionRecords.js";
 import { normalizeElectionCalendar } from "./politicalElectionCalendar.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
@@ -671,6 +672,9 @@ export const normalizeActionEntry = (entry, index = 0) => {
     ...(unitRevert ? { unitRevert } : {}),
     // The round a skip carried the order out in (AI/playerFocus.js settleOrders).
     ...(Number.isInteger(entry.resolvedRound) ? { resolvedRound: entry.resolvedRound } : {}),
+    // A report may close the order without an implemented policy.
+    ...(entry.status === "resolved" && entry.resolution === "unverified" &&
+      Number.isInteger(entry.resolvedRound) ? { resolution: "unverified" } : {}),
     // Carried over unanswered from the last time skip (AI/playerFocus.js
     // settleOrders): the next skip answers it first.
     ...(entry.overdue === true ? { overdue: true } : {}),
@@ -3947,6 +3951,7 @@ export const normalizeEventEntry = (entry, index = 0) => {
     ...(typeof entry.politicalScriptId === "string" && entry.politicalScriptId.trim() &&
       entry.politicalScriptId.length <= 256 ? {politicalScriptId:entry.politicalScriptId} : {}),
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
+    ...normalizedPoliticalNarrative(entry),
       ...(Array.isArray(entry.politicalOutcomes) ? { politicalOutcomes:normalizePoliticalOutcomes(entry.politicalOutcomes) } : {}),
     ...(entry.politicalOutcomeIncomplete === true && typeof entry.orderClaimEvidence?.polityKey === "string" &&
       Array.isArray(entry.orderClaimEvidence.actionIds) ? {orderClaimEvidence:{

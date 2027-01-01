@@ -4,7 +4,9 @@ import { compareGameDates,formatGameDateReadable } from "../../runtime/gameDates
 import { uiString } from "../../runtime/translator.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import AtlasIcon from "./AtlasIcon.jsx";
-import { buildPoliticalDashboard, rankedParties, seatMargin } from "./politicalWorldDashboard.js";
+import { showEventOnTimeline } from "./turnReveal.js";
+import { politicalOrderExplanation, politicalOrderLabel } from "../AI/politicalReportStatus.js";
+import { buildPoliticalDashboard, isUnconfirmedReport, rankedParties, seatMargin } from "./politicalWorldDashboard.js";
 import { AssemblyArt, Emblem, BallotArt } from "./PoliticalArtwork.jsx";
 import { chooseArchitecture, landmarks } from "../../runtime/politicalArchitecture.js";
 import { visiblePoliticalArtwork } from "../../runtime/politicalKnowledge.js";
@@ -22,6 +24,7 @@ const kinds = {
   succession: "Succession", "party-policy": "Party platform", party: "Party organisation",
   support: "Public support", reaction: "Public response", campaign: "Campaign",
   confidence: "Confidence vote", formation: "Government formation", legacy: "Political change",
+  strategy: "National strategy", calendar: "Election schedule",
 };
 const contests = {
   legislative: "Legislative election", "head-of-state": "Head of state election",
@@ -65,15 +68,25 @@ function Group({ title, children }) {
 }
 
 function route(row, own) {
+  const outcome = politicalOrderExplanation(row.status);
+  if (outcome) return outcome;
+  const kind = row.category || row.kind;
   if (row.accession) return uiString("The winner is known. The transfer of office still needs confirmation.");
   if (row.districtRunoff) return uiString("{{count}} districts go to a runoff on {{date}}. The outgoing chamber remains in place.",
     {count:row.districtRunoff.count,date:dateLabel(row.districtRunoff.date)});
   if (row.runoff) return uiString("A runoff is needed before a winner can be named.");
-  if (row.kind === "decision" && own) return uiString("The measure is unconfirmed. Check the original order in Actions before issuing another.");
-  if (row.kind === "election") return uiString("The result is incomplete. Wait for the remaining returns before treating it as final.");
-  if (row.kind === "government" || row.kind === "coalition") return uiString("No new cabinet has been confirmed. The last recorded government still stands.");
-  if (row.kind === "leadership" || row.kind === "succession") return uiString("The change of office is unconfirmed. Check the current officeholders in Government.");
-  if (row.kind === "party-policy") return uiString("The party has no confirmed change of platform. Any separate government measure still stands.");
+  if (kind === "decision" && own) {
+    if (row.issue === "authority") return uiString("The report did not establish who authorised this measure.");
+    if (row.issue === "order") return uiString("The reported measure could not be matched to your order.");
+    if (row.issue === "terms") return uiString("The report did not establish the terms of this measure.");
+    return uiString("Check Actions to see how far your order progressed. The measure remains unconfirmed.");
+  }
+  if (kind === "strategy") return uiString("The report did not establish a change in national priorities.");
+  if (kind === "calendar") return uiString("The report did not confirm a new election date.");
+  if (kind === "election") return uiString("The result is incomplete. Wait for the remaining returns before treating it as final.");
+  if (kind === "government" || kind === "coalition") return uiString("No new cabinet has been confirmed. The last recorded government still stands.");
+  if (kind === "leadership" || kind === "succession") return uiString("The change of office is unconfirmed. Check the current officeholders in Government.");
+  if (kind === "party-policy") return uiString("The party has no confirmed change of platform. Any separate government measure still stands.");
   return uiString("This change awaits confirmation. No repeat order is needed.");
 }
 
@@ -105,13 +118,14 @@ function RecordList({ rows, own, recent = false }) {
         <div className="ef-pw-stamp" aria-hidden="true"><AtlasIcon name={item.kind==="election" ? "calendar" :
           item.kind==="reaction" ? "social" : item.kind==="decision" ? "book" : "institutions"}/></div>
         <div className="ef-pw-meta"><time>{dateLabel(item.date)}</time>
-          <strong>{item.kind==="archive" ? uiString("Before the campaign") : item.status === "confirmed" ? "Confirmed" : item.status === "partial" ? "Partial" : "Pending"}</strong>
+          <strong>{item.kind==="archive" ? uiString("Before the campaign") : item.status === "confirmed" ? "Confirmed" : item.status === "partial" ? "Partial" : politicalOrderLabel(item.status) || uiString("Unconfirmed")}</strong>
         </div>
         <div className="ef-pw-name">
           {item.scope === "local" && <span>Local · </span>}
           {item.scope === "regional" && <span>Regional · </span>}
           {item.subject && ["decision","archive"].includes(item.kind) ? <span data-no-translate>{item.subject}</span> :
-            <>{label(contests, item.contest) || label(kinds, item.kind)}
+            <>{item.status === "contact-unverified" ? uiString("Request for contact") :
+              label(contests, item.contest) || label(kinds, item.category || item.kind)}
               {item.subject && <> · <span data-no-translate>{item.subject}</span></>}</>}
           {item.percent != null && <> · {item.percent}%</>}
         </div>
@@ -125,6 +139,9 @@ function RecordList({ rows, own, recent = false }) {
         {item.detail && <p>{item.stance && <strong>{stance(item.stance)} · </strong>}{item.detail}</p>}
         {typeof item.passed === "boolean" && <p>{item.passed ? "Motion passed" : "Motion defeated"}</p>}
         {item.status !== "confirmed" && <p>{route(item, own)}</p>}
+        {item.reportId && <button type="button" className="ef-pw-more" onClick={()=>showEventOnTimeline(item.reportId)}>
+          {uiString("Read the report")}
+        </button>}
         {item.returns?.length > 0 && <><ElectionBars item={item}/><ReturnTable item={item}/></>}
         {item.explanation?.length > 0 && <details className="ef-pw-returns ef-pw-explanation">
           <summary>{uiString("Why this result?")}</summary>
@@ -445,7 +462,9 @@ export default function PoliticalWorldDashboard({
   const active = view.sections.includes(selection) ? selection : "government";
   const panel = useId();
   const programme = view.history.filter(row => row.kind === "decision" && row.status === "confirmed");
-  const history=useMemo(()=>view.history.concat(view.archive).sort((a,b)=>compareGameDates(b.date,a.date)),[view]);
+  const history=useMemo(()=>view.history.filter(row=>!isUnconfirmedReport(row))
+    .concat(view.archive).sort((a,b)=>compareGameDates(b.date,a.date)),[view]);
+  const onlyOpen = openOnly && view.pending.length > 0;
   return <div ref={root} className="oh-country-politics-page ef-pw" data-sections={view.sections.length}>
     <Masthead {...{identity,world,polityKey,profile,date}}/>
     <nav aria-label="Political World">{view.sections.map(key => <button key={key} type="button"
@@ -483,8 +502,12 @@ export default function PoliticalWorldDashboard({
         {history.length>1&&<div className="ef-pw-meta">{uiString("Newest first")}</div>}
         {view.pending.length > 0 && <button type="button" className="ef-pw-more" aria-pressed={openOnly}
           onClick={() => setOpenOnly(value => !value)}>{openOnly ? "Show all records" : "Only unresolved matters"}</button>}
-        {history.length ? <RecordList key={openOnly} rows={openOnly && view.pending.length ? view.pending : history} own={view.own}/>
-          : <Quiet icon="book">{uiString("No political changes have been recorded yet.")}</Quiet>}
+        {!onlyOpen && view.unconfirmed.length > 0 && <details className="ef-pw-returns">
+          <summary>{uiString("Unconfirmed reports ({{count}})", {count:view.unconfirmed.length})}</summary>
+          <RecordList rows={view.unconfirmed} own={view.own}/>
+        </details>}
+        {history.length ? <RecordList key={onlyOpen} rows={onlyOpen ? view.pending : history} own={view.own}/>
+          : !view.unconfirmed.length && <Quiet icon="book">{uiString("No political changes have been recorded yet.")}</Quiet>}
         <Action icon="government" run={()=>choose("government")}>{uiString("Return to the current government")}</Action>
       </Group>}
     </div>

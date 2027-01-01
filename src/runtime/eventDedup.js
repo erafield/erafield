@@ -29,8 +29,18 @@ export const eventContentKey = (event) =>
 // their distinct native outcomes, while still dropping a replay with a new
 // event id. Never use speculative prose or generated proposal ids for this.
 function politicalEvidenceKey(event) {
-  if (!event?.politicalOutcomes?.length || !Array.isArray(event.politicalOutcomes)) return "";
-  return "\u0000" + stableSerialize(event.politicalOutcomes.map(row => ({
+  // A pair of independently mandated orders may acquire the same safe
+  // headline on the same day. Distinguish only the bound player reference,
+  // never provider prose, temporary event IDs or speculative article text.
+  const agency = event?.agency, ids = event?.impacts?.actionIds;
+  const mandate = event?.politicalOutcomeIncomplete === true && event.kind === "player" &&
+    event.playerRelated === true && agency?.authority === "player-order" &&
+    agency.principal && agency.principal === agency.sovereignPolity &&
+    Array.isArray(ids) && ids.length === 1 && typeof ids[0] === "string" &&
+    ids[0] && ids[0] === agency.authorityRef
+    ? "\u0000order:" + stableSerialize([agency.principal,ids[0]]) : "";
+  if (!event?.politicalOutcomes?.length || !Array.isArray(event.politicalOutcomes)) return mandate;
+  return mandate + "\u0000" + stableSerialize(event.politicalOutcomes.map(row => ({
     kind:row.kind, polity:row.polityKey, status:row.status, actionId:row.actionId,
     subject:row.kind === "election" ? row.id : undefined,
     evidence:row.result, reason:row.reason,
@@ -69,10 +79,23 @@ export const eventCanonicalKey = (event) => {
 // Keep only the generated events that are NOT a restatement of an event already in
 // `baseEvents` (the pre-turn log) or of an earlier event in the same batch.
 export const dedupeGeneratedEvents = (baseEvents, generatedEvents, { keyOf = eventContentKey } = {}) => {
-  const seen = new Set((Array.isArray(baseEvents) ? baseEvents : []).map((event) => keyOf(event)));
+  // Redaction can give unrelated news stories identical fallback text.
+  // Distinguish the originals when retaining news only. Never let a change
+  // of wording replay a native effect or create a different action binding.
+  const keyForLog = event => {
+    const key = keyOf(event);
+    if (!event?.politicalNarrative || event.agency || event.warId || event.orderClaimEvidence ||
+        event.politicalOutcomes?.some(row => row.status !== "pending") ||
+        Object.values(event.impacts ?? {}).some(value => Array.isArray(value) ? value.length : value)) return key;
+    const story = event.politicalNarrative;
+    if (event.politicalOutcomeIncomplete !== true || story.date !== event.date ||
+        typeof story.title !== "string" || typeof story.description !== "string") return key;
+    return key + "\u0000article:" + stableSerialize([story.title,story.description,story.quote?.text]);
+  };
+  const seen = new Set((Array.isArray(baseEvents) ? baseEvents : []).map(keyForLog));
   const fresh = [];
   for (const event of Array.isArray(generatedEvents) ? generatedEvents : []) {
-    const key = keyOf(event);
+    const key = keyForLog(event);
     if (seen.has(key)) continue;
     seen.add(key);
     fresh.push(event);

@@ -150,7 +150,7 @@ import {
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 import {POLITICAL_CLAIM_WIRE_EFFECTS} from "./politicalClaimWire.js";
-import { advancePoliticalTurn, bindPoliticalProof, finalizePoliticalReports, settlePoliticalTurnEvent, verifyPoliticalProof } from "./politicalTurn.js";
+import { advancePoliticalTurn, bindPoliticalProof, finalizePoliticalReports, recordUnverifiedOrders, settlePoliticalTurnEvent, verifyPoliticalProof } from "./politicalTurn.js";
 import { executeElectionRequest, refreshElectionSummary, runElectionResolutionPass } from "./electionResolutionPass.js";
 import { POLITICAL_PROPOSAL_GUIDANCE, politicalQuestions } from "./politicalOutcomeWire.js";
 import {annotateOrderClaim,orderDiagnostics} from "./orderOutcomes.js";
@@ -8219,7 +8219,7 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
     if(gracefulTimeline){
       const authored=scriptedBeats.find(beat=>beatIsWritten(beat,[event]));
       const settled=settlePoliticalTurnEvent(politicalValidationWorld,event,{
-        actions, playerCountry, players, claimContext:politicalClaimContext,
+        actions, playerCountry, players, claimContext:politicalClaimContext, reportOrderOutcomes:true,
         nativeScheduledElections,
         admit:(politicalValidationWorld,event,options)=>settleGeneratedPoliticalEvent(politicalValidationWorld,event,options),
         verifiedBeatId:authored?.id,
@@ -9667,8 +9667,13 @@ const applySimulationResult = async ({
   // vanished. Only when the skip resolved the queue at all: a scene or a check
   // that leaves the orders planned has not answered them.
   let nextActions = result.clearActions
-    ? settleActorActions(normalizeActions(baseActions), freshEvents, baseGame, baseWorld, { round: nextGame.round, game: baseGame, world: baseWorld })
+    ? settleActorActions(normalizeActions(baseActions), freshEvents, baseGame, baseWorld, {
+        round: nextGame.round, game: baseGame, world: baseWorld, throughDate: nextGame.gameDate,
+        closeReportedOrders: !result.holdOnPlayerFailures,
+      })
     : normalizeActions(baseActions);
+  if (result.clearActions && !result.holdOnPlayerFailures)
+    recordUnverifiedOrders(freshEvents,nextActions,nextGame.round);
   // An order the skip narrated but never CITED stays queued, because nothing in
   // the answer says it was carried out. The model is told at the top of its next
   // turn, where the same orders are listed as overdue — a model that forgets

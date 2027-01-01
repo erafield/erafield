@@ -1,7 +1,9 @@
 // Only native admission creates outcomes. A programme is a fact of adoption,
 // never an instruction to spend money, change a party or exercise another power.
+import { readCompositionValue } from "../../server/statComposition.js";
 import { isPublicPoliticalEvidence } from "./politicalVisibility.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
+import { STAT_INDEX_KEY_PATTERN, validNativeReading } from "./statIndexDefinitions.js";
 import { eventAgencyStructureReason } from "./eventAgency.js";
 import { isDissolvedPolity } from "./ownerNames.js";
 
@@ -23,15 +25,21 @@ function civilDecision(value) {
     token(value.name, 160) && value.name.length >= 2 && /[\p{L}\p{N}]/u.test(value.name);
 }
 
+function publicRecord(value) {
+  return isPublicPoliticalEvidence(value) && !value.stale &&
+    (value.visibleTo == null || Array.isArray(value.visibleTo) && value.visibleTo.length === 0) &&
+    !["proposed","draft","rejected"].includes(String(value.status || "").trim().toLowerCase());
+}
+
 function publicEvent(event) {
-  return isPublicPoliticalEvidence(event) && isCanonicalGameDate(event.date) && !event.historyEvidenceExcluded &&
+  return publicRecord(event) && isCanonicalGameDate(event.date) && !event.historyEvidenceExcluded &&
     (event.audience == null || (Array.isArray(event.audience) && !event.audience.length)) &&
     (event.visibility == null || event.visibility === "public") && event.public !== false &&
     !event.hidden && !event.private && !event.secret && !event.classified &&
     !event.draft && event.accepted !== false && !["proposed", "draft", "rejected"].includes(event.status);
 }
 
-function civilMandate(event, polityKey, actionId) {
+export function civilMandate(event, polityKey, actionId) {
   const { agency, impacts } = event;
   if (event.scriptedBeat || eventAgencyStructureReason(agency) ||
       agency?.principalKind !== "polity" || agency.principal !== polityKey ||
@@ -44,9 +52,100 @@ function civilMandate(event, polityKey, actionId) {
   return list(impacts.politicalActorOps).every(op => reactions.has(op?.op));
 }
 
-// The excerpt identifies the object of the decision. It does not infer a
-// mandate from the player's language or try to match the event's prose.
-function orderMatches(action, polityKey, result, game) {
+// A local economic reading may accompany a programme. It neither grants
+// authority nor enacts the programme. Apply exactly the same order check to
+// the decision in isolation at admission and again after event curation.
+// Do not use this exception for contact attempts or for any other effect.
+const economicReadings = new Set(["gdp","gdpGrowth","inflation","budgetBalance","publicDebt","unemployment"]);
+function localReading(change, polityKey, reportOnly) {
+  if (!plain(change) || change.code !== polityKey || change.operation !== "update" ||
+      !plain(change.stats) || !Object.keys(change.stats).length) return false;
+  // Accept the empty defaults added by normalizePolityChange. Even an
+  // empty tags array is an instruction to clear that country's tags.
+  if (!Object.entries(change).every(([key,value]) => {
+    if (["code","operation","stats"].includes(key)) return true;
+    if (key === "aliases") return Array.isArray(value) && !value.length;
+    if (["reputation","intelligence","tags"].includes(key)) return value === null;
+    return ["name","color","note"].includes(key) && value === "";
+  })) return false;
+  return Object.entries(change.stats).every(([key,value]) => {
+    if (key === "stability") return Number.isFinite(value) && value >= 0 && value <= 100;
+    if (!plain(value) || !Object.keys(value).length) return false;
+    if (key === "indices" || key === "customStats")
+      return Object.entries(value).every(([id,n]) => STAT_INDEX_KEY_PATTERN.test(id) &&
+        !["constructor","prototype"].includes(id) && (Number.isFinite(n)
+          ? key !== "indices" || n >= 0 && n <= 100
+          : reportOnly && key === "customStats" && Boolean(readCompositionValue(n))));
+    return (key === "backend" || key === "economy") &&
+      Object.entries(value).every(([id,n]) => economicReadings.has(id) && validNativeReading(id,n));
+  });
+}
+
+export function decisionMandate(event, polityKey, actionId) {
+  return checkMandate(event,polityKey,actionId,false);
+}
+
+// The player can receive a report with a valid composition statistic.
+// This is never sufficient authority to record adoption of a policy.
+export function reportedDecisionMandate(event, polityKey, actionId) {
+  return checkMandate(event,polityKey,actionId,true);
+}
+
+function checkMandate(event, polityKey, actionId, reportOnly) {
+  const {impacts} = event;
+  if (!plain(impacts) || !publicRecord(impacts) || event.trigger || event.scriptedEventId ||
+      event.outcomes?.length || event.scriptedBeat || event.politicalScriptId) return false;
+  if (impacts.polityChanges == null) return civilMandate(event,polityKey,actionId);
+  if (!Array.isArray(impacts.polityChanges)) return false;
+  if (!impacts.polityChanges.length) return civilMandate(event,polityKey,actionId);
+  if (event.source && event.source !== "ai") return false;
+  if (!Object.entries(impacts).every(([key,value]) => {
+    if (key === "actionIds" || key === "polityChanges") return true;
+    if (!Array.isArray(value)) return false;
+    if (!value.length) return true;
+    return (key === "politicalPressureSignals" || key === "politicalActorOps") &&
+      value.every(row => publicRecord(row) && row.polityKey === polityKey);
+  })) return false;
+  return event.kind === "player" && event.playerRelated === true && impacts.polityChanges.length === 1 &&
+    localReading(impacts.polityChanges[0],polityKey,reportOnly) &&
+    list(impacts.actionIds).length === 1 && list(event.concerns).length === 1 && event.concerns[0] === polityKey &&
+    civilMandate({...event,impacts:{...impacts,polityChanges:[]}},polityKey,actionId);
+}
+
+// A request to approach another actor may be answered without binding them.
+// Even a literal copy of such an order cannot certify an adopted programme.
+const opening = /^(?:please[ ,]+)?(?:open|begin|start|initiate|launch|enter into|resume|request|seek) (?:(?:formal|informal|preliminary|exploratory|direct|initial|bilateral|coalition) )*(?:talks|negotiations|consultations|discussions|a dialogue|a meeting) (?:with|on|about|over|regarding|between)\s+/iu;
+const translatedOpening = [
+  /^(?:sākt|sāc|uzsākt|uzsāc|atsākt) (?:sarunas|konsultācijas) ar /iu,
+  /^(?:начать|начни|открыть|возобновить) (?:переговоры|консультации) с /iu,
+  /^(?:ouvrir|engager|entamer) (?:des |les )?(?:négociations|discussions|consultations) avec /iu,
+  /^(?:abrir|iniciar) (?:negociaciones|consultas|conversaciones) con /iu,
+  /^(?:rozpocząć|rozpocznij) (?:negocjacje|rozmowy|konsultacje) z /iu,
+];
+export function approachPrefix(command) {
+  return opening.exec(command) || translatedOpening.find(form => form.test(command))?.exec(command);
+}
+
+// A compatibility check for legacy free-text orders. Never grant a new
+// power from an AI headline. Unrecognised instructions remain pending.
+function directPolicy(action,name) {
+  const raw = action?.rawInput ?? action?.text;
+  if (typeof raw !== "string" || !token(name,160)) return false;
+  const command = raw.trim().normalize("NFC").replace(/[.!]$/u,"");
+  const subject = name.normalize("NFC");
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*(?: [\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*){0,7}$/u.test(subject) ||
+      /(?:^| )(?:if|unless|after|when|pending|without|provided|once|and|or|not|never|subject to|bill|draft|proposal|ja|если|si|jeśli|wenn)(?: |$)/iu.test(subject)) return false;
+  const direct = /^(?:adopt|enact|implement|launch|institute|establish|approve|adopter|adoptar|einführen|wprowadzić|ieviest|izveidot|ввести|запровадити) (.+)$/iu.exec(command);
+  return Boolean(direct && [subject,"a "+subject,"an "+subject,"the "+subject].includes(direct[1]));
+}
+
+function orderMatches(action, polityKey, result, game, event) {
+  const request = action?.rawInput ?? action?.text;
+  if (typeof request === "string" && approachPrefix(request.trim().normalize("NFC"))) return false;
+  // Mixed reports need an explicit, single-step mandate. A question, a
+  // condition, an excerpt from a longer order or a copied command is not
+  // a policy name. Only a separate, bounded subject can go in the record.
+  if (event.impacts?.polityChanges?.length && !directPolicy(action,result.name)) return false;
   return action?.status === "planned" && action.id === result.actionId &&
     (!action.kind || action.kind === "action") && !action.unitRevert &&
     (action.ownerCode || game?.country) === polityKey &&
@@ -60,13 +159,13 @@ export function resolveGovernmentDecision(world, proposal, { date, event, action
   if (!id || !plain(proposal) || proposal.kind !== "decision" ||
       Object.keys(proposal).some(key => !proposalFields.includes(key)) || !civilDecision(proposal))
     return pending("invalid-decision");
-  if (!publicEvent(event) || event.date !== date || !civilMandate(event, polityKey, actionId))
+  if (!publicEvent(event) || event.date !== date || !decisionMandate(event, polityKey, actionId))
     return pending("unverified-mandate");
   const actors = world?.politicalActors?.byPolity;
   if (!actors || !Object.hasOwn(actors, polityKey) || !plain(actors[polityKey]) ||
       isDissolvedPolity(world, polityKey)) return pending("inactive-polity");
   const orders = list(actions).filter(row => row?.id === actionId);
-  if (orders.length !== 1 || !orderMatches(orders[0], polityKey, proposal, game))
+  if (orders.length !== 1 || !orderMatches(orders[0], polityKey, proposal, game, event))
     return pending("unverified-order");
   const prior = list(world.politicalRecords).find(row => row?.id === id && row.status === "confirmed");
   if (prior) return pending("decision-already-recorded");
@@ -79,8 +178,8 @@ export function resolveGovernmentDecision(world, proposal, { date, event, action
 export function decisionEvidenceMatches(event, row, action, game) {
   return row?.kind === "decision" && row.status === "confirmed" && token(row.polityKey) &&
     token(row.eventId) && row.eventId === event?.id && row.date === event.date && publicEvent(event) &&
-    validDecisionRow(row) && civilMandate(event, row.polityKey, row.actionId) &&
-    orderMatches(action, row.polityKey, row.result, game);
+    validDecisionRow(row) && decisionMandate(event, row.polityKey, row.actionId) &&
+    orderMatches(action, row.polityKey, row.result, game, event);
 }
 
 function validDecisionRow(row) {
@@ -115,7 +214,7 @@ function copyResult(value) {
 }
 
 function normalizeOutcome(row) {
-  if (!plain(row) || !isPublicPoliticalEvidence(row) || !isPublicPoliticalEvidence(row.result ?? {}) ||
+  if (!plain(row) || !publicRecord(row) || !publicRecord(row.result ?? {}) ||
       !token(row.id, 1024) || !kinds.has(row.kind) ||
       !token(row.polityKey) || !token(row.date, 32) || !isCanonicalGameDate(row.date) ||
       !["pending", "partial", "confirmed"].includes(row.status)) return null;
@@ -132,7 +231,13 @@ function normalizeOutcome(row) {
 const progress = { pending: 0, partial: 1, confirmed: 2 };
 function recordOutcome(records, row) {
   const previous = records.get(row.id);
-  if (previous && (progress[row.status] <= progress[previous.status] ||
+  // A later retained response can close an older pending order without
+  // upgrading the underlying political evidence or replaying effects.
+  const closed = previous?.status === "pending" && row.status === "pending" &&
+    row.kind === "decision" && row.actionId && row.actionId === previous.actionId &&
+    row.id === decisionId(row.polityKey,row.actionId) && row.eventId &&
+    row.result.orderOutcome === "unverified" && previous.result?.orderOutcome !== "unverified";
+  if (previous && ((!closed && progress[row.status] <= progress[previous.status]) ||
       previous.kind !== row.kind || previous.polityKey !== row.polityKey ||
       (previous.actionId && previous.actionId !== row.actionId) ||
       compareGameDates(row.date, previous.date) < 0)) return;
@@ -161,7 +266,7 @@ export function applyPoliticalRecords(world, events) {
     for (const row of normalizePoliticalOutcomes(event.politicalOutcomes)) {
       if (row.date !== event.date || (row.eventId && row.eventId !== event.id)) continue;
       if (row.kind === "decision" && row.status === "confirmed" &&
-          (!row.eventId || !civilMandate(event, row.polityKey, row.actionId))) continue;
+          (!row.eventId || !decisionMandate(event, row.polityKey, row.actionId))) continue;
       // A refused proposal cannot put somebody else's uncited order on hold.
       if (row.kind === "decision" && row.actionId && !list(event.impacts?.actionIds).includes(row.actionId)) continue;
       records ??= new Map(list(world?.politicalRecords).map(item => [item.id, item]));

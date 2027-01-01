@@ -156,3 +156,24 @@ test("follow-up asks for outstanding facts only, bounded by date and native elec
   assert.match(attention,/politicalProposals/);
   assert.doesNotMatch(attention,/argsJson/);
 });
+
+test("one encoded civil proposal still requires an exact player, country and order reference",()=>{
+  const item={...event,kind:"player",playerRelated:true};
+  const encoded=JSON.stringify(proposal);
+  const input=(politicalProposals,patch={})=>({...item,impacts:{...event.impacts,politicalProposals},...patch});
+  const refused=[{kind:"malformed"}];
+  for (const task of ["jumpForward","autoJumpForward"]) {
+    for (const packed of [[encoded],JSON.stringify([encoded])])
+      assert.deepEqual(checkedJump(task,input(packed)),[proposal]);
+    for (const patch of [{concerns:["Elsewhere"]},{concerns:[polityKey,"Elsewhere"]},{kind:"world"},
+      {playerRelated:false},{politicalProposals:[proposal]}])
+      assert.deepEqual(checkedJump(task,input([encoded],patch)),refused);
+    for (const bad of [[encoded,encoded],[encoded,proposal],[JSON.stringify(encoded)],[JSON.stringify(ballot)],
+      [encoded.replace('"kind":','"kind":"leadership","kind":')],["{"],
+      ...[{agency:{}},{operations:[]},{result:{}},{confirmed:true},{status:"confirmed"},{name:{}},
+        {actionId:"else"},{scope:"local"},{disposition:"proposed"},{kind:"leadership"}]
+        .map(patch=>[JSON.stringify({...proposal,...patch})])])
+      assert.deepEqual(checkedJump(task,input(bad)),refused);
+    assert.deepEqual(readPoliticalProposals([encoded]),refused);
+  }
+});

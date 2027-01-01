@@ -1,6 +1,6 @@
 /*! erafield - public political dashboard projection. AGPL-3.0-or-later. */
 import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
-import { isPublicPoliticalEvidence, visiblePoliticalObservation } from "../../runtime/politicalVisibility.js";
+import { visiblePoliticalObservation } from "../../runtime/politicalVisibility.js";
 import { archiveForCountry } from "./politicalDossier.js";
 import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { electionVoteShare, politicalCampaignView } from "../../runtime/politicalCampaign.js";
@@ -8,7 +8,7 @@ import { politicalConstitution } from "../../runtime/politicalConstitution.js";
 import { politicalConsequences } from "../../runtime/politicalConsequences.js";
 import { politicalDynamics } from "../../runtime/politicalDynamics.js";
 import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
-import { politicalHistoryForDisplay } from "../AI/politicalReportStatus.js";
+import { closedPoliticalOrder, pendingHistorySource, politicalHistoryForDisplay, visibleReportEntry } from "../AI/politicalReportStatus.js";
 import { electionExplanationLines } from "../../runtime/electionExplanation.js";
 
 const rows = value => Array.isArray(value) ? value : [];
@@ -16,18 +16,45 @@ const text = value => typeof value === "string" ? value.trim() : "";
 const name = value => text(value?.name) || text(value);
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const percent = value => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
-const publicSource = isPublicPoliticalEvidence;
+const publicSource = visibleReportEntry;
 const offices = ["headOfState", "headOfGovernment"];
 const outcomes = new Set(["decision", "election", "government", "leadership", "succession", "constitution",
   "coalition", "party-policy", "party", "reaction", "support", "legacy", "campaign", "formation", "confidence"]);
 
+// Only fixed topics can cross the UI boundary. An operation is a proposal,
+// never proof of a new government, appointment, coalition or election.
+const pendingTopics = new Map([
+  ["set-strategy","strategy"],["strategy","strategy"],
+  ["replace-leader","leadership"],["leadership","leadership"],
+  ["leadership-continuity","leadership"],["leadership-result","leadership"],
+  ["election","election"],["election-result","election"],["election-schedule","calendar"],
+  ["form-coalition","coalition"],["leave-coalition","coalition"],["coalition","coalition"],
+  ["set-government","government"],["government","government"],["government-governing-force","government"],
+  ["set-political-system","constitution"],["constitutional","constitution"],
+  ["party-policy","party-policy"],["party-landscape","party"],["set-party-support","support"],
+]);
+
 // The public ledger carries native identifiers, troubleshooting reasons and
 // nested result evidence. Never pass any of those wholesale to a render tree.
-function historyItem(row, names) {
+function historyItem(row, names, history, viewer, through) {
   const { kind, status, date } = row;
   const result = row.result ?? {};
   const item = { kind, status, date };
-  if (status === "pending") return item;
+  if (status === "pending") {
+    Object.assign(item,pendingHistorySource(row,history,viewer,through));
+    const outcome = closedPoliticalOrder(row);
+    if (outcome) return {...item,status:outcome};
+    if (kind === "decision" && row.polityKey === viewer) {
+      if (row.reason === "unverified-mandate") item.issue = "authority";
+      if (row.reason === "unverified-order") item.issue = "order";
+      if (row.reason === "invalid-decision") item.issue = "terms";
+    }
+    if (kind === "legacy") {
+      const category = pendingTopics.get(result.op) || pendingTopics.get(row.reason);
+      if (category) item.category = category;
+    }
+    return item;
+  }
   if (kind === "decision") item.subject = text(result.name);
   if (kind === "election") {
     item.contest = text(result.kind);
@@ -79,6 +106,10 @@ function historyItem(row, names) {
   return item;
 }
 
+// An unsupported claim is useful history. It is not a new task for the player.
+export const isUnconfirmedReport = item => item.status === "pending" &&
+  (item.kind === "decision" || item.kind === "legacy");
+
 export function buildPoliticalDashboard({ world, profile, polityKey, date, viewerPolity } = {}) {
   const key = text(polityKey || profile?.polityKey);
   const own = Boolean(key && key === viewerPolity);
@@ -103,8 +134,9 @@ export function buildPoliticalDashboard({ world, profile, polityKey, date, viewe
     row.result?.kind === "legislative" && row.result.scope === "national" && row.result.outcome === "held")
     .sort((a, b) => compareGameDates(b.date, a.date))[0];
   const lastSeats = new Map(rows(lastVote?.result.results).filter(publicSource).map(row => [row.partyId, count(row.seats)]));
-  const history = [...politicalHistoryForDisplay(records)].reverse().sort((a, b) => compareGameDates(b.date, a.date)).map(row => historyItem(row, names));
-  const pending = history.filter(row => row.status !== "confirmed");
+  const history = [...politicalHistoryForDisplay(records)].reverse().sort((a, b) => compareGameDates(b.date, a.date)).map(row => historyItem(row, names, world.simulationHistory, viewerPolity, date));
+  const unconfirmed = history.filter(isUnconfirmedReport);
+  const pending = history.filter(row => row.status === "partial" || row.status === "pending" && !isUnconfirmedReport(row));
   const demands = dated ? politicalDynamics(snapshot, date, [key]).filter(row => row.polityKey === key)
     .map(row => ({ actor: names.get(row.actorId), date: row.since, stance: row.stance, objective: text(row.objective) })) : [];
   const factors = dated ? rows(politicalConsequences(snapshot, key, date)).filter(historical)
@@ -136,7 +168,7 @@ export function buildPoliticalDashboard({ world, profile, polityKey, date, viewe
   const sections = ["government", ...(parliamentary ? ["parliament"] : []),
     "actors", "society", ...(elections ? ["elections"] : []), "history"];
   return {
-    own, sections, history, pending, factors, demands, activities, constitution, stateVacant,
+    own, sections, history, pending, unconfirmed, factors, demands, activities, constitution, stateVacant,
     approval: percent(government?.approval), stability: percent(government?.stability),
     lastVoteDate: lastVote?.result.heldDate || lastVote?.date, parliamentary,
     schedule: electionScheduleLabel(visible?.government?.nextElection), concerns, archive,

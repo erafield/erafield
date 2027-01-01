@@ -12,7 +12,13 @@
 // the jump up to its usual event count, never beyond it.
 //
 // Rules on plain data, tested under bare node. gameplay.js gathers the data.
-import { decisionEvidenceMatches } from "../../runtime/politicalDecisionRecords.js";
+import { civilMandate, reportedDecisionMandate, decisionEvidenceMatches, approachPrefix } from "../../runtime/politicalDecisionRecords.js";
+import { isDissolvedPolity } from "../../runtime/ownerNames.js";
+import { validateEventPressure } from "../../runtime/politicalEventPressure.js";
+import { readPoliticalNarrative } from "../../runtime/politicalNarrative.js";
+import { canonicalTurnEventRound, duplicateEventIds } from "../../runtime/eventIdentity.js";
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { humanCountriesOf } from "../../runtime/humanPolities.js";
 
 const asText = (value) => String(value ?? "").trim();
 
@@ -219,7 +225,7 @@ export const playerFocusShortfall = (events, { focus, isPlayerEvent: playersEven
 // Deploy request, which the unit engine accepts, and a chat request, which is
 // answered by the conversation opening. Only an ordinary order needs an event.
 //
-// Never by an event's words. An event that shared most of an order's longer
+// Never match an order by an event's words. An event that shared most of an order's longer
 // words used to be given its id (citeNarratedOrders, gone 2026-11-13): in
 // English it closed whichever order shared the most words, the wrong one among
 // orders about the same treaty or the same fleet, and in Chinese, Japanese or
@@ -243,12 +249,229 @@ const independentOrderIds = (event) => {
   return new Set(proof.actionIds);
 };
 
-export const settleOrders = (actions, events, { round, game, world } = {}) => {
-  // A citation still proves which order the event was about; it does not
-  // prove that a refused political consequence happened. Keep such orders
-  // queued.
+// An invitation need not succeed to answer an order to open talks. Only the
+// player's own imperative may limit an order to that narrow scope. Do not
+// derive scope from an advisor title, a citation or the generated article.
+// This conservative compatibility guard covers only explicit imperatives.
+// An unrecognised or ambiguous request stays queued for a direct answer.
+const shortName = /^(?:\p{L}+(?:[-'’]\p{L}+)* ){0,2}\p{L}+(?:[-'’]\p{L}+)*$/u;
+function requestsApproach(action, typed = false) {
+  const raw = action.rawInput ?? action.text;
+  if (typeof raw !== "string" || raw.length > 600) return false;
+  const command = raw.trim().normalize("NFC").replace(/[.!]$/u, "");
+  const start = approachPrefix(command);
+  if (!start) return false;
+  if (/[;:.!?\r\n&/]|,(?! in exchange for )/iu.test(command)) return false;
+  if (/(?:^|[^\p{L}])(?:if|unless|then|also|only|not|never|instead|except|after|provided|subject to|conditional on|once|pending|or|when|until|without|whether|before|while|ja|un|pēc|если|после|и|si|sauf|et|y|después|jeśli|oraz|i)(?!\p{L})/iu.test(command)) return false;
+  // Only short names or noun phrases may fill the counterparty slot. A
+  // condition or another clause can follow a perfectly good opening verb.
+  // Retain a bargaining objective and a separate offer of terms, but never
+  // turn them into evidence of an agreement.
+  const tail = command.slice(start[0].length);
+  const [recipients, topic] = tail.split(/ (?:for|about|over|on|regarding) (.+)/iu, 2);
+  // For a separately declared consultation, also allow a formal name
+  // with connecting articles. Ordinary prose has no such corroboration.
+  const officialName = /^(?:the )?\p{Lu}\p{L}*(?: (?:of |de |the )?\p{Lu}\p{L}*){1,6}$/u;
+  if (!recipients.split(/ and /iu).every(name => shortName.test(name) || typed && officialName.test(name))) return false;
+  if (topic) {
+    const terms = topic.split(typed ? /,? in exchange for /iu : /, in exchange for /iu);
+    if (terms.length === 1) {
+      if (!topic.split(/ and /iu).every(term => shortName.test(term))) return false;
+    } else {
+      // An explicit exchange may name several terms on either side.
+      // Abstain on a long clause rather than guessing which verb governs it.
+      if (terms.length !== 2 || !terms.every(side => side.split(/ (?:and|of|on|to) /iu)
+        .every(part => /^(?:(?:a|an|the) )?(?:\p{L}+ ){0,3}\p{L}+$/iu.test(part)))) return false;
+    }
+  }
+  // Permit lists of nominal objects. Ambiguous coordination could be another
+  // instruction ("and sign ..."), so leave it open rather than guessing verbs.
+  const parts = command.split(/\s+and\s+/iu);
+  return parts.slice(1).every(part => /^(?:the|a|an|their|our|\p{L}+(?:cy|tion|ity|ism|ness|ics))\s+\p{L}/iu.test(part));
+}
+
+// The attributed account can veto a mismatch, never confer credit. A harvest
+// report may carry economic pressure too. It is not a report of contact.
+const passiveOpening = /^(?:talks|negotiations|consultations|discussions) (?:began|begin|opened|started|resumed)\b/iu;
+const contactReports = [
+  /\b(?:opens?|opened|begins?|began|starts?|started|initiates?|initiated|resumes?|resumed) (?:[\p{L}-]+ ){0,4}(?:talks|negotiations|consultations|discussions|dialogue|meeting)\b/iu,
+  passiveOpening,
+  /\b(?:declines?|declined|refuses?|refused|rejects?|rejected|sends?|sent) (?:an? |the )?(?:invitation|approach|overture)\b/iu,
+];
+const translatedReports = [
+  /(?:^|[^\p{L}])(?:uzsāk|uzsāka|sāk|sāka|atsāk|atsāka) (?:sarunas|konsultācijas)/iu,
+  /(?:^|[^\p{L}])(?:начал[аи]?|открыл[аи]?|возобновил[аи]?) (?:переговоры|консультации)/iu,
+  /\b(?:ouvre|engage|entame) (?:des |les )?(?:négociations|discussions|consultations)/iu,
+  /\b(?:abre|inicia) (?:negociaciones|consultas|conversaciones)/iu,
+  /\brozpoczyna (?:negocjacje|rozmowy|konsultacje)/iu,
+];
+const deniesAttempt = [
+  /\b(?:no|not|never|\w+n['’]t|cancelled|canceled|postponed|delayed)\b/iu,
+  /\b(?:will|would|may|might|should|could|refuses? to|failed to|unable to|yet to|plans? to|expected to|rumou?red to|prepares? to) (?:\w+ ){0,2}(?:beg[aiu]n|open|start|contact|approach|meet|hold|initiate|send|invite|(?:take|took) place|(?:go|went) ahead)/iu,
+  /(?:^|[^\p{L}])(?:nenotika|nesākās|nav|не|pas|jamais|no se|nie)(?!\p{L})/iu,
+];
+// A headline saying that someone claims talks began, or describing what
+// would happen if talks began, is not a report of present contact. Match
+// a direct subject and predicate, rather than a phrase anywhere in it.
+const directSubject = /^(?:(?:[Tt]he )?\p{L}+|\p{Lu}\p{L}*(?: \p{Lu}\p{L}*){1,2})$/u;
+function directReport(title) {
+  for (const form of [...contactReports, ...translatedReports]) {
+    const match = form.exec(title);
+    if (!match) continue;
+    const subject = title.slice(0, match.index).trim();
+    const suffix = title.slice(match.index + match[0].length).trim();
+    if (form !== passiveOpening && !directSubject.test(subject) &&
+        !/^\p{Lu}\p{L}* and \p{Lu}\p{L}*$/u.test(subject)) continue;
+    if (!suffix || (translatedReports.includes(form) && shortName.test(suffix))) return true;
+    const topic = /^(?:with|on|about|over|regarding|between) (?:the )?(.+)$/iu.exec(suffix);
+    if (topic && shortName.test(topic[1])) return true;
+  }
+  return false;
+}
+
+function concernsContact(account) {
+  const denies = line => deniesAttempt.some(form => form.test(line));
+  if (denies(account.title) || account.title.includes("?")) return false;
+  if (!directReport(account.title)) return false;
+  // A failure to reach agreement is compatible with opening talks. For
+  // any other negation, withhold credit even if a different sentence
+  // looks affirmative. Do not stop at the first positive sentence.
+  let corroborated = false;
+  for (const sentence of account.description.split(/[.!?\n]+/u)) {
+    const line = sentence.trim();
+    if (/^(?:\p{L}+ ){1,3}have not reached (?:an )?agreement$/iu.test(line)) {
+      corroborated = true;
+      continue;
+    }
+    if (/^no agreement has been signed$/iu.test(line)) continue;
+    if (denies(line)) return false;
+    const approach = /^(.+?) approach(?:ed|es) (.+)$/iu.exec(line);
+    if (directReport(line) || (approach && directSubject.test(approach[1]) && shortName.test(approach[2])))
+      corroborated = true;
+  }
+  return corroborated;
+}
+
+// A refusal of the terms is compatible with confirmed contact. For an
+// independently recorded response, check the headline, lead and any later
+// denial of contact. The ordinary article-only fallback stays stricter.
+function contradictsContact(event) {
+  const veto = line => deniesAttempt.some(form => form.test(line));
+  const [lead,...rest] = asText(event.description).split(/[.!?\n]+/u);
+  if (!lead || veto(event.title) || veto(lead)) return true;
+  return rest.some(line => veto(line) &&
+    /\b(?:invitation|approach\w*|talks|negotiations|meeting|contact\w*|consultations|dialogue|invite\w*|met|sent|beg[aiu]n|took place)\b/iu.test(line));
+}
+
+// An explicit consultation and a matching domestic reaction can describe
+// contact even when a provider puts that act in the policy field. Neither
+// the report nor this interpretation can pass legislation or bind anyone.
+export function reportedConsultation(event, proposal, actions, world) {
+  const {actionId,polityKey} = proposal;
+  if (proposal.kind !== "decision" || !["consultation","programme","policy"].includes(proposal.decisionType) ||
+      proposal.scope !== "national" || proposal.disposition !== "enacted" ||
+      !asText(proposal.name) || typeof proposal.name !== "string" || proposal.name.length > 160 ||
+      !actionId || !polityKey || Object.keys(proposal).length !== 7 ||
+      event.kind !== "player" || !event.playerRelated || event.source && event.source !== "ai" ||
+      event.stale || event.trigger || event.outcomes?.length || event.scriptedBeat || event.scriptedEventId ||
+      event.politicalScriptId || event.publicStatement || event.politicalOutcomeIncomplete ||
+      event.agency?.sovereignActors?.length !== 1 || !civilMandate(event,polityKey,actionId) ||
+      asArray(event.concerns).length !== 1 || event.concerns[0] !== polityKey ||
+      asArray(event.impacts.actionIds).length !== 1 || Object.entries(event.impacts).some(([key,value]) =>
+        !["actionIds","politicalPressureSignals"].includes(key) && (!Array.isArray(value) || value.length))) return false;
+  const [action,...extra] = asArray(actions).filter(row => row?.id === actionId);
+  if (!action || extra.length || action.status !== "planned" || action.kind !== "action" ||
+      action.unitRevert || action.ownerCode && action.ownerCode !== polityKey || !requestsApproach(action,true)) return false;
+  const reaction = validateEventPressure(event,world);
+  if (!reaction.error && reaction.rows.length > 0 && reaction.rows.every(row => row.polityKey === polityKey) &&
+      directReport(asText(event.title)) && !contradictsContact(event))
+    return "attempted";
+  // A contact order can never create an outstanding programme. An
+  // unsupported claim leaves the original order open for a later answer.
+  return "unproven";
+}
+
+function currentPlayerEvent(event, round, game, throughDate, followup = false) {
+  if (!event || event.stale || event.trigger || event.outcomes || event.draft ||
+      event.accepted === false || event.historyEvidenceExcluded ||
+      ["draft","proposed","rejected"].includes(asText(event.status).toLowerCase())) return false;
+  return event.source === "ai" && (event.kind === "player" || followup) && event.playerRelated === true &&
+    Number.isSafeInteger(round) && Number.isSafeInteger(game?.round) && round === game.round + 1 &&
+    canonicalTurnEventRound(event) === round && isCanonicalGameDate(game.gameDate) &&
+    isCanonicalGameDate(throughDate) && isCanonicalGameDate(event.date) &&
+    compareGameDates(event.date, game.gameDate) >= 0 && compareGameDates(event.date, throughDate) <= 0;
+}
+
+// Credit only a retained player mandate with an independent, admitted public
+// response. This closes the contact request alone. It never writes a political
+// record, changes a party, or treats pressure as consent to an agreement.
+function attemptedOrderId(event, actions, {round, game, world, throughDate} = {}) {
+  const ids = event?.impacts?.actionIds;
+  if (!Array.isArray(ids) || ids.length !== 1 || !asText(ids[0]) || ids[0] !== asText(ids[0]) ||
+      !currentPlayerEvent(event,round,game,throughDate) || event.politicalOutcomes?.length ||
+      event.agency?.sovereignActors?.length !== 1 || event.impacts.projectOps?.length) return null;
+  const [actionId] = ids;
+  const candidates = asArray(actions).filter(row => row?.id === actionId);
+  const action = candidates[0];
+  const polityKey = action?.ownerCode || game.country;
+  if (!polityKey || !humanCountriesOf(game).includes(polityKey) || candidates.length !== 1 || action.status !== "planned" ||
+      action.kind !== "action" || action.unitRevert ||
+      !civilMandate(event, polityKey, actionId)) return null;
+  const reaction = validateEventPressure(event, world);
+  if (reaction.error || !reaction.rows.length || reaction.rows.some(row => row.polityKey !== polityKey)) return null;
+  const account = readPoliticalNarrative(event);
+  if (!account || !requestsApproach(action) || !concernsContact(account)) return null;
+  return actionId;
+}
+
+const reportedDecision = row => row?.status === "pending" && (
+  row.reason === "unverified-order" || row.reason === "contact-unverified" ||
+  (["invalid-decision","unverified-mandate"].includes(row.reason) && row.result?.submittedEnactment === true));
+
+// A retained account may end an order's trip through the queue without
+// establishing the political claim. It cannot supply an actor, an order
+// id or an outcome. All three must already be tied to the same turn.
+function reportedWithoutProof(action, actions, events, duplicates, {round,game,world,throughDate}) {
+  const {id} = action;
+  if (action.kind !== "action" || !id || id !== asText(id) ||
+      actions.filter(row => row?.id === id).length !== 1) return false;
+  const [event,...extra] = events.filter(row => asArray(row?.impacts?.actionIds).includes(id));
+  const row = asArray(event?.politicalOutcomes).find(item => item?.kind === "decision");
+  if (!event || extra.length || duplicates.has(event.id) ||
+      !currentPlayerEvent(event,round,game,throughDate,row?.result?.followup === true) || !readPoliticalNarrative(event) ||
+      event.agency?.sovereignActors?.length !== 1 || event.impacts.actionIds.length !== 1 ||
+      event.impacts.projectOps?.length) return false;
+  const polity = action.ownerCode || game.country;
+  const actors = world?.politicalActors?.byPolity;
+  if (!polity || !humanCountriesOf(game).includes(polity) || !actors || !Object.hasOwn(actors,polity) ||
+      !actors[polity] || typeof actors[polity] !== "object" || Array.isArray(actors[polity]) ||
+      isDissolvedPolity(world,polity) || !reportedDecisionMandate(event,polity,id)) return false;
+
+  // The reader has already checked each receipt's identity and visibility.
+  // Only an individually addressed final response can leave the queue.
+  if (!reportedDecision(row) || row.actionId !== id || row.polityKey !== polity ||
+      asArray(world.politicalRecords).some(saved => saved?.kind === "decision" && saved.actionId === id &&
+        (!reportedDecision(saved) || saved.id !== row.id || saved.polityKey !== polity))) return false;
+  if (row.reason === "contact-unverified") return requestsApproach(action,true);
+  // Admission has already checked a sole, typed final response. A
+  // conjunction in the player's instruction is not an outstanding task.
+  // This route can close only as unverified, never as an enacted policy.
+  if (row.result?.submittedEnactment === true)
+    return !approachPrefix(asText(action.rawInput ?? action.text));
+  // Older saves lack the typed disposition. Do not guess about a compound request.
+  const input = asText(action.rawInput ?? action.text).replace(/[.!]$/u,"");
+  return Boolean(input && !approachPrefix(input) &&
+    !/[;:.!?\r\n&/]|\b(?:and|then|if|unless|until|after|when)\b/iu.test(input));
+}
+
+export const settleOrders = (actions, events, { round, game, world, throughDate, closeReportedOrders = false } = {}) => {
+  // A citation identifies an order. It does not prove a political effect.
+  // Held turns may retry the failure. A kept turn can close a fully
+  // addressed but unverified response without crediting its consequences.
   const cited = asArray(events);
   const answered = new Set(), independent = new Map(), blocked = new Set();
+  const duplicates = new Set(duplicateEventIds(cited));
+  const attempts = new Set(), outstandingMandates = new Set(), directAnswers = new Map();
   // A later skip must still prove an outstanding decision after save/reload.
   const decisions = new Map(), pendingDecisions = new Set();
   for (const row of asArray(world?.politicalRecords)) {
@@ -273,11 +496,38 @@ export const settleOrders = (actions, events, { round, game, world } = {}) => {
     }
     const incomplete = event?.politicalOutcomeIncomplete === true ||
       outcomes.some(row => row?.status === "pending" || row?.status === "partial");
+    // A native primary reference for a generated player event is the
+    // first owned citation, not evidence that every cited order succeeded.
+    // If the article only lists ids, require separate responses. Preserve
+    // independently settled actions, explicit mandates and legacy callers.
+    const ids = asArray(event?.impacts?.actionIds);
+    if (!incomplete && event?.source === "ai" && event.kind === "player" && event.playerRelated &&
+        new Set(ids).size > 1 && !outcomes.length &&
+        !Object.entries(event.impacts).some(([key,value]) => key !== "actionIds" && Array.isArray(value) && value.length))
+      continue;
     const eligible = incomplete ? independentOrderIds(event) : null;
+    const attempt = incomplete && !duplicates.has(event?.id) &&
+      attemptedOrderId(event, actions, {round, game, world, throughDate});
     for (const id of asArray(event?.impacts?.actionIds).map(asText).filter(Boolean)) {
-      if (!eligible) answered.add(id);
-      else if (eligible.has(id)) independent.set(id,event.orderClaimEvidence.polityKey);
-      else blocked.add(id);
+      const primaryOrder = event.agency?.authority === "player-order" && event.agency.authorityRef === id;
+      if (!eligible) {
+        answered.add(id);
+        if (primaryOrder && !duplicates.has(event.id) && event.impacts.actionIds.length === 1 &&
+            event.agency.sovereignActors?.length === 1 &&
+            currentPlayerEvent(event,round,game,throughDate) &&
+            civilMandate(event,event.agency.sovereignPolity,id))
+          directAnswers.set(id,event.agency.sovereignPolity);
+      } else if (eligible.has(id)) independent.set(id,event.orderClaimEvidence.polityKey);
+      else if (attempt === id && !attempts.has(id)) attempts.add(id);
+      else {
+        blocked.add(id);
+        // An unresolved primary order stays protected even if privacy rules
+        // or a previous save removed the player's article. Ordinary legacy
+        // citations without a dated player event retain their old behaviour.
+        if (primaryOrder && (readPoliticalNarrative(event) ||
+            (event.source === "ai" && event.kind === "player" && event.playerRelated === true)))
+          outstandingMandates.add(id);
+      }
     }
   }
   // The round an order was carried out in, so the advisor can tell an order it
@@ -290,13 +540,23 @@ export const settleOrders = (actions, events, { round, game, world } = {}) => {
       return { ...rest, status: "resolved", ...stamp };
     }
     const id = asText(action.id);
-    const separate = independent.has(id) && !blocked.has(id) &&
-      (!action.ownerCode || action.ownerCode === independent.get(id));
+    // A separate event may independently answer the order. When an
+    // incomplete account is tied to its primary mandate, another passing
+    // citation alone cannot replace the missing answer.
+    const complete = answered.has(id) && (!outstandingMandates.has(id) ||
+      (directAnswers.has(id) && directAnswers.get(id) === (action.ownerCode || game?.country)));
+    const separate = independent.has(id) && (!action.ownerCode || action.ownerCode === independent.get(id));
     const proof = decisions.get(id);
     const enacted = proof && decisionEvidenceMatches(proof.event, proof.claim, action, game);
-    if (enacted || (!pendingDecisions.has(id) && (answered.has(id) || separate))) {
+    if (enacted || (!pendingDecisions.has(id) && (complete ||
+        (!blocked.has(id) && (separate || attempts.has(id)))))) {
       const { overdue: _overdue, ...rest } = action;
       return { ...rest, status: "resolved", ...stamp };
+    }
+    if (closeReportedOrders === true && pendingDecisions.has(id) &&
+        reportedWithoutProof(action,actions,cited,duplicates,{round,game,world,throughDate})) {
+      const { overdue: _overdue, ...rest } = action;
+      return { ...rest, status:"resolved", resolution:"unverified", ...stamp };
     }
     return action.overdue === true ? action : { ...action, overdue: true };
   });
@@ -312,7 +572,8 @@ export const settleOrders = (actions, events, { round, game, world } = {}) => {
 export const repeatedOrder = (actions, title, { round } = {}) => {
   const wanted = fold(title).replace(/\s+/g, " ").trim();
   if (!wanted) return null;
-  const recent = (action) => Number.isInteger(action?.resolvedRound)
+  // An unverified answer stops automatic retries, not a deliberate new order.
+  const recent = (action) => action?.resolution !== "unverified" && Number.isInteger(action?.resolvedRound)
     && Number.isInteger(round) && action.resolvedRound >= round - 1;
   return asArray(actions).find((action) =>
     fold(action?.title).replace(/\s+/g, " ").trim() === wanted

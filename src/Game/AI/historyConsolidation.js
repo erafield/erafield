@@ -94,7 +94,8 @@ export const planHistoryConsolidation = (bundle, { force = false, round: asRound
   const actionsToConsolidate = eventsToConsolidate.length === 0 && closedChats.length === 0
     ? []
     : normalizeActions(bundle?.actions)
-      .filter((action) => action.status !== "planned" && action.id && !priorActionIds.has(action.id))
+      .filter((action) => action.status !== "planned" && action.resolution !== "unverified" &&
+        action.id && !priorActionIds.has(action.id))
       .slice(0, batchSize);
 
   return {

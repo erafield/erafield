@@ -5471,6 +5471,7 @@ const normalizeEventShape = (entry, jump = false) => {
   const event = { ...entry };
   // Never deserialize a provider-authored receipt, including in salvage mode.
   delete event.politicalOutcomes;
+  delete event.politicalNarrative;
   delete event.orderClaimEvidence;
   delete event.politicalOutcomeIncomplete;
   if (!jump && (Array.isArray(event.politicalProposals) || isPlainRecord(event.politicalProposals)))

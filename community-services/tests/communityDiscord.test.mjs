@@ -772,6 +772,7 @@ test('administrator badge manager preserves historical identities, opt-in reads 
  await transactionTest(t,1);
  const migration=await read('../database/access/community_badge_manager.sql');
  const discord=await read('../database/access/community_discord_badge_manager.sql');
+ const art=await read('../database/access/community_discord_badge_art.sql');
  await assert.rejects(db.exec(migration),/predecessor/);
  await db.exec('ROLLBACK;');
  // Before the fixed three-key catalogue, an award had no explicit badge key.
@@ -781,12 +782,16 @@ test('administrator badge manager preserves historical identities, opt-in reads 
  await db.exec(await read('../database/access/community_staff_setup.sql'));
  for(const step of [reasonsMigration,reportsMigration,commentsMigration,redactIdsMigration])await db.exec(step);
  const existing=await getFeed();
- for(const step of [migration,discord]){
+ for(const step of [migration,discord,art]){
   await db.exec(step);
   await assert.rejects(db.exec(step),/predecessor/);
   await db.exec('ROLLBACK;');
  }
  assert.deepEqual(await getFeed(),existing);
+ const illustrated=async(after=null)=>(await call('events',{after,limit:25,badgeArt:true})).items;
+ assert.deepEqual(await illustrated(),existing);
+ for(const bad of [false,null,'true',1])await assert.rejects(call('events',{limit:1,badgeArt:bad}),/INVALID_DISCORD_QUERY/);
+ await assert.rejects(call('roles',{limit:1,badgeArt:true}),/INVALID_DISCORD_QUERY/);
  const query=async(payload,actor=admin,assured=true)=>{
   const result=await actAs(owner,()=>value(
    'SELECT erafield_private.community_dispatch(account_id,governance_revision,$2,true,$3) FROM erafield_private.accounts WHERE account_id=$1',
@@ -839,6 +844,7 @@ test('administrator badge manager preserves historical identities, opt-in reads 
  for(const role of ['authenticated','service_role',login,'erafield_community_login']){
   assert.equal(await value("SELECT has_function_privilege($1,'erafield_private.community_badge_manage(uuid,jsonb)','EXECUTE')",[role]),false);
   assert.equal(await value("SELECT has_table_privilege($1,'erafield_private.community_badges','SELECT,INSERT,UPDATE,DELETE')",[role]),false);
+  assert.equal(await value("SELECT has_table_privilege($1,'erafield_private.discord_badge_art','SELECT,INSERT,UPDATE,DELETE')",[role]),false);
  }
  for(const change of [{name:'aDMInistrator'},{name:'MoDe rator'},{name:'developer'},{image:null},{image:'a'.repeat(12292)},
    {image:'a'.repeat(88)},{image:image.replace('AEAAA','AFAAA')},{reason:'a'.repeat(501)},{reason:' '},{priority:1000}]){
@@ -927,6 +933,9 @@ test('administrator badge manager preserves historical identities, opt-in reads 
  assert.equal(entries[0].targetUsername,undefined);
  assert.equal(entries[1].targetUsername,'PlayerQA');
  assert.ok(!JSON.stringify(entries).includes(image));
+ assert.deepEqual(await illustrated(existing.at(-1).id),entries.map(e=>({...e,badgeImage:image})));
+ const iconCount=()=>actAs(owner,()=>value('SELECT count(*)::int FROM erafield_private.discord_badge_art'));
+ assert.equal(await iconCount(),1); // No per-recipient or rename copies. Deletion preserves the private log.
 
  // The same protected membership path handles individual account changes
  // and batches. History still resolves after a retired key is removed.
@@ -943,6 +952,14 @@ test('administrator badge manager preserves historical identities, opt-in reads 
  await assert.rejects(change('delete','2',{badge:'developer'}),/INVALID_BADGE_ACTION/);
  await change('restore','2',{badge:'developer'});
  await change('edit','3',{...fields,badge:'developer',name:'Developer',image:null});
+ await change('edit','4',{...fields,badge:'developer',name:'Developer',image});
+ await change('edit','5',{...fields,badge:'developer',name:'Developer',image:null});
+ const replacement='iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAkklEQVR4nO3QQREAAAiAMPuX1hh7yBJwzD43OkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAK0BOkBrgA7QGqADtAboAO0ARtDDsqXe37wAAAAASUVORK5CYII=';
+ await change('edit','6',{...fields,badge:'developer',name:'Developer',image:replacement});
+ const delayed=await illustrated(entries.at(-1).id);
+ assert.deepEqual(delayed.map(e=>e.badgeImage),[undefined,undefined,undefined,undefined,undefined,image,image,replacement]);
+ assert.equal(await iconCount(),3);
+ assert.ok(!JSON.stringify(await profile(alice)).includes(image));
 
  // Cursor order is stable, and the second page is scoped to the same badge.
  const players=(await actAs(owner,()=>run("INSERT INTO erafield_private.accounts(username) SELECT 'Member_'||n FROM generate_series(101,126) n RETURNING account_id"))).rows

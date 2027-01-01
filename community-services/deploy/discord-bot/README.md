@@ -8,6 +8,14 @@ Install the matching log worker before enabling administrator badge management. 
 
 The private log records badge creation, editing, retirement, restoration, deletion, awards and revocations. It shows the badge name at the time, the acting staff member and the decision reason. Membership changes also identify the affected account. The private /badges response uses current names for displayed badges only. Custom awards do not create or assign server roles. Existing events without custom names still use their original labels.
 
+### Badge thumbnails
+
+After the badge manager migration, apply `community_discord_badge_art.sql` **before** rolling out the thumbnail worker. The migration keeps the old feed response intact for older workers. The new worker requests `badgeArt: true` only for event pages. Keep the existing worker cursor and state directory when upgrading or rolling back.
+
+The private feed stores an icon once per artwork change, including the last image after a badge is deleted. This keeps delayed log deliveries accurate. The three stock icons are 64x64 PNG renders of the game's Insignia artwork. Package `deploy/discord-bot/badgeArtwork.mjs` and `validation/flagPng.mjs` with the worker.
+
+Allow **Attach Files** in the log channel to show the thumbnail. Check `canAttachBadges` in the sync summary. Images are attached directly to the message. Missing permission or an invalid PNG leaves the text log available. No history replay, public image hosting or report-channel attachment permission is needed.
+
 ## Operating boundary
 
 - Only guild `1577866901466386482` is supported. Supply all seven IDs as decimal strings. The keys are `guildId`, `logChannelId`, `reportsChannelId`, `moderatorRoleId`, `qaTesterRoleId`, `verifiedRoleId` and `trusteeRoleId`.

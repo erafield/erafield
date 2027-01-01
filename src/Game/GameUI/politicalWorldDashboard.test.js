@@ -166,3 +166,84 @@ test("a private return cannot leak through the public seat comparison",()=>{
   assert.equal(view.parties[1].lastSeats,48);
   assert.equal(view.history[0].returns.length,1);
 });
+
+test("an unresolved measure can name its order for the player who issued it, without adopting it",()=>{
+  const eventId = "event-ai-r0002-19230118-001", actionId = "harbour";
+  const decision = record("decision",{name:"Unverified law"},{
+    id:"decision:"+JSON.stringify([key,actionId]),eventId,date:"1923-01-18",actionId,
+    reason:"unverified-order",status:"pending",
+  });
+  const action = {id:actionId,title:"Consult the shipbuilders",kind:"action",ownerCode:key,
+    text:"Private negotiations",rawInput:"Private instructions",status:"planned"};
+  const turn = {source:"ai",round:2,fromDate:"1923-01-17",toDate:date,eventIds:[eventId],plannedActions:[action]};
+  const row = ({viewerPolity=key,record=decision,history=[turn]}={})=>{
+    const world={politicalActors:{byPolity:{[key]:actor}},politicalRecords:[record],simulationHistory:history};
+    const before=structuredClone(world);
+    const view=buildPoliticalDashboard({world,profile:actor,polityKey:key,date,viewerPolity});
+    assert.deepEqual(world,before);
+    assert.deepEqual(view.unconfirmed,view.history);
+    assert.deepEqual(view.pending,[]);
+    assert.doesNotMatch(JSON.stringify(view),/Unverified law|Private negotiations|Private instructions|unverified-order/);
+    if (viewerPolity !== key) assert.doesNotMatch(JSON.stringify(view),/Consult the shipbuilders|event-ai-r0002/);
+    return view.history[0];
+  };
+  assert.deepEqual(row(),{kind:"decision",status:"pending",date:"1923-01-18",subject:action.title,issue:"order",reportId:eventId});
+  assert.equal(row({viewerPolity:"Other"}).subject,undefined);
+  assert.equal(row({viewerPolity:"Other"}).reportId,undefined);
+  assert.equal(row({viewerPolity:""}).subject,undefined);
+  const clipped = row({history:[{...turn,plannedActions:[{...action,title:action.text}]}]});
+  assert.equal(clipped.reportId,eventId);
+  assert.equal(clipped.subject,undefined);
+  assert.equal(row({record:{...decision,reason:"unverified-mandate"}}).issue,"authority");
+  assert.equal(row({record:{...decision,reason:"invalid-decision"}}).issue,"terms");
+  for (const history of [[],[turn,turn], ...[
+    {round:3},{toDate:"1923-01-20"},{fromDate:date},{toDate:"1923-01-17"},{eventIds:[eventId,eventId]},
+    {secret:true},{source:"fallback"},{eventIds:["other"]},{plannedActions:[action,action]},
+  ].map(patch=>[{...turn,...patch}])]) {
+    assert.equal(row({history}).subject,undefined);
+    if (history[0]?.plannedActions?.length !== 2) assert.equal(row({history}).reportId,undefined);
+  }
+  for (const patch of [{id:"mismatch"},{date:"1923-01-17"},{actionId:"elsewhere"}])
+    assert.equal(row({record:{...decision,...patch}}).subject,undefined);
+  for (const patch of [{visibleTo:["Other"]},{stale:true},{result:{visibleTo:["Other"]}},{result:{status:"draft"}}])
+    assert.equal(row({record:{...decision,...patch}}),undefined);
+  for (const patch of [{kind:"chat"},{ownerCode:"Other"},{hidden:true},{audience:["Other"]},{visibleTo:["Other"]},
+    {title:action.text},{title:action.rawInput},{title:"Private\ninstructions"},{status:"resolved"},{unitRevert:{}}])
+    assert.equal(row({history:[{...turn,plannedActions:[{...action,...patch}]}]}).subject,undefined);
+});
+
+test("incomplete changes identify the affected topic without exposing technical reasons or new officeholders",()=>{
+  const pending=(result,reason)=>project([record("legacy",result,{status:"pending",reason})]).history[0];
+  assert.deepEqual(pending({op:"replace-leader",name:"Unverified successor"},"Private diagnostic"),{
+    kind:"legacy",status:"pending",date,category:"leadership",
+  });
+  assert.equal(pending({op:"set-strategy"},"Private diagnostic").category,"strategy");
+  assert.equal(pending({expected:["Private diagnostic"]},"election-schedule").category,"calendar");
+  assert.equal(pending({op:"form-coalition"},"").category,"coalition");
+  assert.deepEqual(pending({op:"toString"},"Private diagnostic"),{kind:"legacy",status:"pending",date});
+});
+
+test("closed responses remain visible, unconfirmed reports stay accessible and open procedures keep their place",()=>{
+  const eventId="event-ai-r0002-19230119-001";
+  const measure=(actionId,reason)=>record("decision",{orderOutcome:"unverified"},{
+    id:"decision:"+JSON.stringify([key,actionId]),actionId,eventId,reason,status:"pending",
+  });
+  const evidence=[
+    measure("a","unverified-order"),measure("b","contact-unverified"),
+    record("legacy",{op:"set-strategy"},{status:"pending"}),
+    record("decision",{name:"Unverified law"},{id:"other",status:"pending"}),
+    record("election",{kind:"head-of-government",winnerId:"premier"},{status:"partial"}),
+    record("decision",{name:"Public works"},{id:"adopted"}),
+  ];
+  const view=project(evidence);
+  assert.equal(view.history.length,6);
+  assert.deepEqual(view.unconfirmed.map(row=>row.kind),["decision","legacy"]);
+  assert.deepEqual(view.pending.map(row=>row.kind),["election"]);
+  assert.deepEqual(view.history.filter(row=>row.status==="confirmed").map(row=>row.subject),["Public works"]);
+  assert.equal(view.history.filter(row=>row.status==="not-enacted").length,1);
+  assert.equal(view.history.filter(row=>row.status==="contact-unverified").length,1);
+  assert.doesNotMatch(JSON.stringify(view),/Unverified law/);
+  const old=project([record("legacy",{op:"set-strategy"},{status:"pending"}),record("decision",{}, {status:"pending"})]);
+  assert.equal(old.pending.length,0);
+  assert.equal(old.unconfirmed.length,2);
+});

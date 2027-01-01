@@ -71,6 +71,28 @@ function diagnosticCount(raw) {
   } catch { /* No diagnostic for an unreadable batch. */ }
 }
 
+// Some providers emit an array of JSON strings instead of a JSON array
+// of objects. Undo one encoding layer only for one compact civil proposal
+// with one matching citation. Reject duplicate keys, extra fields, mixed
+// batches and any encoded office or ballot. This only repairs transport.
+// The order ledger, country, subject and consequences still need admission.
+function recoverEncodedDecision(raw,event) {
+  if (event.kind !== "player" || event.playerRelated !== true || list(event.concerns).length !== 1 ||
+      list(event.impacts?.actionIds).length !== 1) return;
+  try {
+    const batch = JSON.parse(raw);
+    if (!Array.isArray(batch) || batch.length !== 1 || typeof batch[0] !== "string") return;
+    const row = JSON.parse(batch[0]);
+    if (!object(row) || JSON.stringify(row) !== batch[0].trim() || Object.keys(row).length !== 7 ||
+        row.kind !== "decision" || !text(row.polityKey) || row.polityKey !== event.concerns[0] ||
+        !text(row.actionId) || row.actionId !== event.impacts.actionIds[0] || !text(row.name) ||
+        row.scope !== "national" || row.disposition !== "enacted" ||
+        !["programme","policy"].includes(row.decisionType)) return;
+    const decoded = JSON.stringify([row]);
+    if (readPoliticalProposals(decoded)[0]?.kind === "decision") return decoded;
+  } catch { /* Leave invalid input on the ordinary refusal path. */ }
+}
+
 // Check the original wrappers before accepting a flattened value. The ordinary
 // impacts merge chooses one alias and gives outer keys priority. Neither rule
 // can resolve competing proposals. Keep a malformed row for native settlement
@@ -104,6 +126,11 @@ export function normalizePoliticalProposalField(event, source) {
   if (typeof raw !== "string" || raw.length > maxProposalLength) {
     event.politicalProposals = rejected;
   } else if (nested && readPoliticalProposals(raw).some(row => row.kind === "malformed")) {
+    const decoded = recoverEncodedDecision(raw,event);
+    if (decoded) {
+      event.politicalProposals = decoded;
+      return;
+    }
     const type = diagnosticCount(raw);
     if (type) event[rejectedBallot] = type;
     event.politicalProposals = rejected;

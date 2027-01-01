@@ -1166,7 +1166,8 @@ export { joinPolityNames };
 // orders by id alone, so their words are sent once (playerFocus.js).
 export const buildActionHistoryText = (actions, { includeResolved = false, includePlanned = true, limit = ACTION_HISTORY_LIMIT, ids = false } = {}) => {
   const normalizedActions = normalizeActions(actions)
-    .filter((action) => includePlanned || action.status !== "planned");
+    // An unverified instruction must not become an enacted fact in future context.
+    .filter((action) => action.resolution !== "unverified" && (includePlanned || action.status !== "planned"));
   const renderAction = (action) => {
     // In a shared game every order names the polity that gave it.
     const kindLabel = `${action.kind === "chat" ? "chat" : "action"}${action.ownerCode ? `, ${action.ownerCode}` : ""}`;

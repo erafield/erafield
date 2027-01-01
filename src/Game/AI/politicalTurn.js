@@ -1,9 +1,11 @@
 /*! erafield - native settlement for generated timeline events. AGPL-3.0-or-later. */
+import { readPoliticalNarrative, retainPoliticalNarrative } from "../../runtime/politicalNarrative.js";
+import { reportedConsultation } from "./playerFocus.js";
 import { bindWorldEventAuthorityRefs } from "./nativeWorldIntegrity.js";
 import { readPoliticalProposals, rejectedBallotType } from "./politicalOutcomeWire.js";
 import { settleGeneratedPoliticalEvent } from "./politicalClaimRepair.js";
 import { bindCertifiedBallot, declaredPoliticalClaimRows, politicalCompletenessRowsForEvent, politicalImpactCompletenessIssue } from "./politicalImpactCompleteness.js";
-import { applyPoliticalRecords, decisionEvidenceMatches, normalizePoliticalOutcomes, resolveGovernmentDecision } from "../../runtime/politicalDecisionRecords.js";
+import { applyPoliticalRecords, decisionMandate, decisionEvidenceMatches, normalizePoliticalOutcomes, resolveGovernmentDecision } from "../../runtime/politicalDecisionRecords.js";
 import { resolvePublicReaction } from "../../runtime/politicalDynamics.js";
 import { electionDistrictsError } from "../../runtime/electionDistricts.js";
 import { resolveElectionResult } from "../../runtime/politicalElectionResult.js";
@@ -56,7 +58,9 @@ function compile(world,event,proposal,proposals,options) {
   if (kind === "decision") {
     const holder = {events:[{...event,agency:undefined}]};
     bindWorldEventAuthorityRefs(holder,{world,gameCountry:playerCountry,humanCountries:players,actions});
-    const bound = holder.events[0];
+    // Authority binding may discard citations it cannot resolve. Test the
+    // submitted impacts, including any extra citations, against that mandate.
+    const bound = {...event,agency:holder.events[0].agency};
     const decision = resolveGovernmentDecision(world,proposal,{date,event:bound,actions,game:{country:playerCountry}});
     if (decision.status === "confirmed") event.agency = bound.agency;
     return decision;
@@ -218,6 +222,7 @@ export function settlePoliticalTurnEvent(world,event,options = {}) {
   const claims = declaredPoliticalClaimRows(claimContext,event);
   const authored = scriptedPoliticalRequirements(scriptedNativeOutcomes).filter(req => req.eventId === event.id && req.date === event.date);
   const isAuthored = op => authored.some(req => matchesScriptedPoliticalOperation(op,req));
+  delete event.politicalNarrative;
   const proposals = readPoliticalProposals(event.politicalProposals).map(p => {
     // A malformed wire sentinel has no trustworthy target, even on a
     // single-country article that also carries another polity's operations.
@@ -238,10 +243,12 @@ export function settlePoliticalTurnEvent(world,event,options = {}) {
   const kept = legacy.operations.filter(op => {
     if (isAuthored(op)) return true;
     const polity = resolvePoliticalIdentity(world,op?.polityKey)?.polityKey || op?.polityKey;
-    if (!proposals.some(p => p.kind === "malformed" && !p.polityKey ||
-        p.polityKey === polity && p.kind !== "decision" && p.kind !== "reaction" &&
+    const unknown = proposals.some(p => p.kind === "malformed" && !p.polityKey);
+    if (!unknown && !proposals.some(p => p.polityKey === polity && p.kind !== "decision" && p.kind !== "reaction" &&
         !(p.kind === "election" && op?.op === "set-party-support"))) return true;
-    legacy.refused.push({op:op?.op,polityKey:op?.polityKey,reason:"Duplicate political operation alongside an outcome."});
+    legacy.refused.push({op:op?.op,polityKey:op?.polityKey,reason:unknown
+      ? "An unaddressed political proposal prevents validation of a parallel operation."
+      : "Duplicate political operation alongside an outcome."});
     return false;
   });
   if (Array.isArray(event.impacts.politicalActorOps)) event.impacts.politicalActorOps = kept;
@@ -262,6 +269,39 @@ export function settlePoliticalTurnEvent(world,event,options = {}) {
       const polityKey = refusal.polityKey || refusal.source?.polityKey;
       if (polityKey) outcomes.push({id:keyFor({kind:"legacy",polityKey,issue:refusal.op},event),kind:"legacy",polityKey,
         date:event.date,eventId:event.id,status:"pending",reason:refusal.reason,result:{op:refusal.op || ""}});
+    }
+  }
+  // A contact request with an actual public response is an ordinary
+  // player event. Never create an enacted (or pending) government measure
+  // from that contact. Leave every other malformed proposal on the usual
+  // refusal path. Bind authority from the order ledger, never the provider.
+  // A parallel strategy claim has its own completeness check. It cannot
+  // enact an order or stop an independently cited consultation being heard.
+  const onlyPriorities = options.reportOrderOutcomes && claims.length === 1 &&
+    claims[0].polityKey === proposals[0]?.polityKey && claims[0].effects?.length === 1 &&
+    claims[0].effects[0] === "strategy";
+  if (proposals.length === 1 && proposals[0].kind === "decision" &&
+      (!claims.length || onlyPriorities) && !reports.length && !settled.refused.length && !settled.operations.length &&
+      publicSource(event) && !event.visibleTo?.length && !event.audience?.length) {
+    const holder = {events:[{...event,agency:undefined}]};
+    bindWorldEventAuthorityRefs(holder,{world,gameCountry:options.playerCountry,
+      humanCountries:options.players,actions:options.actions});
+    const bound={...event,agency:holder.events[0].agency};
+    const contact = reportedConsultation(bound,proposals[0],options.actions,world);
+    if (contact) {
+      event.agency=bound.agency;
+      const polityKey = proposals[0].polityKey;
+      if (contact === "attempted") settled.adjusted.push({op:"nonbinding consultation",polityKey});
+      else {
+        settled.refused.push({op:"decision",polityKey,reason:"The order authorised contact only. No response was established."});
+        if (options.reportOrderOutcomes) {
+          const proposal = proposals[0];
+          event.politicalOutcomes = normalizePoliticalOutcomes([{id:keyFor(proposal,event),kind:"decision",
+            polityKey,actionId:proposal.actionId,eventId:event.id,date:event.date,status:"pending",
+            reason:"contact-unverified",result:{}}]);
+        }
+      }
+      return settled;
     }
   }
   // Votes before appointments, independently of array order. A poll cannot
@@ -322,6 +362,16 @@ export function settlePoliticalTurnEvent(world,event,options = {}) {
       status:answer.status,reason:answer.reason,result:answer.status === "pending" && Object.keys(subject).length
         ? {...answer.result,subject} : answer.result || {},
       ...(kind === "decision" && text(actionId) ? {actionId} : {})};
+    // Distinguish an attempted final disposition from an intermediate
+    // draft. Only the former can close as unverified, never as adoption.
+    if (options.reportOrderOutcomes && kind === "decision" && row.status === "pending" &&
+        ["invalid-decision","unverified-order","unverified-mandate"].includes(row.reason) &&
+        proposals.length === 1 && proposal.scope === "national" && list(event.impacts.actionIds).includes(actionId) &&
+        list(options.actions).filter(a => a.id === actionId && a.status === "planned" && a.kind === "action" &&
+          (a.ownerCode || options.playerCountry) === polityKey).length === 1 &&
+        ["programme","policy"].includes(proposal.decisionType) && proposal.disposition === "enacted" &&
+        text(proposal.name) && Object.keys(proposal).length === 7)
+      row.result = {...row.result,submittedEnactment:true};
     if (!normalizePoliticalOutcomes([row]).length) {
       settled.refused.push({op:kind,polityKey,reason:"Invalid or unaddressed political evidence."});
       continue;
@@ -416,6 +466,15 @@ export function finalizePoliticalReports(candidate,issues,claimContext) {
     // A genuine scenario report survives rebinding. It still cannot be used
     // as history evidence for an unconfirmed outcome.
     if (!event.politicalScriptId) {
+      // Retain a public account only on admission, before generating the
+      // authoritative fallback. Never promote the article into evidence.
+      // Bare election diagnostics may contain a rejected slate or a
+      // claimant's name. They are never themselves news. Only the actual
+      // dispatched article has a source or a timeline category.
+      const electoral = rejectedBallotType(event) || issue?.kind?.startsWith("election") ||
+        list(event.politicalOutcomes).some(row => row.kind === "election" || row.result?.op === "election");
+      if (!electoral || event.source === "ai" || ["world","player","politics","diplomacy"].includes(event.kind))
+        retainPoliticalNarrative(event);
       describeUnsettled(event);
       redacted = true;
     }
@@ -424,6 +483,39 @@ export function finalizePoliticalReports(candidate,issues,claimContext) {
   // Build it from the visible headlines instead of sending that claim back.
   if (redacted && candidate.summary) candidate.summary = list(candidate.events)
     .filter(publicSource).map(event => text(event.title)).filter(Boolean).join(" · ").slice(0,1200);
+}
+
+// An earlier multi-order article may have identified the measure without
+// a valid mandate. A later *individual* answer should not be read as proof
+// of adoption, nor should its appearance keep the same instruction cycling.
+// Require an earlier dated ledger entry and a new native primary reference.
+// Never infer that a policy passed from the text or the map marker.
+function attachOrderFollowup(event,actions,game,world) {
+  const ids = list(event?.impacts?.actionIds);
+  if (ids.length !== 1 || event.source !== "ai" || !event.playerRelated || !publicSource(event) ||
+      !event.title || !event.description || event.politicalOutcomeIncomplete || event.orderClaimEvidence ||
+      event.publicStatement || event.scriptedBeat || event.politicalScriptId || event.trigger ||
+      event.outcomes?.length || event.stale || event.agency?.sovereignActors?.length !== 1 ||
+      Object.entries(event.impacts).some(([k,v]) => !["actionIds","markerOps"].includes(k) &&
+        (Array.isArray(v) ? v.length : v != null))) return;
+  const [action,...others] = list(actions).filter(item => item?.id === ids[0]);
+  if (others.length || !action?.overdue || action.status !== "planned" || action.kind !== "action" ||
+      action.unitRevert) return;
+  const polityKey = action.ownerCode || game?.country;
+  if (!polityKey || list(event.concerns).length !== 1 || event.concerns[0] !== polityKey ||
+      !decisionMandate(event,polityKey,action.id)) return;
+  const id = keyFor({kind:"decision",polityKey,actionId:action.id},event);
+  const old = list(world.politicalRecords).find(item => item.id === id);
+  const previous = canonicalTurnEventRound({id:old?.eventId,date:old?.date});
+  const current = canonicalTurnEventRound(event);
+  if (old?.kind !== "decision" || old.status !== "pending" || old.polityKey !== polityKey ||
+      old.actionId !== action.id || !old.result?.submittedEnactment || old.result.orderOutcome ||
+      !previous || !current || previous >= current || compareGameDates(old.date,event.date) > 0) return;
+  event.politicalOutcomes = [{id,kind:"decision",polityKey,actionId:action.id,
+    date:event.date,eventId:event.id,status:"pending",reason:"unverified-mandate",
+    result:{submittedEnactment:true,followup:true}}];
+  event.politicalOutcomeIncomplete = true;
+  retainPoliticalNarrative(event);
 }
 
 // Event curation and Intervene can change which answers survive and allocate
@@ -450,7 +542,10 @@ export function bindPoliticalProof(events,actions,game,world = {}) {
     return canonical;
   };
   for (const event of events) {
+    if (!event.politicalOutcomes?.length && world.politicalRecords?.length)
+      attachOrderFollowup(event,actions,game,world);
     if (!event.politicalOutcomes?.length) continue;
+    const previouslyIncomplete = event.politicalOutcomeIncomplete;
     event.politicalOutcomes = normalizePoliticalOutcomes(event.politicalOutcomes.map(record => {
       const row = {...record,id:permanentId(record,event),eventId:event.id};
       if (row.kind === "reaction" && bound.has(row.result?.previous))
@@ -480,15 +575,56 @@ export function bindPoliticalProof(events,actions,game,world = {}) {
       event.politicalOutcomeIncomplete = true;
       return {...row,status:"pending",reason:"unverified-mandate",result:{}};
     }));
-    if (event.politicalOutcomeIncomplete && !event.politicalScriptId) describeUnsettled(event);
+    if (event.politicalOutcomeIncomplete && !event.politicalScriptId) {
+      // Curation can remove a mandate or a ballot after initial admission.
+      // Capture the article on that first failure, never a fallback headline.
+      if (!previouslyIncomplete) retainPoliticalNarrative(event);
+      describeUnsettled(event);
+    }
   }
+}
+
+// Called only after final curation and native order settlement. The queue
+// disposition belongs on the matching public receipt, not in the order
+// proposal. It cannot certify a policy or supply new political effects.
+export function recordUnverifiedOrders(events,actions,round) {
+  const closed = new Map(list(actions).filter(action => action?.status === "resolved" &&
+    action.resolution === "unverified" && action.resolvedRound === round).map(action => [action.id,action]));
+  if (!closed.size) return;
+  for (const event of events) {
+    const ids = list(event?.impacts?.actionIds);
+    const order = ids.length === 1 && closed.get(ids[0]);
+    if (!order || !event.politicalOutcomeIncomplete || !readPoliticalNarrative(event) ||
+        event.agency?.authority !== "player-order" || event.agency.authorityRef !== order.id) continue;
+    event.politicalOutcomes = list(event.politicalOutcomes).map(row =>
+      row.kind === "decision" && row.status === "pending" && row.actionId === order.id &&
+      row.polityKey === event.agency.sovereignPolity && (!order.ownerCode || order.ownerCode === row.polityKey) &&
+      row.eventId === event.id && row.date === event.date
+        ? {...row,result:{...row.result,orderOutcome:"unverified"}} : row);
+  }
+}
+
+// Normalize the mandate shape independently of key order after save normalization.
+function orderMandate({agency} = {}) {
+  if (!agency) return null;
+  return [agency.principalKind,agency.principal,agency.sovereignPolity,agency.authority,agency.authorityRef,
+    list(agency.sovereignActors).map(actor => [actor.polity,actor.authority,actor.authorityRef])];
 }
 
 export function verifyPoliticalProof(events,retained) {
   const byId = new Map(retained.map(event => [event.id,event]));
   for (const event of events) {
-    if (!event.politicalOutcomes?.length) continue;
     const source = byId.get(event.id);
+    // A nonbinding approach needs the same mandate and public reaction
+    // after event curation, even when no political decision took effect.
+    if (event.agency?.authority === "player-order" && !event.politicalOutcomes?.length &&
+        event.impacts?.politicalPressureSignals?.length && readPoliticalNarrative(event) &&
+        (source?.date !== event.date || JSON.stringify(orderMandate(source)) !== JSON.stringify(orderMandate(event)) ||
+         JSON.stringify(readPoliticalNarrative(source)) !== JSON.stringify(readPoliticalNarrative(event)) ||
+         JSON.stringify(source.impacts?.actionIds) !== JSON.stringify(event.impacts.actionIds) ||
+         JSON.stringify(source.impacts?.politicalPressureSignals) !== JSON.stringify(event.impacts.politicalPressureSignals)))
+      throw new Error("Order evidence changed after turn settlement.");
+    if (!event.politicalOutcomes?.length) continue;
     if (source?.date !== event.date || JSON.stringify(source.politicalOutcomes) !== JSON.stringify(event.politicalOutcomes))
       throw new Error("Political evidence changed after turn settlement.");
   }

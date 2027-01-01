@@ -65,23 +65,23 @@ export const workshopChecks=createWorkshopChecks();
 // Compare identity, never sort UUIDs or infer a link from a title or a date.
 export function workshopCards(scenarios,checks){
  const installed=new Map(),cards=new Map();
- for(const world of scenarios){
-  const id=workshopListing(world);
-  if(id&&world.workshopVersionId===checks.get(id)?.head?.versionId)installed.set(id,world.id);
+ for(const scenario of scenarios){
+  const id=workshopListing(scenario);
+  if(id&&scenario.workshopVersionId===checks.get(id)?.head?.versionId)installed.set(id,scenario.id);
  }
- for(const world of scenarios){
-  const id=workshopListing(world);
+ for(const scenario of scenarios){
+  const id=workshopListing(scenario);
   if(!id)continue;
   const {head,pending,manual,failed}=checks.get(id)??{};
-  const current=head?.versionId===world.workshopVersionId;
+  const current=head?.versionId===scenario.workshopVersionId;
   const newer=head&&!current&&head.ordinal>1;
   const latestId=installed.get(id);
   const update=newer&&!latestId?head:null;
-  const label=world.workshopEdited?"Edited copy":"Workshop";
-  let source=label+" · "+world.workshopRevision;
+  const label=scenario.workshopEdited?"Edited copy":"Workshop";
+  let source=label+" · "+scenario.workshopRevision;
   if(current)source=label+" · v"+head.ordinal;
   else if(update)source=label+" · v"+head.ordinal+" available";
-  else if(newer&&latestId)source=(world.workshopEdited?label:"Older copy")+" · v"+head.ordinal+" installed";
+  else if(newer&&latestId)source=(scenario.workshopEdited?label:"Older copy")+" · v"+head.ordinal+" installed";
   let note="";
   if(manual){
    if(pending)note="Checking for updates...";
@@ -91,13 +91,13 @@ export function workshopCards(scenarios,checks){
    else if(update)note="Your existing world and campaigns will be kept.";
    else note="The latest version is already in Worlds.";
   }
-  cards.set(world.id,{source,update,latestId:newer?latestId:null,note,pending:!!pending});
+  cards.set(scenario.id,{source,update,latestId:newer?latestId:null,note,pending:!!pending});
  }
  return cards;
 }
 
-export async function installWorldUpdate({world,head,api,transfer,refresh,current}){
- if(!api||!head||head.scenarioId!==workshopListing(world)||head.versionId===world.workshopVersionId||head.ordinal<=1||!current())return {phase:"selection_changed"};
+export async function installWorldUpdate({world:scenario,head,api,transfer,refresh,current}){
+ if(!api||!head||head.scenarioId!==workshopListing(scenario)||head.versionId===scenario.workshopVersionId||head.ordinal<=1||!current())return {phase:"selection_changed"};
  const {scenarioId,versionId,packageBytes,sha256,mediaType}=head;
  const start=()=>installWorkshopFile(api,{scenarioId,versionId,packageBytes,sha256,mediaType});
  const result=await (transfer?transfer.withTransfer(start,current):start());

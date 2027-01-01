@@ -1,5 +1,6 @@
 /*! erafield - political timeline integration. AGPL-3.0-or-later. */
 import test from "node:test";
+import { prepareJumpAnswer } from "./jumpAnswerPipeline.js";
 import assert from "node:assert/strict";
 import { settleCountedElection, settlePoliticalTurnEvent, bindPoliticalProof, advancePoliticalTurn, finalizePoliticalReports, verifyPoliticalProof } from "./politicalTurn.js";
 import { politicalFailureKind, politicalFailureNotice, recoverPoliticalReport } from "./politicalReportRecovery.js";
@@ -40,9 +41,9 @@ function admit(opening,event,options = {}) {
   finalizePoliticalReports({events:[event]},[],null);
   return settled;
 }
-function apply(opening,events,through = date,from = originDate) {
+function apply(opening,events,through = date,from = originDate,orders = actions) {
   const retained = normalizeEvents(events);
-  bindPoliticalProof(retained,actions,game);
+  bindPoliticalProof(retained,orders,game);
   const merged = applyEventImpactsToWorld({world:opening,events:retained,requirePoliticalActorOps:true});
   const result = advancePoliticalTurn(merged.world,retained,{originDate:from,targetDate:through,originWorld:opening});
   return normalizeWorldState(JSON.parse(JSON.stringify(result)));
@@ -526,5 +527,187 @@ test("old articles explain an unconfirmed office change using only dated public 
     const copy=structuredClone(old);
     mutate(copy);
     assert.equal(recoverPoliticalReport(copy),null);
+  }
+});
+
+const adoptFund = [{...actions[0],text:"Enact a revolving credit fund."}];
+
+test("a domestic programme can survive a separate numeric update on the same order",()=>{
+  const opening = world();
+  for (const stats of [{economy:{gdpGrowth:1.75}},{backend:{budgetBalance:-4.8,publicDebt:66}},
+      {stability:67,indices:{internalSecurity:55},customStats:{localResilience:76}}]) {
+    const event=report([decision],{kind:"player",playerRelated:true,source:"ai",
+      impacts:{actionIds:["order-1"],polityChanges:[{operation:"update",code:polityKey,stats}]}});
+    const result=admit(opening,event,{actions:adoptFund});
+    assert.deepEqual(result.refused,[]);
+    const saved=normalizeEvents(JSON.parse(JSON.stringify([event])));
+    bindPoliticalProof(saved,adoptFund,game);
+    assert.equal(saved[0].politicalOutcomes[0].status,"confirmed");
+    assert.equal(settleOrders(adoptFund,saved,{game,round:2,world:opening})[0].status,"resolved");
+    assert.equal(apply(opening,saved,date,originDate,adoptFund).politicalRecords[0].status,"confirmed");
+    assert.deepEqual(saved[0].impacts.polityChanges[0].stats,stats);
+    saved[0].impacts.polityChanges[0].name="New country";
+    bindPoliticalProof(saved,adoptFund,game);
+    assert.equal(saved[0].politicalOutcomes[0].status,"pending");
+  }
+});
+
+test("numeric readings cannot supply a missing mandate or hide other powers",()=>{
+  for (const patch of [{code:"West"},{name:"New"},{tags:[]},{operation:"rename"},{operation:"create"},
+      {stats:{leader:"Unknown"}},{stats:{economy:{invalid:4}}},{stats:{stability:"45"}},
+      {stats:{indices:{index:{private:true}}}},{military:{rating:50}},{intelligence:22},{secret:true},{note:"Profile edit"},{stats:{backend:{gdp:-2}}},
+      {stats:{economy:{unemployment:102}}},{stats:{indices:{internalSecurity:118}}}]) {
+    const event=report([decision],{kind:"player",playerRelated:true,source:"ai",
+      impacts:{actionIds:["order-1"],polityChanges:[{operation:"update",code:polityKey,stats:{stability:48},...patch}]}});
+    admit(world(),event,{actions:adoptFund});
+    assert.equal(event.politicalOutcomes[0].status,"pending",JSON.stringify(patch));
+  }
+  for(const actionIds of [[],["other"],["order-1","other"]]) {
+    const event=report([decision],{kind:"player",playerRelated:true,source:"ai",
+      impacts:{actionIds,polityChanges:[{operation:"update",code:polityKey,stats:{stability:48}}]}});
+    admit(world(),event,{actions:adoptFund});
+    assert.ok(!event.politicalOutcomes?.some(row=>row.status==="confirmed"),JSON.stringify({actionIds,ids:event.impacts.actionIds}));
+  }
+});
+
+test("an independent native appointment survives a failed programme in an old save",()=>{
+  const id="event-ai-r0002-20280201-001";
+  const event={id,source:"ai",date,kind:"politics",concerns:[polityKey],politicalOutcomeIncomplete:true,
+    title:"Political report from East",description:"Unconfirmed",impacts:{actionIds:["order-1"],
+      politicalActorOps:[pack("replace-leader",{office:"headOfState",leader:{name:"Alma Stone"}}),
+        pack("set-strategy",{patch:{goals:["negotiate"]}})],
+      polityChanges:[{code:polityKey,operation:"update",stats:{stability:67}}]},
+    politicalOutcomes:[{id:"decision:"+JSON.stringify([polityKey,"order-1"]),kind:"decision",
+      polityKey,eventId:id,date,actionId:"order-1",reason:"unverified-mandate",status:"pending",result:{}}]};
+  const [saved]=normalizeEvents(JSON.parse(JSON.stringify([event])));
+  const before=structuredClone(saved), report=recoverPoliticalReport(saved);
+  assert.match(report.title,/Alma Stone/);
+  assert.match(report.description,/unconfirmed/);
+  assert.equal(saved.politicalOutcomes[0].status,"pending");
+  assert.deepEqual(before,saved);
+  for (const change of [e=>{e.hidden=true;},e=>{e.stale=true;},e=>{e.visibleTo=["Someone"];},
+    e=>{e.politicalOutcomes[0].eventId="different";},e=>{e.politicalOutcomes[0].date=originDate;},
+    e=>{e.impacts.politicalActorOps[0].secret=true;},e=>{e.impacts.politicalActorOps[0].argsJson="{";},
+    e=>{e.impacts.polityChanges[0].stats.leader="Someone else";},e=>{e.impacts.politicalActorOps.push(e.impacts.politicalActorOps[0]);}]) {
+    const copy=structuredClone(saved);
+    change(copy);
+    assert.equal(recoverPoliticalReport(copy),null);
+  }
+});
+
+test("a numeric update and a quoted or copied order cannot manufacture consent",()=>{
+  for (const rawInput of ["Draft a revolving credit fund.","Do not enact a revolving credit fund.",
+      "Open talks with the council for a revolving credit fund.","Enact a revolving credit fund if parliament agrees.",
+      "Enact a revolving credit fund. First consult the minister."]) {
+    for (const name of [decision.name,rawInput]) {
+      const event=report([{...decision,name}],{kind:"player",playerRelated:true,source:"ai",
+        impacts:{actionIds:["order-1"],polityChanges:[{operation:"update",code:polityKey,stats:{stability:51}}]}});
+      admit(world(),event,{actions:[{...adoptFund[0],rawInput,text:rawInput,title:decision.name}]});
+      assert.equal(event.politicalOutcomes[0].status,"pending");
+      assert.ok(!JSON.stringify(event.politicalOutcomes).includes(rawInput));
+    }
+  }
+});
+
+test("restricted and stale decision evidence cannot become public through normalization",()=>{
+  const entry=report([decision],{impacts:{actionIds:["order-1"]}});
+  admit(world(),entry);
+  assert.equal(entry.politicalOutcomes[0].status,"confirmed");
+  for (const mask of [{stale:true},{visibleTo:["Other"]},{secret:true},{visibleTo:"invalid"}]) {
+    for(const nested of [false,true]) {
+      const copy=structuredClone(entry), row=copy.politicalOutcomes[0];
+      Object.assign(nested ? row.result : row,mask);
+      assert.equal(normalizeEvents([copy])[0].politicalOutcomes.length,0);
+    }
+  }
+});
+
+test("a declared consultation can answer its contact mandate without enacting anything",()=>{
+  const opening=world(), meeting=[{...actions[0],ownerCode:polityKey,
+    rawInput:"Open talks with the Harbour Workers Council of Islands about support for budget stabilisation in exchange for labour safeguards."}];
+  const contact={...decision,decisionType:"consultation",name:"Budget talks with the council"};
+  const make=()=>report([contact],{source:"ai",kind:"player",playerRelated:true,
+    title:"Minister Opens Budget Dialogue with the Council",
+    description:"Delegates met to discuss the budget. The council offered amendments.",
+    impacts:{actionIds:["order-1"],politicalPressureSignals:pressure}});
+  const event=make(), before=structuredClone(opening);
+  const result=admit(opening,event,{actions:meeting});
+  assert.equal(result.adjusted[0]?.op,"nonbinding consultation");
+  assert.deepEqual(result.operations,[]);
+  assert.deepEqual(result.refused,[]);
+  assert.equal(event.politicalOutcomes,undefined);
+  assert.deepEqual(opening,before);
+  const [retained]=normalizeEvents(JSON.parse(JSON.stringify([event])));
+  assert.equal(settleOrders(meeting,[retained],{game,round:2,world:opening})[0].status,"resolved");
+  for(const mutate of [(e,a)=>{a[0].rawInput+=" Ratify the pact.";},
+    (e,a)=>{a[0].rawInput="Open talks with the council if parliament consents.";},
+    (e,a)=>{a[0].ownerCode="West";},e=>{e.hidden=true;},e=>{e.visibleTo=["West"];},
+    e=>{e.description="No invitation was sent.";},e=>{e.description+=" The invitation was never sent.";},
+    e=>{e.impacts.politicalPressureSignals=[];},
+    e=>{e.impacts.actionIds.push("second");},e=>{e.impacts.projectOps=[{}];},
+    e=>{e.politicalProposals=JSON.stringify([{...contact,official:true}]);}]) {
+    const next=make(), orders=structuredClone(meeting);
+    mutate(next,orders);
+    const rejected=admit(opening,next,{actions:orders});
+    assert.ok(rejected.refused.length,String(mutate));
+    assert.ok(!next.politicalOutcomes?.some(row=>row.status==="confirmed"));
+    assert.equal(settleOrders(orders,[next],{game,round:2,world:opening})[0].status,"planned");
+  }
+});
+
+test("a policy label cannot enact an invitation or strand later evidence of contact",()=>{
+  const text="Open talks with the Metal Workers Council of Islands about support for budget stabilisation in exchange for labour safeguards.";
+  const orders=[{...actions[0],text,rawInput:text,ownerCode:polityKey}];
+  const opening=world();
+  const response=(id,name,signals)=>report([{...decision,name}],{id,source:"ai",kind:"player",playerRelated:true,
+    title:"Minister and Council Begin Budget Talks",description:"The parties met to discuss labour safeguards. The opposition would not support the proposed budget.",
+    impacts:{actionIds:["order-1"],politicalPressureSignals:signals}});
+  const first=response("first",text.slice(0,40),[]);
+  assert.equal(admit(opening,first,{actions:orders}).refused.length,1);
+  assert.equal(first.politicalOutcomes,undefined);
+  assert.equal(first.politicalOutcomeIncomplete,true);
+  const reopened=settleOrders(orders,normalizeEvents([first]),{game,round:2,world:opening});
+  assert.equal(reopened[0].status,"planned");
+  const second=response("next",text,pressure);
+  const result=admit(opening,second,{actions:reopened});
+  assert.equal(result.adjusted[0]?.op,"nonbinding consultation");
+  assert.deepEqual(result.operations,[]);
+  assert.equal(second.politicalOutcomes,undefined);
+  assert.equal(settleOrders(reopened,normalizeEvents([second]),{game,round:3,world:opening})[0].status,"resolved");
+  const unrelated=response("unsafe",text,pressure);
+  unrelated.impacts.projectOps=[{}];
+  admit(opening,unrelated,{actions:orders});
+  assert.equal(unrelated.politicalOutcomes[0].status,"pending");
+});
+
+test("an encoded proposal cannot turn a contact into a policy or supply a missing mandate",()=>{
+  const text="Open talks with the Harbour Council about credit.";
+  const contact={...actions[0],id:"invite",ownerCode:polityKey,rawInput:text,text};
+  const invites={...decision,actionId:contact.id,name:"Credit consultation"};
+  const make=(row,title)=> {
+    const raw={id:"one",date,title,kind:"player",playerRelated:true,concerns:[polityKey],
+      description:"The council met with delegates. They proposed narrower terms.",
+      impacts:{actionIds:[row.actionId],politicalProposals:[JSON.stringify(row)],
+        politicalPressureSignals:[polityKey+"~economic_intervention~positive~minor~false"]}};
+    const {payload}=prepareJumpAnswer("jumpForward",{events:[raw],stopDate:date,summary:"Credit"});
+    return {...payload.events[0],source:"ai"};
+  };
+  const entry=make(invites,"Cabinet Opens Talks with the Harbour Council");
+  const orders=[...adoptFund,contact], opening=world();
+  assert.equal(admit(opening,entry,{actions:orders}).adjusted[0]?.op,"nonbinding consultation");
+  assert.equal(entry.politicalOutcomes,undefined);
+  const fund=make(decision,"A new credit fund");
+  fund.id="two";
+  assert.deepEqual(admit(opening,fund,{actions:orders}).refused,[]);
+  const saved=normalizeEvents(JSON.parse(JSON.stringify([entry,fund])));
+  bindPoliticalProof(saved,orders,game);
+  assert.deepEqual(settleOrders(orders,saved,{game,round:2,world:opening}).map(a=>a.status),["resolved","resolved"]);
+  const after=apply(opening,saved,date,originDate,orders);
+  assert.deepEqual(after.politicalRecords.filter(r=>r.status==="confirmed").map(r=>r.actionId),["order-1"]);
+  for (const invalid of [[],[{...adoptFund[0],ownerCode:"Other"}],[{...adoptFund[0],status:"resolved"}],
+      [{...adoptFund[0],text:"Repair the quay."}]]) {
+    const bad=make(decision,"Fund announced");
+    assert.ok(admit(opening,bad,{actions:invalid}).refused.length);
+    assert.equal(bad.politicalOutcomes[0].status,"pending");
   }
 });

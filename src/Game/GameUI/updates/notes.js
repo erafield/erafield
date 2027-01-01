@@ -57,6 +57,18 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-political-reports", kind: "minor", channel: "beta", date: "2027-01-02",
+    banners: [{
+      title: "Political reports and government orders",
+      items: [
+        "Unconfirmed political reports can now show the original article alongside the official record.",
+        "An invitation to talks can count as sent even if the other side declines.",
+        "Separate orders issued on the same day keep their own reports.",
+        "Orders with a reported outcome leave the queue even when the measure was not enacted.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-world-tools-military", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Military in World Tools",

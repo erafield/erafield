@@ -59,6 +59,44 @@ function officeReport(event,polity) {
   return {title,description,digest:description};
 }
 
+// An old save can retain a successful office operation next to a failed
+// programme. The programme is no evidence for (or against) the appointment.
+// Only describe the dated operation. Never infer tenure, a death, a second
+// office or a transfer of powers from today's government or the article.
+function recordedOffice(event) {
+  const visible = row => isPublicPoliticalEvidence(row) && !row.stale &&
+    (row.visibleTo == null || Array.isArray(row.visibleTo) && !row.visibleTo.length);
+  if (!event?.politicalOutcomeIncomplete || event.source !== "ai" || !event.id ||
+      !publicDatedEvent(event) || !visible(event) || !visible(event.impacts) ||
+      event.scriptedBeat || event.politicalScriptId || event.scriptedEventId ||
+      event.orderClaimEvidence || event.publicStatement || event.impacts.spyOps?.length ||
+      event.impacts.reports?.length || event.impacts.createdChats?.length) return null;
+  const [record] = list(event.politicalOutcomes);
+  if (!visible(record) || event.politicalOutcomes.length !== 1 || record.kind !== "decision" ||
+      !visible(record.result) || record.status !== "pending" || record.eventId !== event.id ||
+      record.date !== event.date || !record.actionId || !record.polityKey ||
+      record.id !== "decision:" + JSON.stringify([record.polityKey,record.actionId])) return null;
+  const polity = record.polityKey;
+  if (!list(event.concerns).includes(polity)) return null;
+  const ops = list(event.impacts.politicalActorOps);
+  const changes = list(event.impacts.polityChanges);
+  if (ops.some(op => !visible(op) || op.polityKey !== polity ||
+      !["replace-leader","set-strategy","set-traits","set-party-support"].includes(op.op))) return null;
+  const office = ops.filter(op => op.op === "replace-leader");
+  if (office.length !== 1) return null;
+  let args;
+  try { args = JSON.parse(office[0].argsJson); } catch { return null; }
+  if (!visible(args) || args.office !== "headOfState" || Object.keys(args).length !== 2 ||
+      !visible(args.leader) || Object.keys(args.leader).length !== 1) return null;
+  const leader = args.leader.name;
+  if (typeof leader !== "string" || !leader.trim() || leader.length > 150 || /\p{Cc}/u.test(leader)) return null;
+  if (changes.some(change => !visible(change) || change.code !== polity || change.operation !== "update" ||
+      change.stats && (!visible(change.stats) || change.stats.leader && change.stats.leader !== leader))) return null;
+  const title = uiString("{{leader}} listed as head of state in {{polity}}",{leader,polity});
+  const description = uiString("The change of leadership was recorded. The separate government measure remains unconfirmed.");
+  return {title,description,digest:description};
+}
+
 export function politicalFailureKind(event) {
   const failed = refusals(event);
   if (!failed.length || failed.length !== event.politicalOutcomes.length) return "";
@@ -124,6 +162,8 @@ function publicReading(event, polity) {
 // pressure signal and a rejected strategy patch are independent facts. Never
 // read generated prose, quotes, report metadata or private documents here.
 export function recoverPoliticalReport(event) {
+  const office = recordedOffice(event);
+  if (office) return office;
   const failed = refusals(event);
   if (!failed.length || failed.length !== event.politicalOutcomes.length || event.orderClaimEvidence) return null;
   const polity = failed[0].polityKey;

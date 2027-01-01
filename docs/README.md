@@ -1,20 +1,19 @@
 # erafield developer documentation
 
-erafield is an independent AI-powered geopolitical sandbox. For contribution, start with [Contributing to erafield](../CONTRIBUTING.md) and [current development conventions](conventions.md). For current release and runtime boundaries, use [release channels](release-channels.md) and [local engineering constraints](ERAFIELD_LOCAL_ENGINEERING.md).
+erafield is an independent AI-powered geopolitical sandbox. For contribution, start with [Contributing to erafield](../CONTRIBUTING.md). For current release and runtime boundaries, use [release channels](release-channels.md) and [local engineering constraints](ERAFIELD_LOCAL_ENGINEERING.md).
 
 The subsystem references below include inherited engineering documentation. Read them against the current source revision; historical project names, URLs, platform delivery claims and commands are not current Erafield operating instructions. Preserve original attribution and do not use historical instructions to run builds, fetch assets or publish anything.
 
 ## Start here
 
-- [Development conventions](conventions.md): source-only review, legitimate repository route, tests and attribution.
-- [Architecture overview](architecture.md): subsystem reference; verify current runtime and channel behavior in source.
-- [Prompt-making guide](ai-prompts.md): existing pipeline reference; verify current symbols and contracts before changes.
+- [Contributing to erafield](../CONTRIBUTING.md): repository participation, source review, tests and attribution.
+- [Historical development conventions](conventions.md): inherited reference only; not current setup or contribution instructions.
 
 ## Contents
 
 ### Getting Started
 - [Architecture Overview](architecture.md) — Tech stack, the three build variants and the `VITE_OH_WEB` flag, boot sequence, directory map, and the frontend↔`/api`↔storage data flow.
-- [Contributing & Conventions](conventions.md) — Repo/remote layout, release-channel workflow, PR-only process, commit/attribution and comment style, local dev, `node --test`, and frozen identifiers.
+- [Historical contributing and conventions](conventions.md) — inherited reference only. Current participation guidance is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ### Game
 - [Game Map & Rendering](game-map.md) — In-game MapLibre rendering: region/country layers, owner colouring, disputed stripes, labels, cities/markers/units, the decorative globe, and `world.json` data flow.
@@ -43,9 +42,9 @@ The subsystem references below include inherited engineering documentation. Read
 - [Languages & Translation](i18n.md) — Shipped language packs for the interface and the prompts' guidance, translation models on the device, Translate with my AI, a scenario's own language packs, the pattern and run lookup, writing UI code that translates (and what the extractor reads), regenerating the packs with Gemini.
 
 ### Web & Mobile
-- [Historical Web Build architecture](web-build.md) — The browser-only `VITE_OH_WEB` build: fetch-interceptor fake backend, IndexedDB stores, the map files the build carries under its own `/assets`; saves stay in the browser and move by export/import.
-- [Historical Android App architecture](mobile.md) — The Capacitor app with everything on the device: the `--mode android` bundle, the map inside the APK, file saving through the share sheet, native HTTP for LAN models, the `android` release channel and the build, and the move to the new app id with its handover build.
+- [Web Build (openhistoria.com)](web-build.md) — The browser-only `VITE_OH_WEB` build: fetch-interceptor fake backend, IndexedDB stores, the map files the build carries under its own `/assets`; saves stay in the browser and move by export/import.
+- [Android App](mobile.md) — The Capacitor app with everything on the device: the `--mode android` bundle, the map inside the APK, file saving through the share sheet, native HTTP for LAN models, the `android` release channel and the build, and the move to the new app id with its handover build.
 
 ### Delivery
-- [Historical Player Wiki architecture](wiki.md): reference only; review current Erafield website guidance before publication.
-- [Historical delivery and deployment architecture](delivery-and-deploy.md): reference only. Use [current release channels](release-channels.md) for operational instructions.
+- [The Player Wiki](wiki.md) — Maintaining openhistoria.com/wiki/: the markdown-to-HTML generator, `npm run wiki:check` for spotting when it has gone stale, the screenshot harness, and the main-vs-beta rules.
+- [Delivery, Deploy & Releases](delivery-and-deploy.md) — Full CI/release/deploy topology: build scripts, main/beta/alpha channels + PR-triplet, releasing beta to main without multiplayer, the release assets, the desktop, Android, site and test workflows, `build:site`, the admin-panel deploy engine, and the Workers.

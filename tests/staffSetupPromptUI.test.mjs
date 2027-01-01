@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -96,10 +96,10 @@ async function run(){
  check(!button('Staff')&&events.length===0,'setup without confirmation');
  button('Sign out and set up').click();
  await wait(()=>button('Staff'));
- check(events.join(',')==='out,staff_setup'&&!dialog(),'handoff or verified state');
+ check(events.join(',')==='staff_setup'&&!dialog(),'handoff or verified state');
  window.dispatchEvent(new Event('focus'));
  await wait(()=>button('Staff'));
- check(!dialog()&&events.length===2,'second enrolment');
+ check(!dialog()&&events.length===1,'second enrolment');
  trigger().click();
  await wait(card);
  check(!setup()&&card().textContent.includes('Verified for this sign-in'),'paired account offered setup');
@@ -108,10 +108,10 @@ async function run(){
  await wait(setup);
  setup().click();
  await wait(()=>button('Sign out and set up'));
- check(events.length===2&&!button('Staff'),'opened private setup without explicit confirmation');
+ check(events.length===1&&!button('Staff'),'opened private setup without explicit confirmation');
  button('Sign out and set up').click();
  await wait(()=>card()?.textContent.includes('Verified for this sign-in'));
- check(events.join(',')==='out,staff_setup,out,staff_setup'&&!setup()&&!dialog(),'manual setup did not complete');
+ check(events.join(',')==='staff_setup,staff_setup'&&!setup()&&!dialog(),'manual setup did not complete');
  // A browser has no native sign-out/setup bridge. Show desktop guidance
  // only, without invoking any action against a different account.
  view.render(<StaffSetupPrompt controller={{}} active session={{}}/>);
@@ -119,7 +119,7 @@ async function run(){
  check(dialog().textContent.includes('In the desktop game')&&!button('Set up authenticator'),'browser offered native setup');
  button('Later').click();
  await wait(()=>!dialog());
- check(events.length===4,'browser initiated setup');
+ check(events.length===2,'browser initiated setup');
  view.unmount();controller.dispose();
 }
 run().then(()=>parent.document.body.dataset.result='pass').catch(e=>{parent.document.body.dataset.result=e.message;});
@@ -143,11 +143,11 @@ function viewport(html,width,height=700){
 test('staff prompt bundles with the production Community and account components', async()=>{
  assert.match(await fixture(),/Protect your staff account/);
 });
-for (const width of [1100,390])test('existing staff on launch, live promotion and explicit handoff at '+width,{skip:!chrome},async()=>{
+function checkWindow(html){
  const dir=mkdtempSync(join(tmpdir(),'staff-setup-ui-'));
  try{
   const file=join(dir,'test.html');
-  writeFileSync(file,viewport(await fixture(),width));
+  writeFileSync(file,html);
   const run=spawnSync(chrome,['--headless=new','--no-first-run','--disable-background-networking','--disable-sync',
    '--disable-extensions','--disable-gpu','--user-data-dir='+join(dir,'profile'),'--window-size=1200,900',
    '--virtual-time-budget=12000','--dump-dom',pathToFileURL(file).href],
@@ -155,4 +155,55 @@ for (const width of [1100,390])test('existing staff on launch, live promotion an
   assert.equal(run.status,0,run.error?.message||run.stderr?.slice(-500));
   assert.equal(run.stdout.match(/<body[^>]* data-result="([^"]*)"/)?.[1],'pass');
  }finally{rmSync(dir,{recursive:true,force:true,maxRetries:3});}
+}
+for (const width of [1100,390])test('existing staff on launch, live promotion and explicit handoff at '+width,{skip:!chrome},async()=>{
+ checkWindow(viewport(await fixture(),width));
+});
+
+// Run the actual account window and preload with just the Electron IPC boundary
+// stubbed out. Each fresh frame receives one possible set of linked methods.
+function accountWindow(methods){
+ window.process={isMainFrame:true};
+ window.require=()=>({ipcRenderer:{
+  on(){},
+  async invoke(_,action){
+   if(action==='init')return {screen:methods.length?'setup_start':'sign_in',phase:'ready',providers:['discord','google'],
+    authenticatorSetupEnabled:true,setupMethods:methods,rememberedSession:true};
+   if(action==='cancel_setup')return {screen:'sign_in',phase:'setup_cancelled'};
+   throw Error('unexpected action');
+  }
+ }});
+ window.addEventListener('load',async()=>{
+  const $=id=>document.getElementById(id);
+  const check=(element,expected)=>{
+   if(!!element.offsetWidth!==expected||expected&&element.disabled)throw Error(element.id||element.dataset.provider||'divider');
+  };
+  try{
+   const social=Array.from(document.querySelectorAll('[data-provider]'));
+   if(social.length!==2)throw Error('providers');
+   if(methods.length){
+    for(const button of social)check(button,methods.includes(button.dataset.provider));
+    for(const id of ['email','password','submit'])check($(id),methods.includes('email'));
+    check(document.querySelector('.divider'),methods.includes('email')&&methods.length>1);
+    check($('cancel-setup'),true);
+    $('cancel-setup').click();
+    await new Promise(resolve=>setTimeout(resolve,10));
+   }else{
+    $('open-setup').click();
+    if(!$('status').textContent.includes('Sign in first'))throw Error('signed-out guidance');
+   }
+   for(const element of [...social,$('email'),$('password'),$('submit')])check(element,true);
+   if(document.querySelectorAll('iframe').length)throw Error('unexpected frame');
+   parent.document.body.dataset.result='pass';
+  }catch(e){parent.document.body.dataset.result=methods.join('+')+' failed '+e.message;}
+ });
+}
+for(const brand of ['Beta',''])test('linked methods in the '+(brand||'stable')+' authenticator window',{skip:!chrome},()=>{
+ const shell=readFileSync(join(root,'electron/erafieldAccountLifecycle'+brand+'.html'),'utf8');
+ const preload=readFileSync(join(root,'electron/erafieldAccountLifecyclePreload.cjs'),'utf8');
+ for(const methods of [[],['email'],['google'],['discord'],['email','google'],['email','discord'],['google','discord'],['email','google','discord']]){
+  const code='('+accountWindow+')('+JSON.stringify(methods)+');'+preload;
+  const html=shell.replace("script-src 'none'","script-src 'unsafe-inline'").replace('</body>',()=>'<script>'+code+'</script></body>');
+  checkWindow(viewport(html,520,730));
+ }
 });

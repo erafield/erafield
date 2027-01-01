@@ -27,21 +27,18 @@ test('opt-in self falls back once on a legacy API, never infers eligibility on e
  }
 });
 
-test('native handoff stops on stale account, verified factor, failed signout or account switch', async()=>{
- for (const failure of ['epoch','queued','paired','denied','switch',null]){
+test('only a current unpaired account can request the trusted setup handoff', async()=>{
+ for (const failure of ['epoch','queued','paired','denied',null]){
   const calls=[];
   let state={phase:'verified',assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:failure==='paired'}};
   let epoch=failure==='epoch'?'changed':'same';
   const controller={getPresentationEpoch:()=>epoch,getSnapshot:()=>state,
    eventDriven:true,refreshPresentation:async()=>{if(failure==='queued')epoch='changed';return state;}};
-  const native={signOut:async()=>{
-   calls.push('out');
-   if(failure==='denied')return {phase:'revocation_unconfirmed'};
-   if(failure!=='switch')state={phase:'signed_out'};
-   return {phase:'signed_out'};
-  },openSignIn:async mode=>{calls.push(mode);return {phase:'cancelled'};}};
+  const native={signOut:assert.fail,openSignIn:async mode=>{
+   calls.push(mode);return {phase:failure==='denied'?'unavailable':'cancelled'};
+  }};
   assert.equal(await beginStaffSetup(controller,native,'same'),failure===null);
-  assert.deepEqual(calls,['epoch','queued','paired'].includes(failure)?[]:failure?['out']:['out','staff_setup']);
+  assert.deepEqual(calls,['epoch','queued','paired'].includes(failure)?[]:['staff_setup']);
  }
 });
 
@@ -60,26 +57,61 @@ test('sandboxed preload forwards only a single fixed preset to the current nativ
  }
 });
 
-test('setup selector checks the exact main frame and signed-out state',async()=>{
+test('setup selector rejects spoofed methods, stale accounts and failed lookups before sign-out',async()=>{
  const handlers=new Map(),wc=new EventEmitter(),opened=[];
  wc.mainFrame={url:'http://127.0.0.1:4180/'};wc.isDestroyed=()=>false;wc.send=()=>{};
- let phase='verified';
+ const current=()=>({phase:'verified',presentationEpoch:'first',assurance:{username:'Example',emailVerified:true,profileComplete:true,mfaSatisfied:false}});
+ let view=current(),signOuts=0,reads=0,mode='valid';
  const runtime={
-  getPresentation:()=>({phase}),subscribePresentation:()=>()=>{},
-  reconcilePresentation:async()=>{},readPresentationDetails:async()=>{},signOut:async()=>{}
+  getPresentation:()=>view,subscribePresentation:()=>()=>{},
+  reconcilePresentation:async()=>{},
+  async readPresentationDetails({force}){
+   reads++;
+   assert.equal(force,true);
+   if(mode==='offline')throw Error('offline');
+   if(mode==='switched')view={...current(),presentationEpoch:'second'};
+   const linkedProviders=mode==='missing'?[]:mode==='invalid'?['fake']:mode==='unsupported'?['discord']:['email','google'];
+   return {detail:{phase:'complete',username:mode==='wrong'?'Another':'Example',mfaSatisfied:mode==='paired',
+    linkedProviders,nextRenameEpoch:null}};
+  },
+  async signOut(){
+   signOuts++;
+   if(mode==='denied')return {phase:'revocation_unconfirmed'};
+   if(mode!=='still_signed_in')view={phase:'signed_out'};
+   return {phase:'signed_out'};
+  }
  };
  const bridge=installNativeAccountEventBridge({ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},webContents:wc,runtime,
+  setupMethods:['email','google'],
   openSignIn:async(...a)=>{opened.push(a);return {phase:'cancelled'};}});
  const event={sender:wc,senderFrame:wc.mainFrame},open=handlers.get('erafield:account-lifecycle:open-sign-in');
- assert.equal((await open(event,'staff_setup')).phase,'sign_out_required');
- phase='signed_out';
+ view={phase:'signed_out'};
+ assert.equal((await open(event,'staff_setup')).phase,'unavailable');
+ view=current();
  for(const args of [['other'],['staff_setup','extra'],[{staff_setup:true}]]){
   assert.equal((await open(event,...args)).phase,'unavailable');
  }
  assert.equal((await open({...event,senderFrame:{url:wc.mainFrame.url}},'staff_setup')).phase,'unavailable');
+ for(mode of ['missing','offline','wrong','invalid','unsupported','paired','switched']){
+  view=current();
+  assert.equal((await open(event,'staff_setup')).phase,'unavailable',mode);
+ }
+ assert.equal(signOuts,0);
+ for(mode of ['denied','still_signed_in']){
+  view=current();
+  assert.equal((await open(event,'staff_setup')).phase,'unavailable');
+ }
  assert.equal(opened.length,0);
- await open(event,'staff_setup');await open(event);
- assert.deepEqual(opened,[['staff_setup'],[]]);bridge.dispose();
+ mode='valid';
+ const count=reads;
+ const status=handlers.get('erafield:account-security:accountStatus')(event);
+ const opening=open(event,'staff_setup');
+ assert.equal((await open(event,'staff_setup')).phase,'busy');
+ assert.equal((await status).phase,'complete');
+ assert.equal((await opening).phase,'cancelled');
+ assert.equal(reads,count+1);
+ await open(event);
+ assert.deepEqual(opened,[['staff_setup',['email','google']],[]]);bridge.dispose();
 });
 
 test('preset opens the existing setup form without a challenge or factor creation',async()=>{
@@ -95,7 +127,7 @@ test('preset opens the existing setup form without a challenge or factor creatio
    getRememberPreference:async()=>pref==='known'?{phase:pref,remember:false}:{phase:pref},
    beginAuthenticatorSetup:never,verifyAuthenticatorSetup:never,cancelAuthenticatorSetup:never
   };
-  const flow=createAccountLifecycleActions({runtime,acquireChallenge:never,validateNewPassword:()=>true,authenticatorSetupEnabled:enabled,initialSetup:requested});
+  const flow=createAccountLifecycleActions({runtime,acquireChallenge:never,validateNewPassword:()=>true,authenticatorSetupEnabled:enabled,setupMethods:requested?['email']:[]});
   const result=await flow.dispatch('init',{});
   assert.equal(result.screen,expected);
   if(expected==='setup_start')assert.equal((await flow.dispatch('cancel_setup',{})).screen,'sign_in');
@@ -127,7 +159,8 @@ test('desktop handoff opens protected beta setup through preload, event bridge a
   getRememberPreference:async()=>({phase:'known',remember:false}),
   beginAuthenticatorSetup:never,verifyAuthenticatorSetup:never,cancelAuthenticatorSetup:never,
   getPresentation:()=>view,subscribePresentation(fn){notify=fn;return ()=>{};},
-  readPresentationDetails:never,reconcilePresentation:never,
+  readPresentationDetails:async()=>({detail:{phase:'complete',username:'Example',linkedProviders:['email','google'],mfaSatisfied:false,nextRenameEpoch:null}}),
+  signInSocial:never,cancelSocial:never,signInSocialChosen:never,beginSocialAuthenticatorSetup:never,reconcilePresentation:never,
   async signOut(){
    signOuts++;
    view={phase:'signed_out',assurance:null,presentationEpoch:null,displayName:null,activity:'idle',persistence:'opted_out'};
@@ -147,8 +180,8 @@ test('desktop handoff opens protected beta setup through preload, event bridge a
   }
  }
  const dialog=createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,session,parent,runtime,brandChannel:'beta',
-  challenge:{acquire:never,dispose(){}},validateNewPassword:()=>true,authenticatorSetupEnabled:true});
- const bridge=installNativeAccountEventBridge({ipcMain,webContents,runtime,openSignIn:dialog.open});
+  challenge:{acquire:never,dispose(){}},validateNewPassword:()=>true,authenticatorSetupEnabled:true,socialProviders:['google','discord']});
+ const bridge=installNativeAccountEventBridge({ipcMain,webContents,runtime,openSignIn:dialog.open,setupMethods:dialog.setupMethods});
  const controller=createNativeAccountPresentation({desktop:true,currentOrigin:origin,bridge:exposed.erafieldAccountStatus,lifecycle:exposed.erafieldAccountLifecycle});
  try{
   await controller.refreshPresentation();
@@ -158,6 +191,8 @@ test('desktop handoff opens protected beta setup through preload, event bridge a
   assert.equal(protectedWindow,true);
   assert.match(dialogUrl,/erafieldAccountLifecycleBeta\.html$/);
   assert.equal(received.screen,'setup_start');
+  assert.deepEqual(received.setupMethods,['email','google']);
+  assert.deepEqual(received.providers,['google','discord']);
   assert.equal(received.phase,'ready');
   assert.equal(received.authenticatorSetupEnabled,true);
   assert.equal(controller.getSnapshot().phase,'signed_out');

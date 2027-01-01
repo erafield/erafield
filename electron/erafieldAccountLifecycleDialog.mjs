@@ -23,7 +23,7 @@ function validSetup(v){
 const setupFailures=new Set(["existing_factor_requires_review","profile_required","email_verification_required","setup_unconfirmed","verification_unconfirmed","challenge_expired","sign_out_required","storage_unavailable"]);
 const recoveryTerminal=new Set(["cancelled","expired","request_unconfirmed","verification_unconfirmed","reset_unconfirmed","password_reset_sign_in_required","revocation_unconfirmed","unavailable"]);
 const uncertain=new Set(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed","unavailable","outcome_unknown"]);
-export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,authenticatorSetupEnabled=false,initialSetup=false,onCodeRequired=null,onComplete=()=>{}}={}){
+export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,authenticatorSetupEnabled=false,setupMethods=[],onCodeRequired=null,onComplete=()=>{}}={}){
  if(!["signIn","signUp","verifySignupEmail","profileStatus","completeProfile","signOut"].every(k=>typeof runtime?.[k]==="function")||
  typeof runtime?.sessionClient?.verify!=="function"||typeof acquireChallenge!=="function"||typeof validateNewPassword!=="function"||typeof onComplete!=="function"||
  !Array.isArray(socialProviders)||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||
@@ -99,7 +99,8 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
  }
  // Bind browser confirmation to Account -> setup. A signed-out user
  // must first choose their account in the normal sign-in screen.
- const providerSetup=initialSetup&&authenticatorSetupEnabled&&typeof runtime.beginSocialAuthenticatorSetup==="function";
+ let linked=Object.freeze(authenticatorSetupEnabled?setupMethods.filter(p=>p==="email"||
+  providers.includes(p)&&typeof runtime.beginSocialAuthenticatorSetup==="function"):[]);
  let resolveCode=null;
  function requestCode(){
   if(closed||!socialActive||socialCancellationRequested||resolveCode||typeof onCodeRequired!=="function")return null;
@@ -123,8 +124,8 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
   screen="sign_in";return result(reason);
  }
  async function beginSetup(args,social=false){
-  if(social?(!providerSetup||!exact(args,["provider"])||!providers.includes(args.provider)):
-    (!exact(args,["email","password"])||!email(args.email)||!password(args.password)))return result("invalid_input");
+  if(social?(!exact(args,["provider"])||!providers.includes(args.provider)||!linked.includes(args.provider)):
+    (!linked.includes("email")||!exact(args,["email","password"])||!email(args.email)||!password(args.password)))return result("invalid_input");
   const start=async captcha=>{
    setupActive=true;
    const reply=social?await runtime.beginSocialAuthenticatorSetup(args.provider):await runtime.beginAuthenticatorSetup(args.email,args.password,captcha);
@@ -156,6 +157,7 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
   if(["invalid_input","busy","unavailable","outcome_unknown"].includes(p))return stopSetup("setup_unconfirmed");
   clearSetup();
   if(p==="revocation_unconfirmed")return fence(p);
+  if(p==="verified")linked=Object.freeze([]);
   screen="sign_in";
   return result(p==="verified"?"authenticator_added":p==="challenge_expired"?"setup_expired":"setup_unconfirmed");
  }
@@ -164,11 +166,11 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
    initialized=true;const r=await checkProfile({initial:true});
    let rememberDefault;
    if(rememberEnabled&&typeof runtime.getRememberPreference==="function"){let p;try{p=await runtime.getRememberPreference();}catch{}rememberKnown=(p?.phase==="known"||p?.phase==="missing")&&typeof p.remember==="boolean";rememberDefault=rememberKnown?p.remember:null;}
-   if(initialSetup===true&&authenticatorSetupEnabled&&rememberKnown&&r.screen==="sign_in"&&r.phase==="ready")screen="setup_start";
-   return Object.freeze({...r,screen,providers,recoveryEnabled,...(providerSetup?{providerSetup:true}:{}),...(authenticatorSetupEnabled&&rememberKnown?{authenticatorSetupEnabled:true}:{}),...(rememberEnabled?{rememberedSession:true,...(rememberDefault!==undefined?{rememberDefault}:{})}:{})});
+   if(linked.length&&rememberKnown&&r.screen==="sign_in"&&r.phase==="ready")screen="setup_start";
+   return Object.freeze({...r,screen,providers,recoveryEnabled,...(authenticatorSetupEnabled&&rememberKnown?{authenticatorSetupEnabled:true,setupMethods:linked}:{}),...(rememberEnabled?{rememberedSession:true,...(rememberDefault!==undefined?{rememberDefault}:{})}:{})});
   }
   if(!initialized)return result("unavailable");
-  if(authenticatorSetupEnabled&&rememberKnown&&action==="open_setup"&&screen==="sign_in"&&exact(args,[])){
+  if(linked.length&&rememberKnown&&action==="open_setup"&&screen==="sign_in"&&exact(args,[])){
    screen="setup_start";return result("ready");
   }
   if(authenticatorSetupEnabled&&screen==="setup_start"){
@@ -313,7 +315,9 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
  isolated.setPermissionRequestHandler((_wc,_permission,reply)=>reply(false));isolated.setPermissionCheckHandler(()=>false);
  isolated.on("will-download",event=>event.preventDefault());
  let active=null,disposed=false;
- function open(preset){
+ const setupMethods=Object.freeze(authenticatorSetupEnabled?["email",
+  ...(typeof runtime.beginSocialAuthenticatorSetup==="function"?socialProviders:[])]:[]);
+ function open(preset,linked=[]){
   if(disposed||parent.isDestroyed())return Promise.resolve(phase("unavailable"));
   if(active)return Promise.resolve(phase("busy"));
   return new Promise(resolve=>{
@@ -329,7 +333,7 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
    const closeWith=v=>{final=v;state.close();};
    const valid=event=>{try{return !disposed&&!finished&&win&&!win.isDestroyed()&&event?.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame&&event.senderFrame.url===documentUrl;}catch{return false;}};
    try{
-    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,authenticatorSetupEnabled,initialSetup:preset==="staff_setup",
+    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,authenticatorSetupEnabled,setupMethods:preset==="staff_setup"?linked:[],
      onCodeRequired:()=>{
       if(finished||win.isDestroyed()||win.webContents.mainFrame.url!==documentUrl)throw Error("Account window closed");
       win.webContents.send(channel+":social-code");win.focus();
@@ -350,5 +354,5 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
    }catch{closeWith(phase("unavailable"));}
   });
  }
- return Object.freeze({open,dispose(){if(disposed)return;disposed=true;challenge.dispose();active?.close();}});
+ return Object.freeze({open,setupMethods,dispose(){if(disposed)return;disposed=true;challenge.dispose();active?.close();}});
 }

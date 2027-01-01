@@ -57,6 +57,16 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-linked-authenticator-methods", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Setting up two-factor authentication",
+      items: [
+        "Sign in on desktop, open Account and choose Set up authenticator.",
+        "You'll only see sign-in methods linked to your account. If the game can't check them, you'll stay signed in so you can try again.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-military-ratings", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Military ratings in the World Designer",

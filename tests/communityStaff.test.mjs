@@ -168,9 +168,14 @@ async function exercise(){
   check(!document.querySelector(".ef-hub-nav")&&document.querySelector(".ef-notices-dialog").open,"Account independent of Community");
   mark("account-menu");
   await click("Close");closeAccount();
+  const menuReads=receipts.filter(item=>item.action.payload.operation==="self").length;
+  root.render(<MenuCommunityAccess controller={controller} menuOpen={false}/>);
+  await wait(()=>!document.querySelector(".ef-account-uuid"),"menu closed");
+  await new Promise(resolve=>setTimeout(resolve,40));
   root.render(menu(true));
   await click("Staff");await click("Accounts");
   await wait(()=>document.querySelectorAll(".ef-user-row").length===25,"directory first page");
+  check(receipts.filter(item=>item.action.payload.operation==="self").length===menuReads,"reopened menu refetched access");
   check(!document.querySelector(".ef-hub-nav")?.textContent.includes("Notices & badges"),"removed community tab");
   await click("Next");
   await wait(()=>button("Manage")&&document.body.innerText.includes("HarbourPilot"),"second page");
@@ -200,8 +205,17 @@ async function exercise(){
     &&button("Confirm")===confirm&&button("Accounts")?.getAttribute("aria-pressed")==="true";
   const count=op=>receipts.filter(item=>item.action.payload.operation===op).length;
   const previousSelf=count("self"),previousLookup=count("account");
+  const returnAfter=ms=>{
+    const now=Date.now;
+    try{Date.now=()=>now()-ms;window.dispatchEvent(new Event("blur"));}
+    finally{Date.now=now;}
+    window.dispatchEvent(new Event("focus"));
+  };
   holdSelf=true;
-  window.dispatchEvent(new Event("focus"));
+  for(let i=0;i<20;i++)returnAfter(3000);
+  await new Promise(resolve=>setTimeout(resolve,70));
+  check(intact()&&!confirm.disabled&&count("self")===previousSelf,"brief focus changes stalled staff");
+  returnAfter(5*60*1000);
   document.dispatchEvent(new Event("visibilitychange"));
   await wait(()=>resumeSelf,"focus lookup");
   check(intact()&&confirm.disabled,"draft or lock lost during lookup");
@@ -242,7 +256,7 @@ async function exercise(){
   await click("Manage badges");
   await fill("textarea","Do not transfer to another account");
   actor="moderator";
-  window.dispatchEvent(new Event("focus"));
+  returnAfter(6*60*1000);
   await wait(()=>button("Reports")?.getAttribute("aria-pressed")==="true"&&!document.querySelector("textarea"),"lost admin draft");
   mark("downgrade-cleared");
   await click("Accounts");await lookup(target);

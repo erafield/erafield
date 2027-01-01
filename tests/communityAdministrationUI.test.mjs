@@ -19,7 +19,7 @@ import "./src/erafieldFoundations.css";
 import "./src/Game/GameUI/erafieldCommunity.css";
 import FlagBrowser from "./src/Game/GameUI/FlagBrowser.jsx";
 import PublicFlagPacks from "./src/Game/GameUI/PublicFlagPacks.jsx";
-import {CommunityAccess,AccountCommunityTools,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
+import {CommunityAccess,useRefreshCommunityAccount,AccountCommunityTools,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
   from "./src/Game/GameUI/ErafieldCommunityAdministration.jsx";
 
 const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -61,10 +61,15 @@ const controller={
     return {ok:true,value};
   }
 };
+let refreshAccess;
+function RefreshHandle(){
+  refreshAccess=useRefreshCommunityAccount();
+  return null;
+}
 function App(){
   const [section,select]=useState("discover");
   return <CommunityAccess controller={controller}>
-    <AccountCommunityTools/>
+    <RefreshHandle/><AccountCommunityTools/>
     <nav className="ef-hub-nav ef-atlas-hub-nav"><button onClick={()=>select("discover")}>Discover</button>
       <CommunityLinks section={section} select={select}/></nav>
     {section==="discover"?<>
@@ -101,17 +106,17 @@ const last=op=>calls.filter(p=>p.operation===op).at(-1);
 async function recheckDraft(){
   const field=document.querySelector("textarea"),text=field?.value;
   const before=calls.filter(p=>p.operation==="self").length;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>calls.filter(p=>p.operation==="self").length>before);
   await new Promise(resolve=>setTimeout(resolve,30));
-  check(field&&text&&field===document.querySelector("textarea")&&field.value===text,"draft lost across focus");
+  check(field&&text&&field===document.querySelector("textarea")&&field.value===text,"draft lost across explicit recheck");
 }
 // Hold an account check open across a click. Waiting for the check before
-// clicking would miss the focus race reported by desktop moderators.
+// clicking would miss interactions during an explicit refresh.
 async function holdAccountCheck(){
   releaseStale=undefined;
   stallNext=true;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>releaseStale);
   await new Promise(resolve=>setTimeout(resolve,15));
   return releaseStale;
@@ -245,16 +250,20 @@ async function exercise(){
   check(document.querySelector("#other .ef-editorial-actions"),"administrator can also curate other scenarios");
   const beforeChecks=calls.filter(p=>p.operation==="self").length;
   const beforeMarkers=calls.filter(p=>p.operation==="indicators").length;
+  for(let i=0;i<20;i++){
+    window.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  }
+  await new Promise(resolve=>setTimeout(resolve,60));
+  check(calls.filter(p=>p.operation==="self").length===beforeChecks,"short focus changes issued a lookup");
   selfFailures=1;
-  window.dispatchEvent(new Event("blur"));
-  document.dispatchEvent(new Event("visibilitychange"));
-  await new Promise(resolve=>setTimeout(resolve,20));
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>calls.filter(p=>p.operation==="self").length>=beforeChecks+2);
-  check(button("Staff")&&calls.filter(p=>p.operation==="self").length===beforeChecks+2,"one paired focus check plus one transient retry");
+  check(button("Staff")&&calls.filter(p=>p.operation==="self").length===beforeChecks+2,"one requested check plus one transient retry");
   check(calls.filter(p=>p.operation==="indicators").length===beforeMarkers,"same-account focus must not reload every marker");
   selfFailures=2;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>button("Retry Community access"));
   check(!button("Staff")&&!button("Manage scenario tags"),"no privileged controls after failed lookup");
   await click("Retry Community access");
@@ -311,11 +320,11 @@ async function exercise(){
   await click("Review report");
   await fill("textarea","Dispose on revocation");
   stallNext=true;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>releaseStale);
   await new Promise(resolve=>setTimeout(resolve,15));
   role=null;revoked=true;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>!button("Staff")&&!button("Review report")&&!document.querySelector("textarea"));
   releaseStale();
   await new Promise(resolve=>setTimeout(resolve,30));
@@ -324,7 +333,7 @@ async function exercise(){
   await wait(()=>document.querySelector(".ef-com-marker"));
   check(!button("Manage scenario tags"),"no curation after revocation");
   displayed=[];
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>!document.querySelector(".ef-com-marker")&&button("Notices & badges"));
   controller.phase="signed_out";
   view.render(<App/>);

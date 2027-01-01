@@ -40,6 +40,12 @@ On launch or sign-in the current account check includes staff appointed before t
 
 Any signed-in player with a complete profile and verified email can open **Account > Two-factor authentication > Set up authenticator** in the desktop game. The button also works after choosing **Later** or if the staff prompt never appeared. Confirm sign-out only after saving. Use the private setup window to pair an authenticator, then sign in again with a fresh code. Account shows **Verified for this sign-in** when the current session used two-factor authentication. Browser players can check this status and use the desktop game for setup.
 
+### Account refresh
+
+Reopening the menu, using a file picker or briefly switching windows keeps the current Community view. Returning after at least five minutes away refreshes roles and notices once. To pick up a new role immediately, use **Account > Check account** on desktop. Sign-in, sign-out, credential changes and access denials still take effect independently.
+
+The desktop game normally checks its session every 15 minutes or sooner near expiry. Authenticated Workshop reads can use the current verified credential until that check is due. The server validates each request. A refusal requires another identity check, and writes retain their separate checks.
+
 ### Changing an administrator in Supabase
 
 Use the approved database operator in the private SQL editor. Confirm the account ID, username, active status, current role and governance revision. Never choose by username alone. Replace the three placeholders below. For removal, swap the expected and new roles and check that another active administrator remains. To promote a moderator, change the expected role accordingly. The guard blocks removal of the final active administrator.

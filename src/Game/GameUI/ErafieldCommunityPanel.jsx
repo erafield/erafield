@@ -15,6 +15,7 @@ import {ordinaryWorkshopBridge} from "../../runtime/erafieldOrdinaryWorkshop.js"
 import ErafieldNativeOutbound,{hasNativeOutboundContent} from "./ErafieldNativeOutbound.jsx";
 import {CloudArchiveDownload,hasCloudContent,hasNativeLibraryContent} from "./ErafieldConnectedContent.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
+import {getWorkshopAccountScope} from "../../runtime/erafieldNativeWorkshopPresentation.js";
 import {getNativeAccountLifecycle,getNativeAccountSecurity,getNativeAccountDetails,nativeAccountDetailsDue} from "../../runtime/erafieldNativeAccountPresentation.js";
 import {validPresentedRename} from "../../runtime/erafieldAccountSecurityProjection.js";
 import {canPresentStaff,CreatorPublicationManager,StaffModerationPanel,WorkshopUncertainty,SavedScenarioCollection} from "./ErafieldWorkshopLifecycle.jsx";
@@ -22,9 +23,8 @@ import {canPresentStaff,CreatorPublicationManager,StaffModerationPanel,WorkshopU
 // This is the private application entrypoint, not the inherited GitHub hub.
 // No account tokens, synthetic fixtures, remote calls or fake catalogue rows.
 const noAccountSnapshot=()=>null,noAccountSubscribe=()=>()=>{};
-export function MenuCommunityAccess({controller,children}) {
- useSyncExternalStore(controller?.subscribe??noAccountSubscribe,controller?.getSnapshot??noAccountSnapshot,noAccountSnapshot);
- return controller ? <CommunityAccess controller={controller}>{children}</CommunityAccess> : children;
+export function MenuCommunityAccess({controller,children,menuOpen=true}) {
+ return controller ? <CommunityAccess controller={controller} menuOpen={menuOpen}>{children}</CommunityAccess> : children;
 }
 const progressLabels={linkDiscord:"Waiting for Discord...",openSignIn:"Signing in...",signOut:"Signing out...",accountStatus:"Loading account details...",renameAccount:"Updating your username...",rememberSession:"Saving preference...",restoreRememberedSession:"Signing in...",forgetRememberedSession:"Saving preference..."};
 const feedbackLabels={signed_in_unverified:"Signing in...",signed_in_session_only:"Signed in for now. You'll need to sign in again next time.",signed_out:"Signed out.",sign_out_required:"Sign out before signing in again.",sign_in_denied:"Couldn't sign in. Check your details.",cancelled:"Sign-in cancelled.",revocation_unconfirmed:"Couldn't confirm sign-out. Check your account before trying again.",outcome_unknown:"Couldn't confirm the change. Check your account before trying again.",busy:"Please wait...",unavailable:"Couldn't complete this action. Try again later.",invalid_input:"Check your details.",session_invalid:"Please sign in again.",session_changed:"Your account changed. Check your account before trying again.",username_changed:"Your username has changed. Check your profile before trying again.",username_cooldown:"You can't change your username yet.",username_unavailable:"That username is unavailable.",remembered:"You'll stay signed in on this device.",forgotten:"This device won't stay signed in. This does not sign you out elsewhere.",storage_unavailable:"Couldn't save your sign-in preference.",sign_in_required:"Sign in again to continue.",restored:"Signed in.",restored_session_only:"Signed in for now. You'll need to sign in again next time.",recovery_in_progress:"Finish or cancel password recovery first.",complete:"Account details updated."};
@@ -92,9 +92,9 @@ export function AccountStatus({controller}) {
  useEffect(()=>{if(!notice||expanded)return;const t=setTimeout(()=>setNotice(""),6000);return()=>clearTimeout(t);},[notice,expanded]);
  async function checkAccount(){
   if(active.current||controller.getSnapshot().phase==="checking")return;
-  const previous=controller.getSnapshot();
+  const previous=getWorkshopAccountScope(controller);
   setNotice("");await controller.verify({quiet:true});
-  if(mounted.current && previous===controller.getSnapshot())refreshCommunity?.();
+  if(mounted.current && previous===getWorkshopAccountScope(controller))refreshCommunity?.();
  }
  async function run(method,args=[]){
   const owner=typeof lifecycle?.[method]==="function"?lifecycle:security;

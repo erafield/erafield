@@ -62,8 +62,8 @@ async function run(){
  await wait(()=>!dialog());
  const previous=reads;
  window.dispatchEvent(new Event('focus'));
- await wait(()=>reads>previous);
- check(!dialog(),'dismissal lost on focus');
+ await new Promise(r=>setTimeout(r,60));
+ check(!dialog()&&reads===previous,'dialog focus triggered another self read');
  const trigger=()=>document.querySelector('.ef-atlas-account-trigger');
  const card=()=>document.querySelector('.ef-account-authenticator');
  const setup=()=>card()?.querySelector('button');
@@ -84,10 +84,11 @@ async function run(){
  await wait(()=>reads>priorReads&&!dialog());
  check(!dialog()&&!button('Staff'),'ordinary player saw controls');
  check(!events.length&&setup(),'stale confirmation survived account switch');
+ eligible=true;
+ button('Check account').click();
+ await wait(()=>reads>priorReads+1);
  document.querySelector('.ef-account-close').click();
  await wait(()=>!card());
- eligible=true;
- window.dispatchEvent(new Event('focus'));
  await wait(dialog);
  button('Set up authenticator').click();
  await wait(()=>button('Sign out and set up'));

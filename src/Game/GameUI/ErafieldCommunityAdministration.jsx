@@ -1,4 +1,4 @@
-import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
 import {createPortal} from "react-dom";
 import {getCommunitySelf,StaffSetupPrompt} from "./StaffSetupPrompt.jsx";
 import {getNativeWorkshopPresentation, getWorkshopAccountScope} from "../../runtime/erafieldNativeWorkshopPresentation.js";
@@ -51,7 +51,7 @@ function useRead(call, payload) {
   const [result, setResult] = useState(null);
   const key = JSON.stringify(payload);
   const current = result && result.key === key && result.call === call && result.refresh === refresh ? result : null;
-  // Focus checks temporarily close admission without changing the identity
+  // Access checks temporarily close admission without changing the identity
   // of call. Wait for access instead of caching a local busy response.
   // Keep completed reads and their drafts across same-account checks.
   const checking = account.busy;
@@ -110,12 +110,17 @@ function ReadState({read}) {
   return read.error ? <p role="alert">{message(read.error)} <Button onClick={read.reload}>Retry</Button></p> : null;
 }
 
-export function CommunityAccess({controller, children}) {
-  const authority = getWorkshopAccountScope(controller);
+const noSubscription = () => () => {};
+const awayMs = 5 * 60 * 1000;
+export function CommunityAccess({controller, children, menuOpen = true}) {
+  // Subscribe where we consume the scope. A memoized child must still see
+  // credential and MFA changes while the menu and its props stay unchanged.
+  const getScope = useCallback(() => getWorkshopAccountScope(controller), [controller]);
+  const authority = useSyncExternalStore(controller?.subscribe ?? noSubscription, getScope, getScope);
   const api = getNativeWorkshopPresentation(controller);
   const available = authority?.phase === "verified" && authority.assurance?.emailVerified === true &&
     authority.assurance.profileComplete === true && typeof api?.community === "function";
-  const epoch = controller?.getPresentationEpoch?.();
+  const epoch = authority?.presentationEpoch ?? controller?.getPresentationEpoch?.();
   const quiet = authority?.phase === "checking" && !!epoch;
   const assured = authority?.assurance?.mfaSatisfied === true;
   // A quiet browser check carries an opaque presentation epoch, never authority.
@@ -141,8 +146,10 @@ export function CommunityAccess({controller, children}) {
     admitted.current = null;
     setRevision(++serial.current);
   }, []);
+  const prior = record?.session === session && (quiet || available && record.assured === assured) ? record : null;
+  const current = Boolean(available && prior && prior.request === request && prior.revision === revision);
   useEffect(() => {
-    if (!available) return;
+    if (!available || !menuOpen || current) return;
     let active = true, timer;
     const check = async retry => {
       const reply = await getCommunitySelf(request);
@@ -157,12 +164,10 @@ export function CommunityAccess({controller, children}) {
     };
     void check(true);
     return () => {active = false; clearTimeout(timer);};
-  }, [available,session,request,revision,assured]);
+  }, [available,session,request,revision,assured,menuOpen,current]);
 
   // Keep the mounted draft during an identity check. A new owner, revoked
   // role, loss of MFA or failed lookup discards it. Never authorize from it.
-  const prior = record?.session === session && (quiet || available && record.assured === assured) ? record : null;
-  const current = available && prior && prior.request === request && prior.revision === revision;
   const self = prior?.reply.ok ? prior.reply.value : null;
   const account = {reload,busy:!current,error:current ? prior.reply.code : null};
   const concealed = quiet || !!prior && prior.request !== request;
@@ -180,40 +185,39 @@ export function CommunityAccess({controller, children}) {
     const live = admitted.current;
     if (live?.scope !== scope) return {ok:false,code:"busy"};
     const reply = await live.request(payload);
-    if (live === admitted.current && ["SESSION_INVALID","session_changed","sign_in_required","COMMUNITY_FORBIDDEN"].includes(reply.code)) reload();
+    if (live === admitted.current && ["SESSION_INVALID","session_invalid","session_changed","sign_in_required","COMMUNITY_FORBIDDEN"].includes(reply.code)) reload();
     return reply;
   }, [scope,reload]);
-  useEffect(() => {
+  const awaySince = useRef(null);
+  useLayoutEffect(() => {
     if (!available) return;
-    // A single return to the window can emit both signals in separate tasks.
-    let last, at;
-    const reset = () => {last = null;};
-    const visible = event => {
-      // showModal can focus an unfocused renderer synchronously. The setup
-      // offer itself came from a fresh self read, so this is not a return.
-      if (event.type === "focus" && openingSetup.current) return;
-      if (document.hidden) return reset();
-      const now = performance.now();
-      if (last && last !== event.type && now - at < 500) return reset();
-      last = event.type;
-      at = now;
-      reload();
+    // File pickers, confirmation dialogs and alt-tab all produce focus events.
+    // Only a sustained absence warrants refreshing roles and notices. This
+    // never delays identity changes, server refusals or an explicit refresh.
+    const leave = () => {awaySince.current ??= Date.now();};
+    const resume = () => {
+      if (document.hidden) return leave();
+      const start = awaySince.current;
+      awaySince.current = null;
+      if (start !== null && Date.now() - start >= awayMs && !openingSetup.current && admitted.current) reload();
     };
-    document.addEventListener("visibilitychange", visible);
-    window.addEventListener("focus", visible);
-    window.addEventListener("blur", reset);
+    if (!menuOpen) {leave();return;}
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("blur", leave);
     return () => {
-      window.removeEventListener("blur", reset);
-      document.removeEventListener("visibilitychange", visible);
-      window.removeEventListener("focus", visible);
+      window.removeEventListener("blur", leave);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
     };
-  }, [available,reload]);
+  }, [available,session,reload,menuOpen]);
   // Marker presentation is public. Reuse it across same-actor focus checks
   // and remounted cards, never for a permission decision.
   const batch = useMemo(() => makeBatch(call), [call, self?.badgeRevision, self?.displayed?.join(",")]);
   return <Access.Provider value={available || quiet ? {scope,authority,self,staff,account,call,batch,concealed} : null}>
     {children}
-    <StaffSetupPrompt controller={controller} active={!!(available && !concealed && self?.staffSetup && !assured)}
+    <StaffSetupPrompt controller={controller} active={!!(menuOpen && available && !concealed && self?.staffSetup && !assured)}
       session={session} opening={openingSetup}/>
   </Access.Provider>;
 }

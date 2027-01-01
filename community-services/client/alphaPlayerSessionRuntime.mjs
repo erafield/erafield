@@ -200,6 +200,17 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(disposed||mode!=="ready"||state!==sessionClient.getState()||state?.phase!=="verified"||credential?.generation!==generation||credential.access!==verifiedBearer||refreshDispatched)return unavailable();
   return {data:{session:{access_token:credential.access}}};
  }
+ // Only reuse the exact bearer verified for this native lifecycle. A Workshop
+ // read still goes to the service, which checks current session and permissions.
+ // Never cache a response or reuse credentials across rotation or recovery.
+ function verifiedWorkshopReadToken(state){
+  if(!initialized||disposed||mode!=='ready'||busy||chosenOperation||refreshDispatched||
+     retryAt||!lastSuccess||Date.now()>=deadline()||!expiryMs||Date.now()>=expiryMs-85000||
+     state!==sessionClient.getState()||state?.phase!=='verified'||state.account.accountId!==expectedAccount||
+     snapshot.phase!=='verified'||snapshot.account?.accountId!==expectedAccount||
+     credential?.generation!==generation||credential.access!==verifiedBearer)return null;
+  return verifiedBearer;
+ }
  function invalidate(){
   generation++;verificationFlight=null;credential=null;verifiedBearer=null;observedMissingSession=false;sessionClient.invalidate();contentWriter?.invalidate();contentReader?.invalidate();management?.invalidate();sessionControls?.invalidate();workshop?.invalidate();staff?.invalidate();
   for(const listener of [...listeners])try{listener();}catch{/* Lifecycle observers cannot break SDK operations. */}
@@ -225,7 +236,8 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(sessionControl)sessionControls=createSessionControlClient({origin,getSession,verify:verifyAccountOnce,getState:sessionClient.getState,request:fetchImpl,assertCurrent:()=>!disposed&&mode==='ready'});
   const lifecycleState=()=>mode==='ready'&&!disposed&&!chosenOperation?sessionClient.getState():Object.freeze({phase:'unavailable',account:null});
   const lifecycleRequest=send=>raw=>{if(disposed||raw.signal.aborted||raw.headers.has('authorization')&&(mode!=='ready'||chosenOperation!==null))throw failure();return send(new Request(raw,{signal:AbortSignal.any([raw.signal,lifetime.signal])}));};
-  if(workshopRequest!==null)workshop=createWorkshopLifecycleClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(workshopRequest),savedScenarios,ordinaryWorkshop});
+  if(workshopRequest!==null)workshop=createWorkshopLifecycleClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(workshopRequest),savedScenarios,ordinaryWorkshop,
+   verifiedReadToken:ordinaryWorkshop&&lifecycleCapable?verifiedWorkshopReadToken:null});
   if(staffRequest!==null)staff=createStaffModerationClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(staffRequest)});
   // Explicit separate capability; the status-only runtime never mounts writes.
   if(contentReadRequest!==null)contentReader=createConnectedContentReader({

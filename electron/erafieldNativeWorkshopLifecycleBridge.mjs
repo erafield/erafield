@@ -51,6 +51,7 @@ export function installNativeWorkshopLifecycleBridge({ipcMain,webContents,accoun
    const r=await (guest?workshop.reviews(i):isStaff?staff.run(i):workshop.action(i));
    if(!currentFrame(frame)||mine!==generation||assertAdmitted(scope)!==true||!guest&&accountRuntime.sessionClient.getState()!==before)return stale();
    if(exact(r,['phase'])&&resultPhases.has(r.phase))return phase(r.phase);
+   if(!guest&&!isStaff&&exact(r,['phase','code'])&&r.phase==='session_invalid'&&r.code==='SESSION_INVALID')return phase('session_invalid');
    if(exact(r,['phase','code'])&&r.phase==='rejected'&&typeof r.code==='string'&&has(isStaff?staffContract.staffModerationErrors:workshopContract.knownErrors,r.code))return Object.freeze({phase:'rejected',code:r.code});
    if(!exact(r,['phase','value'])||r.phase!=='accepted')throw Error();
    const v=guest?page(r.value,i,workshopContract.reviewPageProjection,'revisionId'):isStaff?staffContract.moderationResponse({schemaVersion:1,operation:i.operation,kind:i.kind,result:r.value},i):projectWorkshop(r.value,i,workshopContract);

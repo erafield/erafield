@@ -2,6 +2,12 @@
 
 This module uses Node 22.22 built-in fetch and WebSocket. The host supplies the database reader, schedule, bot token and absolute path to a persistent private state directory. Importing the module has no side effects.
 
+## Badge catalogue events
+
+Install the matching log worker before enabling administrator badge management. Apply the optional community_discord_badge_manager.sql upgrade after community_badge_manager.sql and community_discord_report_uuid_redaction.sql. It uses the existing bridge login and cursor. Keep the report channel and role settings unchanged.
+
+The private log records badge creation, editing, retirement, restoration, deletion, awards and revocations. It shows the badge name at the time, the acting staff member and the decision reason. Membership changes also identify the affected account. The private /badges response uses current names for displayed badges only. Custom awards do not create or assign server roles. Existing events without custom names still use their original labels.
+
 ## Operating boundary
 
 - Only guild `1577866901466386482` is supported. Supply all seven IDs as decimal strings. The keys are `guildId`, `logChannelId`, `reportsChannelId`, `moderatorRoleId`, `qaTesterRoleId`, `verifiedRoleId` and `trusteeRoleId`.

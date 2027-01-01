@@ -85,7 +85,24 @@ Apply database/access/community_badge_catalog.sql after Community /13. If the Di
 
 Use the matching API contract, desktop runtime, web gateway, game UI and bot before issuing any new awards. Older clients accept just Closed Beta Tester. Keep writes to the new catalogue closed until all readers are compatible. Restore service compatibility before rolling back clients on accounts with multiple badges. Retain the immutable history.
 
-The two staff insignia reflect the current administrator or moderator role. They are never selectable or awardable. Developer and Verified Designer are cosmetic and confer no permissions. The same applies to Closed Beta Tester. A player can display any subset of the three earned badges, in fixed visual order. Awards start hidden. Revocation clears only that selection. The Discord /badges command shows public staff insignia and display choices privately to the caller. No additional Discord role is managed.
+## Administrator badge management in 0.4.3
+
+Open Community > Staff > Badges with an administrator account that has completed two-factor authentication for this session. The service checks the session and database role for management reads and writes. Moderators have no access to the editor, holder list, private badge history or assignment actions. The existing staff directory and activity log retain their staff access rules.
+
+- Upload PNG, JPEG or WebP up to 5 MiB. Pan and zoom locally. Only the cropped 64 by 64 PNG is sent on confirmation. Enter a name, optional description, accent colour and priority. Higher numbers appear first after staff insignia.
+- Manage up to 32 cosmetic badges including retired entries. Search holders or players by username or exact account ID. Select up to 25 accounts, review the list and enter a reason. The batch succeeds or fails together. Administrators cannot award or revoke their own badges. Banned accounts are unavailable.
+- Players choose which earned badges to display under Account > Notices & badges. New awards start hidden. Revocation clears that selection. Retirement blocks new grants and preserves existing holders and display choices. Restore a retired badge to resume awards. Only retired custom badges can be deleted. Deletion removes the badge from all profiles, retains the audit history and cannot be undone.
+- Administrator and Moderator follow account roles. Developer, Verified Designer and Closed Beta Tester retain permanent keys. Renaming them does not change their identity. Closed Beta Tester still controls the corresponding Discord tester role. Custom badges never confer permissions or provision Discord roles.
+- Staff > Activity log searches the latest 50 actions locally. The server resolves current staff usernames and subjects in the same read. When an account is unavailable, the log keeps the staff ID under Technical details. Request IDs identify submissions across retries. The affected record is identified separately by type. The log does not look up reporters.
+
+### Rollout and compatibility
+
+1. Test against a backup with existing awards. Apply database/access/community_badge_manager.sql once after community_badge_catalog.sql and community_directory.sql. The migration checks the preceding bridge definition and backfills the holder index from the membership ledger.
+2. Where the private Discord integration is enabled, upgrade its worker before new badge events are produced. Apply database/access/community_discord_badge_manager.sql after the manager migration and community_discord_report_uuid_redaction.sql. Verify the existing read-only bridge and event cursor.
+3. Deploy the matching Community API and browser gateway, then release the matching desktop and web clients. The desktop admission pins must match the release. Test a non-staff account, a moderator, an administrator without an assured session and an assured administrator before normal use.
+4. The current three-badge clients continue to receive their existing response shapes. Their display edits preserve unknown custom selections. New clients opt into catalogue data on the existing self request. They reuse public metadata by revision and cache only public images on disk. A successful edit changes the revision. Routine reads never download the original artwork.
+
+For rollback, stop new management writes first. Retain the migrated ledger and a compatible API and bot while any newer clients or pending events remain. Do not replay old migrations over data containing custom keys.
 
 ## Featured scenarios and verification
 

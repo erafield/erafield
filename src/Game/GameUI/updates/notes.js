@@ -69,6 +69,18 @@ const NEW_UPDATES = [
     }],
   },
   {
+    id: "2027-01-world-tools-military", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Military in World Tools",
+      items: [
+        "Pick a country in World Tools to edit its military ratings, manpower, supplies and equipment during a campaign.",
+        "Add, change or remove a military modifier. Set an end date or keep it permanently.",
+        "Preview how bonuses and penalties combine before you apply them.",
+        "Open Force Manager to change individual formations or place new ones on the map.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-unit-speed", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Unit speed",
@@ -97,6 +109,17 @@ const NEW_UPDATES = [
       items: [
         "Sign in on desktop, open Account and choose Set up authenticator.",
         "You'll only see sign-in methods linked to your account. If the game can't check them, you'll stay signed in so you can try again.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-community-badge-manager", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Community badges and staff activity",
+      items: [
+        "Open Account to choose which of your badges appear beside your name.",
+        "Administrators can create badges, upload artwork and manage who has each badge under Community > Staff > Badges.",
+        "Staff can search the activity log by username, subject or reason and filter by action.",
       ],
     }],
   },

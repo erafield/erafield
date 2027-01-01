@@ -7,7 +7,7 @@ import {join} from "node:path";
 import {setImmediate as tick,setTimeout as delay} from "node:timers/promises";
 import {createDiscordBot,discover} from "../community-services/deploy/discord-bot/index.mjs";
 import {guildId,rest} from "../community-services/deploy/discord-bot/discord.mjs";
-import {renderEvent} from "../community-services/deploy/discord-bot/worker.mjs";
+import {renderEvent,displayedBadgeLabels} from "../community-services/deploy/discord-bot/worker.mjs";
 const id=n=>String(1000000000000000000n+BigInt(n));
 const botId=id(1),user=id(2),botRole=id(3),other=id(4),owner=id(5);
 const config={guildId,moderatorRoleId:id(6),qaTesterRoleId:id(7),verifiedRoleId:id(8),
@@ -369,6 +369,24 @@ test("no Gateway identification or registration on invalid endpoint",async t=>{
   await assert.rejects(f.bot().start(),/GATEWAY_UNAVAILABLE/);
   assert.equal(f.socket,undefined);
   assert.equal(f.writes().length,0);
+});
+
+test("custom badge activity keeps names inert and private profile labels follow display choices",()=>{
+  const key="custom_"+"a".repeat(32);
+  for(const action of ["create","edit","retire","restore","delete","award","revoke"]){
+    const message=renderEvent({...event(5,"badge_"+action),caseId:null,category:"account",badge:key,
+      badgeName:"Cartographer @everyone",actorUsername:"Atlas",targetUsername:"Ocean",decisionReason:"Map project"});
+    assert.deepEqual(message.allowed_mentions.parse,[]);
+    const fields=Object.fromEntries(message.embeds[0].fields.map(f=>[f.name,f.value]));
+    assert.match(fields.Badge,/Cartographer/);
+    assert.doesNotMatch(JSON.stringify(message),/@everyone/);
+    assert.match(fields.Staff,/Atlas/);
+    assert.equal(Boolean(fields.Account),["award","revoke"].includes(action));
+    assert.match(fields.Reason,/Map project/);
+  }
+  assert.deepEqual(displayedBadgeLabels({displayed:[key,"administrator","developer",key],
+    badgeNames:{[key]:"Cartographer",administrator:"Fake",developer:"Contributor",verified_designer:"Hidden"}}),
+    ["`Cartographer`","`Contributor`"]);
 });
 
 test("badge events use the changed badge, including the original single-badge format",()=>{

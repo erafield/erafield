@@ -65,14 +65,14 @@ test("duplicate names across owner aliases and native volume/pruning refusal pro
  const far=worldOf({units:[{...row,name:"Other",lng:6,lat:41}]});
  assert.throws(()=>plan(far,{type:"garrison",lng:3,lat:47},{rows:adminFormationMap({...geo,features:[...geo.features,polygon("far","France",-120,35)]},far),draft:{...draft,type:"garrison",lng:-119,lat:36}}),/did not accept/);
 });
-function fixture(){
+function fixture(settings=war){
  let actions=[];
  let w=worldOf(),g=structuredClone(game),m=structuredClone(geo),id="campaign-a",view="view-a",allowed=true,shared=false,ro=false,busy=false,unseen=false,commitCalls=0,writeCount=0;
  const endpoints={game:"a/game",regionsGeojson:"a/map"};
  const svc=createAdminFormationService({actionsRead:async()=>structuredClone(actions),allowed:()=>allowed,shared:()=>shared,readOnly:()=>ro,busy:()=>busy,viewKey:()=>view,
   begin:()=>{assert.equal(busy,false);busy=true;},end:()=>{busy=false;},library:()=>({activeGameId:id}),endpoints,
   gameRead:async o=>{assert.equal(o.strict,true);return structuredClone(g);},worldRead:async o=>{assert.equal(o.strict,true);return structuredClone(w);},
-  mapRead:async url=>{assert.equal(url,endpoints.regionsGeojson);return structuredClone(m);},unseen:()=>new Set(unseen?["hidden"]:[]),wars:()=>war,
+  mapRead:async url=>{assert.equal(url,endpoints.regionsGeojson);return structuredClone(m);},unseen:()=>new Set(unseen?["hidden"]:[]),wars:()=>settings,
   makeId:()=>"unit-admin-test",now:()=>at,
   mutate:async (fn,opts)=>{commitCalls++;assert.equal(opts.strictRead,true);assert.equal(opts.expectedGameId,"campaign-a");assert.equal(opts.expectedActor.gameDate,game.gameDate);const result=await fn(structuredClone(w));w=result;writeCount++;return structuredClone(w);}});
  return {svc,queue:rows=>actions=rows,get world(){return w;},get writes(){return writeCount;},get commits(){return commitCalls;},get busy(){return busy;},
@@ -142,6 +142,53 @@ test("War Fronts keeps service, posting and personnel consistent through adminis
  assert.throws(()=>plan(worldOf(),{personnel:50,type:"air"},{wars}),/Personnel/);
  const legacy=plan(worldOf(),{},{wars:{...war,battlefields:false}}).world;
  assert.equal(change(legacy,{op:"edit",patch:{type:"air"}},{wars:{...war,battlefields:false}}).world.units[0].type,"air");
+});
+
+test("Force Manager condition edits survive save and restore, preserve posting, and are reviewed exactly",async()=>{
+ const wars={...war,battlefields:true};
+ const base=plan(worldOf(),{personnel:250},{wars}).world;
+ const details={personnel:2400,training:80,readiness:75,fatigue:12,entrenchment:30,supply:94};
+ const edit={op:"edit",patch:{details,note:"Hold here"}};
+ const updated=change(base,edit,{wars}).world;
+ const unit=updated.units[0];
+ assert.equal(base.units[0].frontService.personnel,250);
+ assert.equal(unit.personnel,2400);
+ assert.equal(unit.frontService.personnel,2400);
+ assert.equal(unit.frontService.kind,"home");
+ assert.equal(unit.note,"Hold here");
+ const {personnel,...condition}=details;
+ assert.deepEqual(unit.frontService.condition,condition);
+ assert.deepEqual(normalizeWorldState(updated).units[0],unit);
+ const clear={training:100,readiness:100,fatigue:0,entrenchment:0,supply:100};
+ assert.equal(change(updated,{op:"edit",patch:{details:clear}},{wars,id:"reset"}).world.units[0].frontService.condition,undefined);
+ const f=fixture(wars);
+ f.changeWorld(worldOf({units:base.units}));
+ const reviewed=await f.svc.reviewChange("view-a",{...edit,selected:f.world.units});
+ assert.equal(f.writes,0);
+ const altered=structuredClone(reviewed);
+ altered.draft.patch.details.supply=0;
+ await assert.rejects(f.svc.applyChange(altered));
+ assert.equal(f.writes,0);
+ await f.svc.applyChange(reviewed);
+ assert.deepEqual(f.world.units[0],unit);
+ assert.equal(f.writes,1);
+ const legacy=plan(worldOf(),{},{wars:war}).world;
+ assert.equal(change(legacy,edit,{wars}).world.units[0].frontService.personnel,2400);
+ assert.throws(()=>change(legacy,edit),/ground formation/);
+ for(const details of [null,{},[],{supply:101},{training:-10},{personnel:0},{personnel:1.5},{readiness:"10"},{post:{}}]){
+  assert.throws(()=>change(base,{op:"edit",patch:{details}},{wars}));
+ }
+ for(const fields of [{committedTo:"war"},{frontService:{kind:"home",post:{}}},{covert:true},{source:"ai",frontService:undefined}]){
+  const copy=structuredClone(base);
+  Object.assign(copy.units[0],fields);
+  assert.throws(()=>change(copy,edit,{wars}));
+ }
+});
+
+test("cancel order can be reviewed alone without editing the formation",()=>{
+ const w=roster(),edit={op:"edit",patch:{},cancelOrder:true};
+ assert.deepEqual(change(w,edit).world.pendingUnitOrders,[w.pendingUnitOrders[1]]);
+ assert.throws(()=>change(w,{...edit,cancelOrder:false}));
 });
 
 test("a reviewed edit can change composition and posture while resolving an order explicitly",()=>{

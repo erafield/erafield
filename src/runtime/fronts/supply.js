@@ -570,14 +570,14 @@ export const markSupply = (battle) => {
     const supply = battle.supply?.[side];
     for (const troop of battle.troops[side]) {
       if (troop.pocket) {
-        troop.supply = 1;
+        troop.supply = troop.supplyLimit ?? 1;
         continue;
       }
       const cell = ownCell(battle.field, side, troop.x, troop.y);
       const value = supply && cell >= 0 ? supply[cell] : 0;
       // Ground taken since supply was last worked out has no figure yet: a
       // troop standing on it is as well supplied as it was.
-      if (value > 0) troop.supply = value;
+      if (value > 0) troop.supply = troop.supplyLimit == null ? value : Math.min(value, troop.supplyLimit);
     }
   }
 };

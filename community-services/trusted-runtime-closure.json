@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "713138498dba6df07fce3a8a2a839112617f75dd49eb269e40c117c83fb52dcd",
+  "sourceClosureInventory": "e2fbdb241be64bd8fc73640b0e0d580067a5a114b7e52d2d3fde8e39ad28cb6c",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
@@ -68,8 +68,8 @@
     },
     {
       "path": "api/workshopLifecycleContract.mjs",
-      "bytes": 20778,
-      "sha256": "c302cf98b84c80702ad5153ff94f478f35175f548b1fb4347e8b0db808e20d30",
+      "bytes": 25277,
+      "sha256": "bfb5cb2639b470ef8eb88149f1d7a53fc96f314c2e24435e8cd05a7f56531610",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },

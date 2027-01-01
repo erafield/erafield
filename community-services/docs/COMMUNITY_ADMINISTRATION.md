@@ -32,6 +32,8 @@ Administrators can appoint or revoke moderators, impose permanent bans and award
 
 After the editorial upgrade, apply `database/access/community_directory.sql` and then `database/access/community_staff_setup.sql` with the approved migration operator. Both check their predecessors and preserve the existing grants. The second requires read access to verified factor status. Deploy the matching Workshop service and browser gateway before shipping clients. The optional Discord upgrade has its own order below.
 
+Apply `database/access/community_staff_player_access.sql` once after staff setup. This lets active moderators and administrators keep ordinary account access, including My Workshop and publishing updates to their own worlds. It preserves the session, account revision and ownership checks. Staff actions still require two-factor authentication. No account edits or client restart are required. If My Workshop previously failed to load, choose **Try again**.
+
 Open Account to copy your ID or open Notices & badges. Under Community → Staff → Accounts, search by all or part of a username or paste an exact account ID. Select Manage to load current details. Check the username and ID before confirming an action. Reasons can appear in the private staff log. Keep personal information and evidence out of them.
 
 On launch or sign-in the current account check includes staff appointed before this update. It also picks up changes on the next account check. A staff member without a verified authenticator can choose Set up authenticator and confirm sign-out on desktop. Later leaves the player signed in and offers setup again on a future launch. If already paired, sign in with a fresh code to unlock Staff. Older clients receive the original account response.

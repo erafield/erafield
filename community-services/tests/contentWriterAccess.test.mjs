@@ -109,7 +109,7 @@ function runtimePool(database=db,{dropCommit=false}={}){
   let mutation=false;
   return {async query(sql,args=[]){
    if(sql.includes('erafield_content_bridge.finalize_cloud('))mutation=true;
-   if(sql.startsWith('SET LOCAL statement_timeout')){await database.exec(sql);return {rows:[]};}
+   if(!args.length&&(sql.startsWith('SET LOCAL statement_timeout')||sql.startsWith('BEGIN ISOLATION LEVEL ')&&sql.includes('; SET LOCAL statement_timeout'))){await database.exec(sql);return {rows:[]};}
    const r=await database.query(sql,args);
    if(sql==='COMMIT'){
     if(dropCommit&&mutation&&!dropped){dropped=true;throw Error('fixture lost commit acknowledgement');}

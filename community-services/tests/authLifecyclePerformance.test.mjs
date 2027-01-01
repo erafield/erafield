@@ -7,7 +7,7 @@ const origin='https://api.erafield.net',provider='https://dojiwnpjggufhpimpzmz.s
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 const json=(v,status=200)=>Response.json(v,{status,headers});
 const nextTick=()=>new Promise(r=>setImmediate(r));
-function fixture({initial=null,preDispatch=false,refreshFailure=false,asyncVault=true}={}){
+function fixture({workshopRequest=null,initial=null,preDispatch=false,refreshFailure=false,asyncVault=true}={}){
  let stored=initial,session=null,notify,opts,rotate=false,serial=0,canonical=id,failStatus=200,accountStatus=200,hold=null,entry=null,replaceHold=null,replaceEntry=null,closed=false,retry=refreshFailure;
  const counts={};const bump=k=>counts[k]=(counts[k]??0)+1;
  const clearCounts=()=>{for(const k of Object.keys(counts))delete counts[k];};
@@ -30,7 +30,7 @@ function fixture({initial=null,preDispatch=false,refreshFailure=false,asyncVault
   async signUp(){throw Error('not admitted');},async verifyOtp(){throw Error('not admitted');},
   onAuthStateChange(fn){notify=fn;fn('INITIAL_SESSION');return {data:{subscription:{unsubscribe(){closed=true;}}}};}
  };
- const x=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,sessionVault:vault,createClient(_u,_k,o){opts=o;return {auth};},async fetchImpl(r){
+ const x=createAlphaPlayerSessionRuntime({ordinaryWorkshop:!!workshopRequest,workshopRequest,origin,publishableKey:key,productionAccounts:true,accountManagement:true,sessionVault:vault,createClient(_u,_k,o){opts=o;return {auth};},async fetchImpl(r){
   const u=new URL(r.url);bump(u.pathname);
   if(u.origin===provider&&u.pathname==='/auth/v1/token'){assert.equal(stored,null,'consume before dispatch');return json({},refreshFailure?503:200);}
   if(u.pathname==='/auth/v1/logout')return new Response(null,{status:204});
@@ -136,4 +136,64 @@ test('actual pinned SDK retry cannot perform second wire dispatch after uncertai
  const {createClient}=await import('@supabase/supabase-js');let record=encodeRememberedSession({accountId:id,refreshToken:'fixture-refresh-0'}),attempts=0,wire=0,rejected=0;
  const x=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,sessionVault:{take(){const r=record;record=null;return r;},clear(){record=null;return true;},replace(v){record=v;return true;}},createClient(u,k,o){const original=o.global.fetch;return createClient(u,k,{...o,global:{fetch:async(...a)=>{attempts++;try{return await original(...a);}catch{rejected++;return json({code:'refresh_token_not_found',msg:'synthetic terminal fixture'},400);}}}});},async fetchImpl(r){assert.equal(new URL(r.url).pathname,'/auth/v1/token');assert.equal(record,null);wire++;return json({code:'unexpected_failure',msg:'synthetic retryable failure'},503);}});
  try{await x.initializePersistence({rememberOnFutureSignIn:true});assert.equal(attempts,2);assert.equal(rejected,1);assert.equal(wire,1);assert.equal(record,null);assert.equal(x.getLifecycleSnapshot().phase,'unavailable');}finally{await x.dispose();}
+});
+
+test('verified Workshop reads go straight to the authenticated endpoint, writes still verify first',async()=>{
+ const paths=[],target={scenarioId:randomUUID(),versionId:randomUUID()};
+ let denied=false;
+ const f=fixture({workshopRequest:async r=>{
+  const path=new URL(r.url).pathname;
+  paths.push(path);
+  assert.equal(r.headers.get('authorization'),'Bearer fixture.access.t0');
+  if(path==='/v1/me/session')return json({schemaVersion:1,accountId:id,emailVerified:true,profileComplete:true,mfaSatisfied:false});
+  assert.equal(path,'/v1/workshop/actions');
+  if(denied)return json({error:{code:'SESSION_INVALID'}},401);
+  const {operation}=await r.json();
+  const result=operation==='ownPublications'?{items:[],next:null}:
+   {...target,ownRating:4,bookmarked:false,canRate:true,metrics:{ratingCount:1,averageRating:4,verifiedDownloadAccounts:0}};
+  return json({schemaVersion:1,operation,result});
+ }});
+ const {x}=f,lookup=()=>x.workshopAction({operation:'ownPublications',afterId:null,limit:25});
+ try{
+  await established(f);f.clearCounts();
+  for(let i=0;i<5;i++)assert.equal((await lookup()).phase,'accepted');
+  assert.deepEqual(paths.splice(0),Array(5).fill('/v1/workshop/actions'));
+  assert.deepEqual(f.counts,{});
+  assert.equal((await x.workshopAction({operation:'rate',...target,stars:4})).phase,'accepted');
+  assert.deepEqual(paths.splice(0),['/v1/me/session','/v1/workshop/actions']);
+  const now=Date.now;
+  try{
+   Date.now=()=>now()+16*60000;
+   assert.equal((await lookup()).phase,'accepted');
+   assert.deepEqual(paths.splice(0),['/v1/me/session','/v1/workshop/actions']);
+  }finally{Date.now=now;}
+  denied=true;
+  assert.equal((await lookup()).phase,'session_invalid');
+  assert.deepEqual(paths.splice(0),['/v1/workshop/actions']);
+  assert.equal((await lookup()).phase,'session_invalid');
+  assert.deepEqual(paths.splice(0),['/v1/me/session','/v1/workshop/actions']);
+  await x.signOut();
+  assert.notEqual((await lookup()).phase,'accepted');
+  assert.deepEqual(paths,[]);
+ }finally{await x.dispose();}
+});
+test('in-flight Workshop reads cannot cross token rotation or sign-out',async()=>{
+ const entered=deferred(),release=deferred(),tokens=[];
+ const f=fixture({workshopRequest:async r=>{
+  tokens.push(r.headers.get('authorization'));
+  entered.resolve();await release.promise;
+  return json({schemaVersion:1,operation:'ownPublications',result:{items:[],next:null}});
+ }});
+ const {x}=f,lookup=()=>x.workshopAction({operation:'ownPublications',afterId:null,limit:25});
+ try{
+  await established(f);
+  const pending=lookup();await entered.promise;
+  f.rotate();await x.reconcilePresentation('user_check');
+  release.resolve();
+  assert.equal((await pending).phase,'session_changed');
+  assert.equal((await lookup()).phase,'accepted');
+  await x.signOut();
+  assert.notEqual((await lookup()).phase,'accepted');
+  assert.deepEqual(tokens,['Bearer fixture.access.t0','Bearer fixture.access.t1']);
+ }finally{release.resolve();await x.dispose();}
 });

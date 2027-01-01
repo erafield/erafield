@@ -19,7 +19,7 @@ import "./src/erafieldFoundations.css";
 import "./src/Game/GameUI/erafieldCommunity.css";
 import FlagBrowser from "./src/Game/GameUI/FlagBrowser.jsx";
 import PublicFlagPacks from "./src/Game/GameUI/PublicFlagPacks.jsx";
-import {CommunityAccess,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
+import {CommunityAccess,useRefreshCommunityAccount,AccountCommunityTools,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
   from "./src/Game/GameUI/ErafieldCommunityAdministration.jsx";
 
 const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -29,11 +29,13 @@ const target={kind:"scenario",scenarioId,versionId,title:"North Sea crossings",v
 const record={target,category:"rights",explanation:"Please check the map attribution.",createdAt:"2026-12-29T15:00:00Z"};
 const notice={target,direct:false,createdAt:record.createdAt,rule:"Attribution",reason:"The map credit is missing.",decisionId:id(8)};
 const calls=[],responses=[];
+let restricted=false;
 let selfFailures=0,auditFailures=0,role=null,displayed=[],retry=true,revoked=false,stallNext=false,releaseStale;
 const controller={
   phase:"verified",assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false},
   async community(p) {
     calls.push(p);
+    if(p.operation==="govern")restricted=true;
     if(p.operation==="audit" && auditFailures>0){auditFailures--;return {ok:false,code:"busy"};}
     if(p.operation==="self" && selfFailures>0){selfFailures--;return {ok:false,code:"busy"};}
     if(p.operation==="report" && retry){retry=false;throw Error("lost reply");}
@@ -46,7 +48,8 @@ const controller={
       editorial:{featuredId:null,featuredUntil:null,verifiedId:null},
       queue:{nextId:null,items:[{reportId:id(7),...record}]},
       notices:{nextId:null,items:[notice]},appeals:{nextId:null,items:[{...notice,appealId:id(9),explanation:"Map credits are in the appendix."}]},
-      account:{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:null,revision:"9",badges:["verified_designer"],badgeRevision:"2"},
+      directory:{items:[{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:null,badges:["verified_designer"]}],next:null},
+      account:{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:restricted?"2099-01-02T00:00:00Z":null,revision:"9",badges:["verified_designer"],badgeRevision:"2"},
       audit:{items:[]},sanctionQueue:{items:[{appealId:id(13),accountId:id(10),action:"restrict_publishing",
         reason:"Attribution",explanation:"Please review",until:"2027-01-02T00:00:00Z"}]},
       report:{reportId:id(7)},appeal:{appealId:id(9)},decide:{decisionId:id(8)},direct:{decisionId:id(8)},
@@ -58,9 +61,15 @@ const controller={
     return {ok:true,value};
   }
 };
+let refreshAccess;
+function RefreshHandle(){
+  refreshAccess=useRefreshCommunityAccount();
+  return null;
+}
 function App(){
   const [section,select]=useState("discover");
   return <CommunityAccess controller={controller}>
+    <RefreshHandle/><AccountCommunityTools/>
     <nav className="ef-hub-nav ef-atlas-hub-nav"><button onClick={()=>select("discover")}>Discover</button>
       <CommunityLinks section={section} select={select}/></nav>
     {section==="discover"?<>
@@ -97,17 +106,17 @@ const last=op=>calls.filter(p=>p.operation===op).at(-1);
 async function recheckDraft(){
   const field=document.querySelector("textarea"),text=field?.value;
   const before=calls.filter(p=>p.operation==="self").length;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>calls.filter(p=>p.operation==="self").length>before);
   await new Promise(resolve=>setTimeout(resolve,30));
-  check(field&&text&&field===document.querySelector("textarea")&&field.value===text,"draft lost across focus");
+  check(field&&text&&field===document.querySelector("textarea")&&field.value===text,"draft lost across explicit recheck");
 }
 // Hold an account check open across a click. Waiting for the check before
-// clicking would miss the focus race reported by desktop moderators.
+// clicking would miss interactions during an explicit refresh.
 async function holdAccountCheck(){
   releaseStale=undefined;
   stallNext=true;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>releaseStale);
   await new Promise(resolve=>setTimeout(resolve,15));
   return releaseStale;
@@ -134,8 +143,13 @@ async function exercise(){
     await wait(()=>last("report").target.kind===kind);
   }
   check(last("report").target.revisionId===revisionId,"review revision");
+  check(!document.querySelector("nav").textContent.includes("Notices"),"notices moved to Account");
+  check(document.querySelector(".ef-account-uuid code")?.textContent===accountId,"account ID on Account");
+  check(!last("notices"),"publication decisions loaded before opening Account");
   await click("Notices & badges");
   await wait(()=>button("Appeal decision"));
+  const inbox=document.querySelector(".ef-notices-dialog");
+  check(inbox.open && inbox.scrollWidth<=inbox.clientWidth,"notices dialog should fit");
   if(location.hash==="#profile")return;
   await click("Appeal decision");
   await fill("textarea","See the attribution");
@@ -156,7 +170,7 @@ async function exercise(){
   await wait(()=>last("selectBadges")?.badges.join()==="developer,verified_designer,closed_beta_tester");
   role="moderator";
   await click("Refresh account");
-  await wait(()=>button("Refresh account"));
+  await wait(()=>!document.querySelector(".ef-notices-dialog"));
   check(!button("Staff"),"role without assurance");
   await click("Discover");
   check(!button("Manage scenario tags"),"no curation without MFA");
@@ -192,15 +206,21 @@ async function exercise(){
   await click("Confirm");
   await wait(()=>last("sanctionReview")?.outcome==="reverse");
   await click("Accounts");
-  await fill("input",id(10));
-  await click("Look up account");
-  await click("Manage access");
-  await wait(()=>document.querySelector("select"));
-  check(!button("Manage badges")&&document.querySelector("select").options.length===1,"moderator privileges");
+  await fill("input","Riv");
+  await click("Search");
+  await wait(()=>last("directory")?.query==="riv"&&button("Manage"));
+  const reads=calls.filter(p=>p.operation==="directory").length;
+  const rowBefore=document.querySelector(".ef-user-row");
+  await click("Manage");
+  await click("Restrict publishing");
+  check(!button("Manage badges")&&!button("Appoint moderator")&&!button("Permanently ban account"),"moderator privileges");
   await fill("textarea","Missing attribution.");
   await click("Review action");
   await click("Confirm");
   await wait(()=>last("govern")?.days===7);
+  await wait(()=>document.querySelector(".ef-user-state")?.textContent==="Publishing restricted");
+  check(document.querySelector(".ef-user-row")===rowBefore && document.querySelector("input").value==="Riv"
+    && calls.filter(p=>p.operation==="directory").length===reads,"targeted refresh preserves list and query");
   const finishAudit=await holdAccountCheck();
   await click("Activity log");
   check(!last("audit")&&!document.body.innerText.includes("Workshop is busy"),"audit waits for account check");
@@ -230,16 +250,20 @@ async function exercise(){
   check(document.querySelector("#other .ef-editorial-actions"),"administrator can also curate other scenarios");
   const beforeChecks=calls.filter(p=>p.operation==="self").length;
   const beforeMarkers=calls.filter(p=>p.operation==="indicators").length;
+  for(let i=0;i<20;i++){
+    window.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  }
+  await new Promise(resolve=>setTimeout(resolve,60));
+  check(calls.filter(p=>p.operation==="self").length===beforeChecks,"short focus changes issued a lookup");
   selfFailures=1;
-  window.dispatchEvent(new Event("blur"));
-  document.dispatchEvent(new Event("visibilitychange"));
-  await new Promise(resolve=>setTimeout(resolve,20));
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>calls.filter(p=>p.operation==="self").length>=beforeChecks+2);
-  check(button("Staff")&&calls.filter(p=>p.operation==="self").length===beforeChecks+2,"one paired focus check plus one transient retry");
+  check(button("Staff")&&calls.filter(p=>p.operation==="self").length===beforeChecks+2,"one requested check plus one transient retry");
   check(calls.filter(p=>p.operation==="indicators").length===beforeMarkers,"same-account focus must not reload every marker");
   selfFailures=2;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>button("Retry Community access"));
   check(!button("Staff")&&!button("Manage scenario tags"),"no privileged controls after failed lookup");
   await click("Retry Community access");
@@ -270,8 +294,10 @@ async function exercise(){
   }
   await click("Staff");
   await click("Accounts");
-  await fill("input",id(10));
-  await click("Look up account");
+  await fill("input","RiVeR");
+  await click("Search");
+  await wait(()=>last("directory")?.query==="river");
+  await click("Manage");
   await click("Manage badges");
   await wait(()=>document.querySelectorAll("button.ef-badge-choice").length===3);
   check(!document.querySelector(".ef-badge-choice[data-badge=administrator],.ef-badge-choice[data-badge=moderator]"),"no staff awards");
@@ -294,11 +320,11 @@ async function exercise(){
   await click("Review report");
   await fill("textarea","Dispose on revocation");
   stallNext=true;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>releaseStale);
   await new Promise(resolve=>setTimeout(resolve,15));
   role=null;revoked=true;
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>!button("Staff")&&!button("Review report")&&!document.querySelector("textarea"));
   releaseStale();
   await new Promise(resolve=>setTimeout(resolve,30));
@@ -307,7 +333,7 @@ async function exercise(){
   await wait(()=>document.querySelector(".ef-com-marker"));
   check(!button("Manage scenario tags"),"no curation after revocation");
   displayed=[];
-  window.dispatchEvent(new Event("focus"));
+  refreshAccess();
   await wait(()=>!document.querySelector(".ef-com-marker")&&button("Notices & badges"));
   controller.phase="signed_out";
   view.render(<App/>);
@@ -410,6 +436,7 @@ for(const width of [1100,390])test("players, staff, retry, appeal and cosmetic c
     }
     const operations=new Set(records.map(({p})=>p.operation));
     for (const op of ["editorial","feature","verify"]) assert.ok(operations.has(op),op);
-    assert.equal(operations.size,21);
+    assert.ok(operations.has("directory"));
+    assert.equal(operations.size,22);
   } finally {rmSync(dir,{recursive:true,force:true,maxRetries:3});}
 });

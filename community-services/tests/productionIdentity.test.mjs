@@ -81,7 +81,7 @@ test('ordinary profile API accepts only verified bearer claims, never caller sup
 import {createProductionBridge} from '../api/productionBridge.mjs';
 import {createProductionDeliveryRepository,createProductionCloudRepository,createProductionDependencyRepository} from '../api/productionRepositories.mjs';
 const roleNames={profile:'erafield_onboard_login',delivery:'erafield_delivery_login',cloud:'erafield_cloud_read_login',dependency:'erafield_dependency_login'};
-const pool=d=>({connect:async()=>({query:async(sql,args=[])=>sql.startsWith('SET LOCAL statement_timeout')?(await d.exec(sql),{rows:[]}):d.query(sql,args),release(){}})});
+const pool=d=>({connect:async()=>({query:async(sql,args=[])=>!args.length&&sql.startsWith('BEGIN ISOLATION LEVEL ')&&sql.includes('; SET LOCAL statement_timeout')?(await d.exec(sql),{rows:[]}):d.query(sql,args),release(){}})});
 async function runtime(kind,run,drift=false){
  const clone=new PGlite({loadDataDir:await db.dumpDataDir()});
  try{await clone.waitReady;const role=roleNames[kind];if(drift)await clone.exec("CREATE FUNCTION public.qa_extra_runtime() RETURNS integer LANGUAGE sql AS 'SELECT 1';");await clone.exec('ALTER ROLE '+role+' LOGIN; SET SESSION AUTHORIZATION '+role);return await run(createProductionBridge(pool(clone),kind));}finally{await clone.close();}

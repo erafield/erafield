@@ -1,4 +1,6 @@
-import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
+import {createPortal} from "react-dom";
+import {getCommunitySelf,StaffSetupPrompt} from "./StaffSetupPrompt.jsx";
 import {getNativeWorkshopPresentation, getWorkshopAccountScope} from "../../runtime/erafieldNativeWorkshopPresentation.js";
 import "./erafieldCommunityAdministration.css";
 import {BadgeStrip, CommunityBadge, Insignia, badgeNames, recognition} from "./ErafieldCommunityBadges.jsx";
@@ -49,7 +51,7 @@ function useRead(call, payload) {
   const [result, setResult] = useState(null);
   const key = JSON.stringify(payload);
   const current = result && result.key === key && result.call === call && result.refresh === refresh ? result : null;
-  // Focus checks temporarily close admission without changing the identity
+  // Access checks temporarily close admission without changing the identity
   // of call. Wait for access instead of caching a local busy response.
   // Keep completed reads and their drafts across same-account checks.
   const checking = account.busy;
@@ -108,12 +110,17 @@ function ReadState({read}) {
   return read.error ? <p role="alert">{message(read.error)} <Button onClick={read.reload}>Retry</Button></p> : null;
 }
 
-export function CommunityAccess({controller, children}) {
-  const authority = getWorkshopAccountScope(controller);
+const noSubscription = () => () => {};
+const awayMs = 5 * 60 * 1000;
+export function CommunityAccess({controller, children, menuOpen = true}) {
+  // Subscribe where we consume the scope. A memoized child must still see
+  // credential and MFA changes while the menu and its props stay unchanged.
+  const getScope = useCallback(() => getWorkshopAccountScope(controller), [controller]);
+  const authority = useSyncExternalStore(controller?.subscribe ?? noSubscription, getScope, getScope);
   const api = getNativeWorkshopPresentation(controller);
   const available = authority?.phase === "verified" && authority.assurance?.emailVerified === true &&
     authority.assurance.profileComplete === true && typeof api?.community === "function";
-  const epoch = controller?.getPresentationEpoch?.();
+  const epoch = authority?.presentationEpoch ?? controller?.getPresentationEpoch?.();
   const quiet = authority?.phase === "checking" && !!epoch;
   const assured = authority?.assurance?.mfaSatisfied === true;
   // A quiet browser check carries an opaque presentation epoch, never authority.
@@ -134,15 +141,18 @@ export function CommunityAccess({controller, children}) {
   const [revision,setRevision] = useState(0);
   const serial = useRef(0);
   const admitted = useRef(null);
+  const openingSetup = useRef(false);
   const reload = useCallback(() => {
     admitted.current = null;
     setRevision(++serial.current);
   }, []);
+  const prior = record?.session === session && (quiet || available && record.assured === assured) ? record : null;
+  const current = Boolean(available && prior && prior.request === request && prior.revision === revision);
   useEffect(() => {
-    if (!available) return;
+    if (!available || !menuOpen || current) return;
     let active = true, timer;
     const check = async retry => {
-      const reply = await request({operation:"self"});
+      const reply = await getCommunitySelf(request);
       if (!active || serial.current !== revision) return;
       // Only a transient, read-only failure gets one delayed retry. Do not
       // grant access while waiting or retry a refusal or a mutation.
@@ -154,12 +164,10 @@ export function CommunityAccess({controller, children}) {
     };
     void check(true);
     return () => {active = false; clearTimeout(timer);};
-  }, [available,session,request,revision,assured]);
+  }, [available,session,request,revision,assured,menuOpen,current]);
 
   // Keep the mounted draft during an identity check. A new owner, revoked
   // role, loss of MFA or failed lookup discards it. Never authorize from it.
-  const prior = record?.session === session && (quiet || available && record.assured === assured) ? record : null;
-  const current = available && prior && prior.request === request && prior.revision === revision;
   const self = prior?.reply.ok ? prior.reply.value : null;
   const account = {reload,busy:!current,error:current ? prior.reply.code : null};
   const concealed = quiet || !!prior && prior.request !== request;
@@ -177,36 +185,40 @@ export function CommunityAccess({controller, children}) {
     const live = admitted.current;
     if (live?.scope !== scope) return {ok:false,code:"busy"};
     const reply = await live.request(payload);
-    if (live === admitted.current && ["SESSION_INVALID","session_changed","sign_in_required","COMMUNITY_FORBIDDEN"].includes(reply.code)) reload();
+    if (live === admitted.current && ["SESSION_INVALID","session_invalid","session_changed","sign_in_required","COMMUNITY_FORBIDDEN"].includes(reply.code)) reload();
     return reply;
   }, [scope,reload]);
-  useEffect(() => {
+  const awaySince = useRef(null);
+  useLayoutEffect(() => {
     if (!available) return;
-    // A single return to the window can emit both signals in separate tasks.
-    let last, at;
-    const reset = () => {last = null;};
-    const visible = event => {
-      if (document.hidden) return reset();
-      const now = performance.now();
-      if (last && last !== event.type && now - at < 500) return reset();
-      last = event.type;
-      at = now;
-      reload();
+    // File pickers, confirmation dialogs and alt-tab all produce focus events.
+    // Only a sustained absence warrants refreshing roles and notices. This
+    // never delays identity changes, server refusals or an explicit refresh.
+    const leave = () => {awaySince.current ??= Date.now();};
+    const resume = () => {
+      if (document.hidden) return leave();
+      const start = awaySince.current;
+      awaySince.current = null;
+      if (start !== null && Date.now() - start >= awayMs && !openingSetup.current && admitted.current) reload();
     };
-    document.addEventListener("visibilitychange", visible);
-    window.addEventListener("focus", visible);
-    window.addEventListener("blur", reset);
+    if (!menuOpen) {leave();return;}
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("blur", leave);
     return () => {
-      window.removeEventListener("blur", reset);
-      document.removeEventListener("visibilitychange", visible);
-      window.removeEventListener("focus", visible);
+      window.removeEventListener("blur", leave);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
     };
-  }, [available,reload]);
+  }, [available,session,reload,menuOpen]);
   // Marker presentation is public. Reuse it across same-actor focus checks
   // and remounted cards, never for a permission decision.
   const batch = useMemo(() => makeBatch(call), [call, self?.badgeRevision, self?.displayed?.join(",")]);
   return <Access.Provider value={available || quiet ? {scope,authority,self,staff,account,call,batch,concealed} : null}>
     {children}
+    <StaffSetupPrompt controller={controller} active={!!(menuOpen && available && !concealed && self?.staffSetup && !assured)}
+      session={session} opening={openingSetup}/>
   </Access.Provider>;
 }
 
@@ -262,10 +274,7 @@ export function CommunityLinks({section,select}) {
   if (!access) return null;
   if (access.account.error) return <button type="button" onClick={access.account.reload}>Retry Community access</button>;
   if (!access.self || access.concealed) return <span role="status" className="ef-caption">Checking account access…</span>;
-  return <>
-    <button type="button" aria-pressed={section==="profile"} onClick={() => select("profile")}>Notices &amp; badges</button>
-    {access.staff && <button type="button" aria-pressed={section==="staff"} onClick={() => select("staff")}>Staff</button>}
-  </>;
+  return access.staff && <button type="button" aria-pressed={section==="staff"} onClick={() => select("staff")}>Staff</button>;
 }
 
 function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount}) {
@@ -314,7 +323,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
       </div>
       <p>{label} <CommunityBadge kind={badge}/> · <strong data-no-translate="">{badgeAccount.username}</strong></p>
     </>}
-    {options && <label>{report ? "Category" : "Action"}
+    {operation==="govern" ? <Title>{label}</Title> : options && <label>{report ? "Category" : "Action"}
       <select className="ef-community-input" value={choice} disabled={busy || review} onChange={e => choose(e.target.value)}>
         {options.map(x => <option key={x} value={x}>{(report ? categories : actionNames)[x]}</option>)}
       </select>
@@ -325,6 +334,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
       <textarea className="ef-community-input" required rows={3} maxLength={1000} value={text} disabled={busy || review}
         onChange={e => setText(e.target.value.replace(/[\p{Cc}]+/gu," "))}/>
     </label>
+    {!report && !appeal && <p className="ef-caption">The reason may appear in the private staff log. Leave out personal details, reporter names and private evidence.</p>}
     {review && <p role="status">Confirm this action? <strong>{label}{badgeAccount && " "+badgeNames[badge]}</strong></p>}
     {operation==="feature"&&<p>A placement needs a free slot for the full 30 days. Remove an existing pick first if all five slots are in use.</p>}
     {feedback}
@@ -472,16 +482,18 @@ function CaseList({operation}) {
   </section>;
 }
 
-function AccountRecord({accountId}) {
+function AccountRecord({accountId,onRefresh}) {
   const {call,self} = useContext(Access);
   const result = useRead(call,{operation:"account",accountId});
   const [mode,setMode] = useState(null);
-  const account = result.value;
-  const [now] = useState(() => Date.now());
+  const account = result.value?.status === "disabled" ? null : result.value;
+  useEffect(() => {
+    if (account) onRefresh?.(account);
+  },[account,onRefresh]);
   const admin = self.role === "administrator";
   const actions = [];
   if (account?.status === "active" && account.role === "player") {
-    const restricted = account.until && Date.parse(account.until) > now;
+    const restricted = account.until && Date.parse(account.until) > Date.now();
     actions.push(restricted ? "lift_publishing" : "restrict_publishing");
     if (admin) {
       if (!restricted) actions.push("appoint_moderator");
@@ -491,40 +503,103 @@ function AccountRecord({accountId}) {
   if (admin && account?.role === "moderator") actions.push("revoke_moderator");
   const awards = mode === "badge";
   const done = () => {setMode("saved");result.reload();};
-  return <section className="ef-panel ef-com-case">
+  const canAward = admin && account?.status === "active";
+  return <section className="ef-panel ef-com-case ef-account-record">
     <ReadState read={result}/>
+    {result.value && !account && <p role="status">No accounts match your search.</p>}
     {mode === "saved" && <p role="status">Account updated.</p>}
     {account && <>
-      <h3 className="ef-heading" data-no-translate="">{account.username}</h3>
-      <Detail>{account.accountId}</Detail>
-      <p>{account.role==="moderator" ? "Moderator" : account.role==="administrator" ? "Administrator" : "Player"} · {account.status}</p>
+      <div className="ef-record-title">
+        <h3 className="ef-heading" data-no-translate="">{account.username}</h3>
+        <span className="ef-caption">Account ID (UUID)</span>
+        <code data-no-translate="">{account.accountId}</code>
+      </div>
+      <p>{badgeNames[account.role] || "Player"} · {account.status}</p>
       {account.until && <p>Publishing restricted until {day(account.until)}</p>}
       <BadgeStrip role={account.role} displayed={account.badges}/>
       {account.accountId === self.accountId ? <p>You cannot manage your own account here.</p>
-        : (awards || mode === "govern") ? <ActionForm operation={mode}
+        : (awards || actions.includes(mode)) ? <ActionForm key={mode} operation={awards ? "badge" : "govern"}
             base={awards ? {accountId,revision:account.badgeRevision} : {accountId,revision:account.revision}}
-            badgeAccount={awards ? account : undefined} options={awards ? undefined : actions}
+            badgeAccount={awards ? account : undefined} options={awards ? undefined : [mode]}
             onCancel={() => setMode(null)} onDone={done}/>
-        : <div className="ef-community-actions">
-            {!!actions.length && <Button onClick={() => setMode("govern")}>Manage access</Button>}
-            {admin && account.status === "active" && <Button onClick={() => setMode("badge")}>Manage badges</Button>}
-          </div>}
+        : actions.length || canAward ? <div className="ef-community-actions">
+            {canAward && <Button onClick={() => setMode("badge")}>Manage badges</Button>}
+            {actions.map(action => <Button key={action} data-action={action}
+              onClick={() => setMode(action)}>{actionNames[action]}</Button>)}
+          </div> : <p>No actions available for this account.</p>}
     </>}
   </section>;
 }
 
+// Rows are a page-local summary. Opening a record always checks the latest
+// revisions, and saving refreshes just that account in its original position.
+function DirectoryRow({item,selected,onToggle}) {
+  const [fresh,setFresh] = useState(null);
+  const user = fresh || item;
+  const restricted = user.until && Date.parse(user.until) > Date.now();
+  const status = user.status === "banned" ? "Banned" : user.status !== "active" ? "Disabled"
+    : restricted ? "Publishing restricted" : "Active";
+  return <li className="ef-user-row">
+    <div className="ef-user-summary">
+      <strong data-no-translate="">{user.username}</strong>
+      <span className="ef-user-office">{staffRole(user.role) ? <CommunityBadge kind={user.role}/> : "Player"}</span>
+      <span className="ef-user-state" data-active={status === "Active"}>{status}</span>
+      <span className="ef-user-awards"><BadgeStrip displayed={user.badges}/></span>
+      <Button aria-expanded={selected} aria-controls={selected ? "ef-managed-account" : undefined}
+        onClick={onToggle}>{selected ? "Close" : "Manage"}</Button>
+    </div>
+    {selected && <div id="ef-managed-account"><AccountRecord accountId={item.accountId} onRefresh={setFresh}/></div>}
+  </li>;
+}
+
+function DirectoryPage({query,history,turn}) {
+  const {call} = useContext(Access);
+  const [chosen,setChosen] = useState(null);
+  const result = useRead(call,{operation:"directory",query,after:history.at(-1) ?? null});
+  const items = result.value?.items;
+  return <>
+    <ReadState read={result}/>
+    {items && (items.length ? <>
+      <div className="ef-user-summary ef-user-head" aria-hidden="true">
+        <span>Username</span><span>Role</span><span>Status</span><span>Badges</span>
+      </div>
+      <ul className="ef-user-list">
+        {items.map(item => <DirectoryRow key={item.accountId} item={item} selected={chosen===item.accountId}
+          onToggle={() => setChosen(id => id === item.accountId ? null : item.accountId)}/>)}
+      </ul>
+    </> : <p role="status">{query ? "No accounts match your search." : "No accounts on this page."}</p>)}
+    {(history.length > 0 || result.value?.next) && <nav className="ef-directory-pager" aria-label="Account pages">
+      <Button disabled={!history.length} onClick={() => turn(history.slice(0,-1))}>Previous</Button>
+      <span>Page {history.length+1}</span>
+      <Button disabled={!result.value?.next} onClick={() => turn([...history,result.value.next])}>Next</Button>
+    </nav>}
+  </>;
+}
+
 function Accounts() {
-  const [id,setId] = useState("");
-  // An explicit lookup discards any stale decision draft and reads the
-  // current account revision, including when the ID did not change.
-  const [lookup,setLookup] = useState(0);
-  return <div className="ef-com-list">
-    <form className="ef-com-form" onSubmit={e => {e.preventDefault();if (validId(id)) setLookup(n => n + 1);}}>
-      <Field value={id} onChange={e => {setLookup(0);setId(e.target.value.trim().toLowerCase());}} maxLength={36} required>Account ID</Field>
-      <Button type="submit" disabled={!validId(id)}>Look up account</Button>
+  const [draft,setDraft] = useState("");
+  const [{query,history,revision},setPage] = useState({query:"",history:[],revision:0});
+  const value = draft.trim().toLowerCase();
+  const valid = (validId(value) && /[1-9a-f]/.test(value)) || /^[a-z0-9_]{0,24}$/.test(value);
+  // Do not request on every keystroke. A deliberate search (even for the
+  // same ID) discards the old draft and retrieves a fresh account revision.
+  function show(query,history=[]) {
+    setPage(prev => ({query,history,revision:prev.revision+1}));
+  }
+  return <section className="ef-directory" aria-label="Registered users">
+    <form className="ef-directory-tools" role="search" onSubmit={e=>{e.preventDefault();if(valid) show(value);}}>
+      <Title>Registered users</Title>
+      <input type="search" className="ef-community-input" value={draft} maxLength={36}
+        aria-label="Username or account ID" placeholder="Username or account ID" autoComplete="off" spellCheck={false}
+        onChange={e=>{setDraft(e.target.value);if(!e.target.value && query) show("");}}/>
+      <Button type="submit" data-variant="primary" disabled={!valid}>Search</Button>
+      {(draft || query) && <Button onClick={()=>{setDraft("");show("");}}>Clear</Button>}
     </form>
-    {lookup > 0 && <AccountRecord key={lookup} accountId={id}/>}
-  </div>;
+    {!valid && <p className="ef-caption">Enter part of a username or the full account ID.</p>}
+    {validId(query)
+      ? <AccountRecord key={revision} accountId={query}/>
+      : <DirectoryPage key={revision} query={query} history={history} turn={next => show(query,next)}/>}
+  </section>;
 }
 
 function Staff() {
@@ -572,15 +647,79 @@ function BadgeChoice() {
   </article>;
 }
 
+// Share one account read across Home, Account and Community. In particular,
+// a restored staff session must see onboarding before the user visits Staff.
+export function useRefreshCommunityAccount() {
+  return useContext(Access)?.account.reload;
+}
+
+export function AccountCommunityTools() {
+  const access = useContext(Access);
+  if (!access) return null;
+  if (!access.self) return <div className="ef-account-community"><ReadState read={access.account}/></div>;
+  return <AccountIdentity key={access.scope.identity} access={access}/>;
+}
+
+function AccountIdentity({access}) {
+  const [open,setOpen] = useState(false);
+  const [copied,setCopied] = useState(false);
+  const id = access.self.accountId;
+  useEffect(() => {
+    if (!copied) return;
+    const timeout=setTimeout(()=>setCopied(false),2000);
+    return () => clearTimeout(timeout);
+  },[copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopied(true);
+    } catch {
+      setCopied("manual");
+    }
+  }
+  return <div className="ef-account-community">
+    <div className="ef-account-uuid" hidden={access.concealed}>
+      <span className="ef-account-kicker">Account ID (UUID)</span>
+      <code data-no-translate="">{id}</code>
+      <Button onClick={copy} disabled={access.account.busy}>{copied===true ? "Copied" : "Copy ID"}</Button>
+      {copied==="manual" && <p role="status">Select the account ID to copy it manually.</p>}
+    </div>
+    <Button aria-haspopup="dialog" disabled={access.concealed} onClick={()=>setOpen(true)}>Notices &amp; badges</Button>
+    {open && <AccountNotices onDismiss={()=>setOpen(false)}/>}
+  </div>;
+}
+
+function AccountNotices({onDismiss}) {
+  const {concealed,account} = useContext(Access);
+  const dialog = useRef(null);
+  useEffect(() => {
+    const node=dialog.current;
+    node.showModal();
+    return () => node.close();
+  },[]);
+  return createPortal(<dialog className="ef-atlas-account-dialog ef-notices-dialog" ref={dialog}
+      aria-label="Notices & badges" onCancel={e=>{e.preventDefault();onDismiss();}}
+      onKeyDown={e=>{if(e.key==="Escape")e.stopPropagation();}}>
+    <header>
+      <h2 className="ef-heading">Notices &amp; badges</h2>
+      <div className="ef-community-actions">
+        <Button onClick={account.reload} disabled={account.busy}>Refresh account</Button>
+        <Button onClick={onDismiss}>Close</Button>
+      </div>
+    </header>
+    {concealed && <p role="status">Checking account access.</p>}
+    <section className="ef-community" hidden={concealed}>
+      <div className="ef-com-desk" aria-busy={account.busy}><Profile/></div>
+    </section>
+  </dialog>,document.body);
+}
+
 function Profile() {
   const {self,account,staff} = useContext(Access);
   return <>
-    <div className="ef-community-heading"><h2 className="ef-heading">Notices &amp; badges</h2>
-      <Button onClick={account.reload}>Refresh account</Button></div>
-    {staffRole(self.role) && !staff && <p className="ef-panel ef-com-case">To open Staff, sign out of erafield. If you haven't paired an authenticator, choose Set up authenticator in the desktop sign-in window. Then sign in with your email, password and a fresh code.</p>}
+    {(self.staffSetup || staffRole(self.role)) && !staff && <p className="ef-panel ef-com-case">To open Staff, sign in with a fresh authenticator code. If you haven't paired an authenticator, open Account in the desktop game and choose Set up authenticator.</p>}
     <div className="ef-com-columns">
       <div className="ef-com-list">
-        <Title>Your account ID</Title><Detail>{self.accountId}</Detail>
         <BadgeChoice key={self.accountId+"-"+self.badgeRevision}/>
         {self.sanctions.length === 0 && self.notices.some(entry => ["restrict_publishing","ban"].includes(entry.action)) &&
           <p>To check for an eligible account appeal, sign in with a password or authenticator code and return within five minutes.</p>}
@@ -601,8 +740,8 @@ function Profile() {
 export function CommunityDesk({section,onBack}) {
   const access = useContext(Access);
   return <section key={access?.scope.identity} hidden={access?.concealed} aria-busy={access?.account.busy} className="ef-com-desk">
-    {access?.self && (section==="profile" || access.staff)
-      ? section === "profile" ? <Profile/> : <Staff/>
+    {access?.self && section==="staff" && access.staff
+      ? <Staff/>
       : <><ReadState read={access?.account || {}}/>
           {!access?.account.busy && <p>Account access is unavailable.</p>}
           <Button onClick={onBack}>Back to Community</Button></>}

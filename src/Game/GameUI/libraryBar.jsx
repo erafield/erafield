@@ -119,7 +119,7 @@ import {
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
 import PortableSaves from "./PortableSaves.jsx";
-import ErafieldCommunityPanel, {AccountStatus, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
+import ErafieldCommunityPanel, {AccountStatus, MenuCommunityAccess, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
 import { observeCommunityLocalImports } from "../../runtime/erafieldCommunityLibrary.js";
@@ -5046,6 +5046,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           each page has a header of its own: its name, and its actions. On a
           phone the pages are a row across the top, and the actions head the
           page by name. */}
+      <MenuCommunityAccess controller={PRIVATE_BUILD && !qaCommunityController ? accountController : null} menuOpen={menuOpen}>
       <Presence open={menuOpen}>
         <div inert={debugOpen || setupOpen || undefined}
           className="oh-main-menu"
@@ -5356,6 +5357,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           </div>
         </div>
       </Presence>
+      </MenuCommunityAccess>
       {menuOpen && journey && <Suspense fallback={null}>
         {journey === "replay" ? <ReplaySetup onDone={followPath}/> :
           <PracticeTurn onExit={()=>followPath("home")} onPlay={()=>followPath("play")}/>}

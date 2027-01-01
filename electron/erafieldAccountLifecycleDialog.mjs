@@ -23,7 +23,7 @@ function validSetup(v){
 const setupFailures=new Set(["existing_factor_requires_review","profile_required","email_verification_required","setup_unconfirmed","verification_unconfirmed","challenge_expired","sign_out_required","storage_unavailable"]);
 const recoveryTerminal=new Set(["cancelled","expired","request_unconfirmed","verification_unconfirmed","reset_unconfirmed","password_reset_sign_in_required","revocation_unconfirmed","unavailable"]);
 const uncertain=new Set(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed","unavailable","outcome_unknown"]);
-export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,authenticatorSetupEnabled=false,onComplete=()=>{}}={}){
+export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,authenticatorSetupEnabled=false,initialSetup=false,onComplete=()=>{}}={}){
  if(!["signIn","signUp","verifySignupEmail","profileStatus","completeProfile","signOut"].every(k=>typeof runtime?.[k]==="function")||
  typeof runtime?.sessionClient?.verify!=="function"||typeof acquireChallenge!=="function"||typeof validateNewPassword!=="function"||typeof onComplete!=="function"||
  !Array.isArray(socialProviders)||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||
@@ -151,7 +151,8 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
    initialized=true;const r=await checkProfile({initial:true});
    let rememberDefault;
    if(rememberEnabled&&typeof runtime.getRememberPreference==="function"){let p;try{p=await runtime.getRememberPreference();}catch{}rememberKnown=(p?.phase==="known"||p?.phase==="missing")&&typeof p.remember==="boolean";rememberDefault=rememberKnown?p.remember:null;}
-   return Object.freeze({...r,providers,recoveryEnabled,...(authenticatorSetupEnabled&&rememberKnown?{authenticatorSetupEnabled:true}:{}),...(rememberEnabled?{rememberedSession:true,...(rememberDefault!==undefined?{rememberDefault}:{})}:{})});
+   if(initialSetup===true&&authenticatorSetupEnabled&&rememberKnown&&r.screen==="sign_in"&&r.phase==="ready")screen="setup_start";
+   return Object.freeze({...r,screen,providers,recoveryEnabled,...(authenticatorSetupEnabled&&rememberKnown?{authenticatorSetupEnabled:true}:{}),...(rememberEnabled?{rememberedSession:true,...(rememberDefault!==undefined?{rememberDefault}:{})}:{})});
   }
   if(!initialized)return result("unavailable");
   if(authenticatorSetupEnabled&&rememberKnown&&action==="open_setup"&&screen==="sign_in"&&exact(args,[])){
@@ -291,7 +292,7 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
  isolated.setPermissionRequestHandler((_wc,_permission,reply)=>reply(false));isolated.setPermissionCheckHandler(()=>false);
  isolated.on("will-download",event=>event.preventDefault());
  let active=null,disposed=false;
- function open(){
+ function open(preset){
   if(disposed||parent.isDestroyed())return Promise.resolve(phase("unavailable"));
   if(active)return Promise.resolve(phase("busy"));
   return new Promise(resolve=>{
@@ -307,7 +308,7 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
    const closeWith=v=>{final=v;state.close();};
    const valid=event=>{try{return !disposed&&!finished&&win&&!win.isDestroyed()&&event?.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame&&event.senderFrame.url===documentUrl;}catch{return false;}};
    try{
-    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,authenticatorSetupEnabled,onComplete:v=>{final=v;queueMicrotask(()=>state.close());}});
+    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,authenticatorSetupEnabled,initialSetup:preset==="staff_setup",onComplete:v=>{final=v;queueMicrotask(()=>state.close());}});
     win=new BrowserWindow({parent,modal:false,title:brandChannel==="beta"?"erafield Beta | Account":"erafield | Account",...(icon?{icon}:{}),width:520,height:730,minWidth:380,minHeight:420,resizable:true,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
      webPreferences:{session:isolated,preload,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
     if(authenticatorSetupEnabled)win.setContentProtection?.(true);

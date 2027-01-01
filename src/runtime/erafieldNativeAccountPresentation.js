@@ -27,27 +27,34 @@ export function createNativeAccountPresentation({desktop=false,currentOrigin,bri
   });
   if(lifecycle&&Object.keys(lifecycle).length===2&&typeof lifecycle.openSignIn==="function"&&typeof lifecycle.signOut==="function"){
    let busy=false;
-   const run=async method=>{
+   const run=async (method,...args)=>{
     if(!isErafieldAccountController(controller))return phase("unavailable");
     if(busy)return phase("busy");busy=true;
     try{
-     const v=await lifecycle[method]();
+     const v=await lifecycle[method](...args);
      if(!isErafieldAccountController(controller))return phase("outcome_unknown");
      return v&&Object.keys(v).length===1&&phases.has(v.phase)?phase(v.phase):phase("unavailable");
     }catch{return phase("outcome_unknown");}finally{busy=false;}
    };
-   lifecycleByController.set(controller,Object.freeze({openSignIn:()=>run("openSignIn"),signOut:()=>run("signOut")}));
+   lifecycleByController.set(controller,Object.freeze({openSignIn:preset=>preset==="staff_setup"&&controller.eventDriven?run("openSignIn","staff_setup"):run("openSignIn"),signOut:()=>run("signOut")}));
   }
   if(security&&typeof security==="object"){
    const keys=Object.keys(security);
    const management=["accountStatus","renameAccount"],remembered=["rememberSession","restoreRememberedSession","forgetRememberedSession"];
-   if(keys.length&&keys.every(k=>securityMethods.includes(k)&&typeof security[k]==="function")&&[management,remembered].every(group=>group.every(k=>keys.includes(k))||group.every(k=>!keys.includes(k)))){
+   const linking=["linkDiscord","cancelDiscordLink"];
+   const supported=!linking.some(k=>keys.includes(k))||(controller.eventDriven&&management.every(k=>keys.includes(k)));
+   if(supported&&keys.length&&keys.every(k=>securityMethods.includes(k)&&typeof security[k]==="function")&&[management,remembered,linking].every(group=>group.every(k=>keys.includes(k))||group.every(k=>!keys.includes(k)))){
     let busy=false,detailFlight=null;
     controller.subscribe(()=>{const entry=detailsByController.get(controller);if(entry&&(entry.epoch!==controller.getPresentationEpoch()||controller.getSnapshot().phase==="verified"&&controller.getSnapshot().assurance.username!==entry.value.username))detailsByController.delete(controller);});
     const run=async(method,args)=>{
      if(!isErafieldAccountController(controller))return phase("unavailable");
      if(method==="renameAccount"?!validPresentedRename(args[0])||args.length!==1:args.length!==0)return phase("invalid_input");
      const epoch=controller.getPresentationEpoch();
+     if(method==="cancelDiscordLink"){
+      if(!busy)return phase("unavailable");
+      try{return projectAccountSecurity(await security.cancelDiscordLink(),method);}
+      catch{return phase("outcome_unknown");}
+     }
      if(method==="accountStatus"&&detailFlight&&detailFlight.epoch===epoch)return detailFlight.promise;
      if(busy)return phase("busy");
      busy=true;
@@ -55,13 +62,13 @@ export function createNativeAccountPresentation({desktop=false,currentOrigin,bri
       try{
        const v=projectAccountSecurity(await security[method](...args),method);
        if(!isErafieldAccountController(controller))return phase("outcome_unknown");
-       if(method==="accountStatus"){
+       if(method==="accountStatus"||method==="linkDiscord"){
         if(epoch!==controller.getPresentationEpoch())return phase("outcome_unknown");
         if(v.phase==="complete"&&epoch&&["verified","checking"].includes(controller.getSnapshot().phase))detailsByController.set(controller,{epoch,value:v,expiresAt:performance.now()+detailLifetimeMs});
-        else if(v.phase!=="busy")detailsByController.delete(controller);
+        else if(!["busy","denied","cancelled","expired","not_linked"].includes(v.phase))detailsByController.delete(controller);
        }else if(method==="renameAccount")detailsByController.delete(controller);
        return v;
-      }catch{if(method==="accountStatus"&&epoch===controller.getPresentationEpoch())detailsByController.delete(controller);return phase("outcome_unknown");}
+      }catch{if((method==="accountStatus"||method==="linkDiscord")&&epoch===controller.getPresentationEpoch())detailsByController.delete(controller);return phase("outcome_unknown");}
       finally{busy=false;if(detailFlight?.promise===task)detailFlight=null;}
      });
      if(method==="accountStatus")detailFlight={epoch,promise:task};

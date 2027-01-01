@@ -62,7 +62,7 @@ const worker=read(path.join(candidate,'electron/erafieldConnectedAuthWorker.mjs'
 function bind(x,remember=false,{writeFails=false,cancelDuringWrite=false}={}){
  const flag=new Int32Array(new SharedArrayBuffer(4)),writes=[];let preference=remember;
  const pref={read:()=>({phase:'known',remember:preference}),write:v=>{writes.push(v);if(cancelDuringWrite)Atomics.store(flag,0,1);if(writeFails)return false;preference=v;return true;}};
- const body=worker.slice(start,end);assert.ok(body.includes('const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker)):a[method](...args,remember));'));
+ const body=worker.slice(start,end);assert.ok(body.includes('const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker)):a[method](...args,remember,...(authenticator===undefined?[]:[authenticator])));'));
  const methods=new Function('runtime','pref','owns','laneUnavailable','flag','denyBrowser',
   "let started=true,starting=null,closing=false,activeSocial=null;const ordinaryWorkshopPort=null,ordinaryControl=null;const socialCancelled=s=>s.cancelled||Atomics.load(flag,0)===s.id;"+body+";return {run};")({accountRuntime:x},pref,()=>true,()=>({phase:'unavailable'}),flag,()=>{});
  return {...methods,writes,get preference(){return preference;},cancelSignal(id=1){Atomics.store(flag,0,id);}};

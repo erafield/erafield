@@ -35,10 +35,11 @@ async function read(r,url){
  if(declared!==null&&Number(declared)!==total)throw fail();
  return strictJson(Buffer.concat(chunks,total),max,'INVALID_WORKSHOP_RESPONSE');
 }
-export function createWorkshopLifecycleClient({getSession,request,getAccountState,savedScenarios=false,ordinaryWorkshop=false}={}){
- check(typeof ordinaryWorkshop==='boolean'&&typeof savedScenarios==='boolean'&&[getSession,request,getAccountState].every(f=>typeof f==='function'),'INVALID_WORKSHOP_CLIENT_CONFIGURATION');
- let generation=0,controller=null,busy=false;
- function invalidate(){generation++;controller?.abort();}
+export function createWorkshopLifecycleClient({getSession,request,getAccountState,savedScenarios=false,ordinaryWorkshop=false,verifiedReadToken=null}={}){
+ check(typeof ordinaryWorkshop==='boolean'&&typeof savedScenarios==='boolean'&&[getSession,request,getAccountState].every(f=>typeof f==='function')&&
+  (verifiedReadToken===null||ordinaryWorkshop&&typeof verifiedReadToken==='function'),'INVALID_WORKSHOP_CLIENT_CONFIGURATION');
+ let generation=0,controller=null,busy=false,deniedState=null;
+ function invalidate(){generation++;deniedState=null;controller?.abort();}
  async function run({path,input,guest,mut,project}){
   if(busy)return result('busy');
   let state=null;
@@ -51,13 +52,18 @@ export function createWorkshopLifecycleClient({getSession,request,getAccountStat
   const uncertain=()=>result(dispatched&&mut?'outcome_unknown':'unavailable');
   try{
    const headers={Accept:'application/json'};
-   if(!guest){
+   const verified=!guest&&!mut&&verifiedReadToken&&state!==deniedState?verifiedReadToken(state):null;
+   if(verified!==null){
+    if(!tokenShape(verified))return result('unavailable');
+    headers.Authorization='Bearer '+verified;
+   }else if(!guest){
     const session=await getSession();if(!current())return stale();
     if(session?.error)return result('unavailable');if(session?.data?.session===null)return result('sign_in_required');
     const token=session?.data?.session?.access_token;if(!tokenShape(token))return result('unavailable');
     const verifier=createAccountSessionClient({origin,getSession:async()=>({data:{session:{access_token:token}}}),request:r=>request(new Request(r,{signal:AbortSignal.any([r.signal,abort.signal])}))});
     const checked=await verifier.verify();if(!current())return stale();
-    if(checked.phase!=='verified')return result(checked.phase==='session_invalid'?'session_invalid':'unavailable');
+    if(checked.phase==='session_invalid'){deniedState=state;return result('session_invalid');}
+    if(checked.phase!=='verified')return result('unavailable');
     if(checked.account.accountId!==state.account.accountId)return result('session_changed');
     if(!checked.account.emailVerified||!checked.account.profileComplete)return result('account_incomplete');
     headers.Authorization='Bearer '+token;
@@ -67,6 +73,9 @@ export function createWorkshopLifecycleClient({getSession,request,getAccountStat
    if(!current())return stale();
    const req=new Request(url,{method:guest?'GET':'POST',headers,body,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
    dispatched=true;const response=await request(req);if(!current()){await response?.body?.cancel().catch(()=>{});return stale();}
+   // A refusal retires the shortcut for this exact account snapshot. The
+   // next read needs a fresh identity check. Never replay a refused command.
+   if(!guest&&response.status===401)deniedState=state;
    const v=await read(response,url);if(!current())return stale();
    if(response.status!==200){
     const code=exact(v,['error'])&&exact(v.error,['code'])?v.error.code:null;

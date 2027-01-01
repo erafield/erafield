@@ -28,6 +28,24 @@ Use stable account IDs. Staff actions require an active staff role and a verifie
 
 Administrators can appoint or revoke moderators, impose permanent bans and award or revoke Developer, Verified Designer and Closed Beta Tester for other players. No game, API or bot operation appoints or removes administrators. The first appointment is separate from the migration. Keep real bans out of a pilot. Plan independent review and account recovery before testing sanctions.
 
+### Account tools and staff setup in 0.4.1
+
+After the editorial upgrade, apply `database/access/community_directory.sql` and then `database/access/community_staff_setup.sql` with the approved migration operator. Both check their predecessors and preserve the existing grants. The second requires read access to verified factor status. Deploy the matching Workshop service and browser gateway before shipping clients. The optional Discord upgrade has its own order below.
+
+Apply `database/access/community_staff_player_access.sql` once after staff setup. This lets active moderators and administrators keep ordinary account access, including My Workshop and publishing updates to their own worlds. It preserves the session, account revision and ownership checks. Staff actions still require two-factor authentication. No account edits or client restart are required. If My Workshop previously failed to load, choose **Try again**.
+
+Open Account to copy your ID or open Notices & badges. Under Community → Staff → Accounts, search by all or part of a username or paste an exact account ID. Select Manage to load current details. Check the username and ID before confirming an action. Reasons can appear in the private staff log. Keep personal information and evidence out of them.
+
+On launch or sign-in the current account check includes staff appointed before this update. It also picks up changes on the next account check. A staff member without a verified authenticator can choose Set up authenticator and confirm sign-out on desktop. Later leaves the player signed in and offers setup again on a future launch. If already paired, sign in with a fresh code to unlock Staff. Older clients receive the original account response.
+
+Any signed-in player with a complete profile and verified email can open **Account > Two-factor authentication > Set up authenticator** in the desktop game. The button also works after choosing **Later** or if the staff prompt never appeared. Confirm sign-out only after saving. Use the private setup window to pair an authenticator, then sign in again with a fresh code. Account shows **Verified for this sign-in** when the current session used two-factor authentication. Browser players can check this status and use the desktop game for setup.
+
+### Account refresh
+
+Reopening the menu, using a file picker or briefly switching windows keeps the current Community view. Returning after at least five minutes away refreshes roles and notices once. To pick up a new role immediately, use **Account > Check account** on desktop. Sign-in, sign-out, credential changes and access denials still take effect independently.
+
+The desktop game normally checks its session every 15 minutes or sooner near expiry. Authenticated Workshop reads can use the current verified credential until that check is due. The server validates each request. A refusal requires another identity check, and writes retain their separate checks.
+
 ### Changing an administrator in Supabase
 
 Use the approved database operator in the private SQL editor. Confirm the account ID, username, active status, current role and governance revision. Never choose by username alone. Replace the three placeholders below. For removal, swap the expected and new roles and check that another active administrator remains. To promote a moderator, change the expected role accordingly. The guard blocks removal of the final active administrator.
@@ -35,6 +53,8 @@ Use the approved database operator in the private SQL editor. Confirm the accoun
 ```sql
 BEGIN;
 SET LOCAL ROLE erafield_migration_owner;
+-- Optional after the Discord reasons upgrade. Replace or omit this line.
+SET LOCAL erafield.admin_reason = 'Approved by the moderation team';
 SELECT pg_advisory_xact_lock(41013,61013);
 DO $staff$
 DECLARE changed uuid;
@@ -80,7 +100,7 @@ With MFA, open a published scenario and choose **Manage scenario tags**. Adminis
 ### Upgrade order
 
 1. After approval, back up and check the ordinary Workshop discovery and presentation migrations, Community /13 and `database/access/community_badge_catalog.sql`. Run `database/access/community_editorial.sql` once as the managed database operator. Then apply `database/access/community_editorial_admin.sql` once to allow administrators to manage their own scenarios. Both migrations preserve existing placements.
-2. For the optional private Discord log, update the worker first. Apply `database/access/community_discord_editorial.sql` once after both the editorial upgrade and `database/access/community_discord_badges.sql`. The trigger queues only future decisions with their public version ID, creator and staff usernames. It sends no reasons and makes no role changes. The worker can be offline during moderation.
+2. For the optional private Discord log, update the worker first. After both the editorial upgrade and `database/access/community_discord_badges.sql`, apply the remaining migrations once in order. `community_discord_editorial.sql` records new editorial actions, `community_discord_titles.sql` adds the public title and version when available, and `community_discord_reasons.sql` includes staff decision reasons in the private log. Keep reporter details, report text and evidence out of these reasons. The worker can be offline during moderation. See [operator instructions](../deploy/discord-bot/README.md#private-decision-reasons).
 3. Deploy the matching API and gateway before the web and desktop clients. Verify the trusted runtime and authorize the reviewed beta signer separately. Requests with `editorial=1` return the two flags. Existing clients retain their original response shape. A typed unsupported-query response permits fallback to the old catalogue.
 4. In a private test, fill five slots, try a sixth, remove one and refill it. Verify a scenario, publish a new version, then confirm that the placement remains while verification clears. Check that an administrator can manage both labels on their own work and a moderator cannot. Check guests, a staff session without MFA and a non-staff creator. Confirm retries produce a single receipt and optional log entry. Preserve all history during rollback.
 

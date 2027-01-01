@@ -1,5 +1,6 @@
 // Optional renderer integration. Set ERAFIELD_COMMUNITY_CHROME to a local Chromium executable.
-// Only the two private loopback origins are admitted. Refuse an occupied port.
+// The isolated Chromium profile uses a fixture-only HTTP proxy. Preserve the
+// two real renderer origins without binding or contacting an installed game.
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
@@ -18,15 +19,17 @@ const root=fileURLToPath(new URL("../",import.meta.url));
 const entry=String.raw`
 import {createRoot} from "react-dom/client";
 import "./src/erafieldFoundations.css";
-import Panel from "./src/Game/GameUI/ErafieldCommunityPanel.jsx";
+import Panel,{AccountStatus,MenuCommunityAccess} from "./src/Game/GameUI/ErafieldCommunityPanel.jsx";
+import BrowserAccount from "./src/Game/GameUI/BrowserAccount.jsx";
 import {PRIVATE_DESKTOP_BUILD,CONNECTED_WEB} from "./src/runtime/privateBuild.js";
 import {createErafieldAssuranceController,createErafieldEventAssuranceController} from "./src/runtime/erafieldAccountController.js";
 import {registerBrowserWorkshopPresentation,registerNativeWorkshopPresentation} from "./src/runtime/erafieldNativeWorkshopPresentation.js";
 
-// Only session and Workshop responses are synthetic. Do not fetch any game assets or services.
+// Session and Workshop responses are synthetic. Do not fetch game assets or services.
 window.fetch=async()=>new Response(null,{status:503});
 const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
-const me=id(1),target=id(2),otherAdmin=id(3);
+let me=id(1);
+const target=id(2),otherAdmin=id(3);
 const receipts=[],writes=[],visited=[];
 let actor="administrator",role="player",revision=1,stale=true,assured=true,sequence=0;
 let holdSelf=false,resumeSelf,holdQuiet=false,resumeQuiet,epoch="a".repeat(32);
@@ -41,11 +44,17 @@ const workshop={
     if(action.operation!=="community")return {phase:"unavailable"};
     const p=action.payload;
     if(p.operation==="self" && holdSelf)await new Promise(resolve=>{resumeSelf=resolve;});
-    if(p.operation==="self")return record(action,{accountId:me,role:actor,badges:["closed_beta_tester"],
+    if(p.operation==="self")return record(action,{accountId:me,role:assured?actor:null,...(p.staffSetup?{staffSetup:!!actor&&!assured}:{}),badges:["closed_beta_tester"],
       displayed:["closed_beta_tester"],badgeRevision:"1",notices:[],sanctions:[]});
     if(p.operation==="notices")return record(action,{items:[],nextId:null});
     if(!actor||!assured)return {phase:"rejected",code:"COMMUNITY_FORBIDDEN"};
     if(p.operation==="queue")return record(action,{items:[],nextId:null});
+    if(p.operation==="directory"){
+      const player={accountId:target,username:"HarbourPilot",role,status:"active",until:null,badges:["verified_designer"]};
+      const items=Array.from({length:25},(_,i)=>({...player,username:"Atlas"+(100+i),accountId:id(100+i),badges:[]}));
+      return record(action,p.after||p.query ? {items:p.query&&!player.username.toLowerCase().includes(p.query)?[]:[player],next:null}
+        : {items,next:"atlas124"});
+    }
     if(p.operation==="account"){
       const player=p.accountId===target;
       return record(action,{accountId:p.accountId,username:player?"HarbourPilot":"AtlasChief",role:player?role:"administrator",
@@ -85,18 +94,16 @@ async function fill(selector,value){
 }
 function mark(name){
   check(document.documentElement.scrollWidth<=innerWidth,name+" overflows "+innerWidth);
-  check(!document.querySelector('option[value*="admin"]'),"administrator role control");
+  check(!document.querySelector('[data-action*="admin"],option[value*="admin"]'),"administrator role control");
   visited.push(name);
 }
 async function lookup(key){
   await fill('input[maxlength="36"]',key);
-  await click("Look up account");
+  await click("Search");
   await wait(()=>document.querySelector(".ef-com-case")?.textContent.includes(key),"account by ID");
 }
 async function manage(action){
-  await click("Manage access");
-  check(document.querySelector('option[value="'+action+'"]'),"missing action "+action);
-  await fill("select",action);
+  await click(action==="appoint_moderator"?"Appoint moderator":"Revoke moderator access");
   check(button("Review action").disabled,"blank reason");
   await fill("textarea","Independent local role check");
   const count=writes.length;
@@ -105,8 +112,7 @@ async function manage(action){
   check(writes.length===count,"early mutation");
   mark(action);
 }
-async function exercise(){
-  check(PRIVATE_DESKTOP_BUILD!==CONNECTED_WEB,"invalid build registration");
+async function restoredController(){
   const controller=PRIVATE_DESKTOP_BUILD
     ?createErafieldEventAssuranceController({read,verify:read,subscribeSessionChange})
     :createErafieldAssuranceController({sessionClient:{verify:async()=>{if(holdQuiet)await new Promise(resolve=>{resumeQuiet=resolve;});return session();},invalidate(){}},subscribeSessionChange});
@@ -115,13 +121,82 @@ async function exercise(){
     ?registerNativeWorkshopPresentation({controller,desktop:true,currentOrigin:location.origin,workshop})
     :registerBrowserWorkshopPresentation(controller,{workshop});
   check(api?.community,"registration");
-  createRoot(document.querySelector("main")).render(<Panel accountController={controller}/>);
+  return controller;
+}
+async function exercise(){
+  check(PRIVATE_DESKTOP_BUILD!==CONNECTED_WEB,"invalid build registration");
+  // These appointments predate the upgrade. There is no role change event,
+  // no visit to Community and no exposed staff role in the self response.
+  for(const [index,office] of ["administrator","moderator","administrator"].entries()){
+    me=id(50+index);actor=office;assured=false;
+    const restored=await restoredController();
+    const home=createRoot(document.querySelector("main"));
+    const before=receipts.length;
+    home.render(<MenuCommunityAccess controller={restored}><div>Home</div></MenuCommunityAccess>);
+    await wait(()=>document.querySelector(".ef-staff-setup[open]"),"prompt for existing "+office);
+    check(receipts.length===before+1,"launch reads "+(receipts.length-before)+" for "+index);
+    check(receipts.at(-1).action.payload.staffSetup===true &&
+      receipts.at(-1).value.role===null && !button("Staff"),"unprivileged launch");
+    await click("Later");
+    check(!document.querySelector(".ef-staff-setup[open]") && restored.getSnapshot().phase==="verified","later keeps account");
+    home.unmount();restored.dispose?.();
+  }
+  mark("three-existing-staff");
+  me=id(1);actor="administrator";assured=true;
+  const controller=await restoredController();
+  const root=createRoot(document.querySelector("main"));
+  const menu=community=><MenuCommunityAccess controller={controller}>
+    {PRIVATE_DESKTOP_BUILD ? <AccountStatus controller={controller}/> : <BrowserAccount controller={controller}/>}
+    {community && <Panel accountController={controller}/>}
+  </MenuCommunityAccess>;
+  root.render(menu(false));
+  const openAccount=async()=>{
+    if(PRIVATE_DESKTOP_BUILD)await click("AtlasChief");
+    else {
+      await wait(()=>document.querySelector(".ef-browser-account summary"),"browser menu mounted");
+      document.querySelector(".ef-browser-account summary").click();
+    }
+    await wait(()=>button("Notices & badges")&&document.querySelector(".ef-account-uuid code")?.textContent===me,"Account ID by username");
+  };
+  const closeAccount=()=>{
+    if(PRIVATE_DESKTOP_BUILD)document.querySelector(".ef-account-close").click();
+    else document.querySelector(".ef-browser-account summary").click();
+  };
+  await openAccount();
+  await click("Notices & badges");
+  await wait(()=>button("Save display choice"),"account badge settings");
+  check(!document.querySelector(".ef-hub-nav")&&document.querySelector(".ef-notices-dialog").open,"Account independent of Community");
+  mark("account-menu");
+  await click("Close");closeAccount();
+  const menuReads=receipts.filter(item=>item.action.payload.operation==="self").length;
+  root.render(<MenuCommunityAccess controller={controller} menuOpen={false}/>);
+  await wait(()=>!document.querySelector(".ef-account-uuid"),"menu closed");
+  await new Promise(resolve=>setTimeout(resolve,40));
+  root.render(menu(true));
   await click("Staff");await click("Accounts");
+  await wait(()=>document.querySelectorAll(".ef-user-row").length===25,"directory first page");
+  check(receipts.filter(item=>item.action.payload.operation==="self").length===menuReads,"reopened menu refetched access");
+  check(!document.querySelector(".ef-hub-nav")?.textContent.includes("Notices & badges"),"removed community tab");
+  await click("Next");
+  await wait(()=>button("Manage")&&document.body.innerText.includes("HarbourPilot"),"second page");
+  await click("Previous");
+  await wait(()=>button("Next")&&document.querySelectorAll(".ef-user-row").length===25,"previous page");
+  const listReads=()=>receipts.filter(item=>item.action.payload.operation==="directory").length;
+  const beforeSearch=listReads();
+  await fill('input[type="search"]',"PiLoT");
+  check(beforeSearch===listReads(),"typing should not request");
+  await click("Search");
+  await wait(()=>button("Manage")&&document.body.innerText.includes("HarbourPilot"),"partial username");
+  await click("Manage");
+  await wait(()=>button("Appoint moderator"),"row actions");
+  mark("directory");
+  await click("Clear");
+  await wait(()=>button("Next"),"search reset");
   await lookup(otherAdmin);
-  check(!button("Manage access"),"administrator target can be changed");
+  check(!button("Appoint moderator"),"administrator target can be changed");
   mark("admin-protected");
   await lookup(me);
-  check(!button("Manage access")&&!button("Manage badges"),"self management");
+  check(!button("Appoint moderator")&&!button("Manage badges"),"self management");
   mark("self-protected");
   await lookup(target);
   await manage("appoint_moderator");
@@ -130,8 +205,17 @@ async function exercise(){
     &&button("Confirm")===confirm&&button("Accounts")?.getAttribute("aria-pressed")==="true";
   const count=op=>receipts.filter(item=>item.action.payload.operation===op).length;
   const previousSelf=count("self"),previousLookup=count("account");
+  const returnAfter=ms=>{
+    const now=Date.now;
+    try{Date.now=()=>now()-ms;window.dispatchEvent(new Event("blur"));}
+    finally{Date.now=now;}
+    window.dispatchEvent(new Event("focus"));
+  };
   holdSelf=true;
-  window.dispatchEvent(new Event("focus"));
+  for(let i=0;i<20;i++)returnAfter(3000);
+  await new Promise(resolve=>setTimeout(resolve,70));
+  check(intact()&&!confirm.disabled&&count("self")===previousSelf,"brief focus changes stalled staff");
+  returnAfter(5*60*1000);
   document.dispatchEvent(new Event("visibilitychange"));
   await wait(()=>resumeSelf,"focus lookup");
   check(intact()&&confirm.disabled,"draft or lock lost during lookup");
@@ -158,8 +242,8 @@ async function exercise(){
   mark("stale");
   const lookups=()=>receipts.filter(item=>item.action.payload.operation==="account").length;
   const before=lookups();
-  await click("Look up account");
-  await wait(()=>lookups()===before+1&&button("Manage access"),"fresh lookup for unchanged ID");
+  await click("Search");
+  await wait(()=>lookups()===before+1&&button("Appoint moderator"),"fresh lookup for unchanged ID");
   check(!button("Confirm")&&!document.querySelector("[role=alert]"),"retained stale action");
   mark("same-ID-reloaded");
   await manage("appoint_moderator");await click("Confirm");
@@ -172,27 +256,27 @@ async function exercise(){
   await click("Manage badges");
   await fill("textarea","Do not transfer to another account");
   actor="moderator";
-  window.dispatchEvent(new Event("focus"));
+  returnAfter(6*60*1000);
   await wait(()=>button("Reports")?.getAttribute("aria-pressed")==="true"&&!document.querySelector("textarea"),"lost admin draft");
   mark("downgrade-cleared");
   await click("Accounts");await lookup(target);
-  await click("Manage access");
-  check(!button("Manage badges")&&document.querySelectorAll("select option").length===1
-    &&document.querySelector("select").value==="restrict_publishing","moderator privilege escalation");
+  check(!button("Manage badges")&&!button("Permanently ban account")&&!button("Appoint moderator")&&button("Restrict publishing"),"moderator privilege escalation");
   mark("moderator-limited");
   actor=null;
   await click("Reports");
-  await wait(()=>!button("Staff")&&!button("Accounts")&&button("Notices & badges"),"revoked session");
+  await wait(()=>!button("Staff")&&!button("Accounts"),"revoked session");
+  await openAccount();
   mark("revoked");
   await click("Notices & badges");
   await wait(()=>button("Save display choice"),"ordinary player");
   check(!button("Staff")&&!document.body.innerText.includes("Set up authenticator"),"cosmetic escalation");
   mark("player");
+  await click("Close");closeAccount();
   actor="moderator";assured=false;
   await controller.verify();
-  await wait(()=>button("Notices & badges"),"no MFA");
-  await wait(()=>document.body.innerText.includes("Set up authenticator"),"staff pairing instructions");
-  check(!button("Staff")&&!button("Manage access"),"missing assurance");
+  await wait(()=>document.querySelector(".ef-staff-setup")?.open,"staff pairing instructions");
+  await click("Later");
+  check(!button("Staff")&&!button("Appoint moderator"),"missing assurance");
   mark("no-MFA");
   actor="administrator";assured=true;await controller.verify();
   await click("Staff");await click("Accounts");await lookup(target);
@@ -205,9 +289,8 @@ async function exercise(){
   await click("Accounts");await lookup(target);await manage("appoint_moderator");
   assured=false;
   await controller.verify({quiet:true});
-  await wait(()=>button("Notices & badges")&&!button("Staff")&&!document.querySelector("textarea"),"lost assurance clears pending decision");
-  await click("Notices & badges");
-  await wait(()=>document.body.innerText.includes("Set up authenticator"),"administrator setup hint");
+  await wait(()=>!button("Staff")&&!document.querySelector("textarea"),"lost assurance clears pending decision");
+  await wait(()=>document.querySelector(".ef-staff-setup")?.open,"administrator setup hint");
   check(writes.length===3,"stale submit after lost MFA");
   mark("assurance-cleared");
   const out=window.parent.document.body.dataset;
@@ -220,7 +303,16 @@ exercise().catch(error=>{window.parent.document.body.dataset.result=error.messag
 async function bundle(desktop){
   const flags=desktop?{VITE_ERAFIELD_PRIVATE_DESKTOP:true}:
     {VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:true};
-  const buildResult=await build({stdin:{contents:entry,resolveDir:root,loader:"jsx"},jsx:"automatic",
+  // BrowserAccount imports the web library transitively. Account tests run
+  // from a fresh checkout without generating any maps or starting a game.
+  const noWorld={name:"unused-web-seeds",setup(builder){
+    builder.onResolve({filter:/^\.\/generated\/(fallbackColors|defaultScenarioMeta|defaultScenario)\.js$/},args=>
+      /[\\/]runtime[\\/]web[\\/]libraryStore\.js$/.test(args.importer)
+        ? {path:args.path,namespace:"empty-world"} : undefined);
+    builder.onLoad({filter:/.*/,namespace:"empty-world"},()=>({contents:
+      "export default {};export const builtInMap={},builtInRevision=0,earlierMaps=[],earlierTransport={},regionsUrl='',regionsTransport={};"}));
+  }};
+  const buildResult=await build({stdin:{contents:entry,resolveDir:root,loader:"jsx"},jsx:"automatic",plugins:[noWorld],
     bundle:true,format:"esm",outfile:"staff.js",write:false,minify:true,
     loader:{".woff2":"dataurl",".svg":"dataurl",".png":"dataurl",".jpg":"dataurl"},
     define:{"process.env.NODE_ENV":'"production"',"import.meta.env":JSON.stringify(flags)}});
@@ -245,8 +337,9 @@ for(const desktop of [true,false]){
       res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; font-src data:; img-src data:");
       res.setHeader("Cache-Control","no-store");
       const send=(type,body)=>{res.setHeader("Content-Type",type);res.end(body);};
-      if(req.headers.host!=="127.0.0.1:"+port||!req.url.startsWith(prefix)){res.writeHead(404).end();return;}
-      const path=req.url.slice(prefix.length);
+      const start="http://127.0.0.1:"+port+prefix;
+      if(req.method!=="GET"||req.headers.host!=="127.0.0.1:"+port||!req.url.startsWith(start)){res.writeHead(404).end();return;}
+      const path=req.url.slice(start.length);
       if(path==="panel")return send("text/html",'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css">'+
         '<style>body{margin:0;padding:12px;background:var(--ef-bg);color:var(--ef-text);font-family:var(--ef-font-ui)}</style>'+
         '<main></main><script type="module" src="app.js"></script>');
@@ -256,7 +349,8 @@ for(const desktop of [true,false]){
         '<iframe src="panel" width="'+path+'" height="1200"></iframe>');
       res.writeHead(404).end();
     });
-    await new Promise((resolve,reject)=>server.once("error",reject).listen(port,"127.0.0.1",resolve));
+    server.on("connect",(_req,socket)=>socket.destroy());
+    await new Promise((resolve,reject)=>server.once("error",reject).listen(0,"127.0.0.1",resolve));
     try{
       for(const width of [1100,390])await t.test(width+" CSS pixels",async()=>{
         const profile=mkdtempSync(join(tmpdir(),"community-staff-"));
@@ -264,6 +358,7 @@ for(const desktop of [true,false]){
         try{
           const {stdout}=await promisify(execFile)(chrome,["--headless=new","--no-first-run","--disable-background-networking",
             "--disable-sync","--disable-extensions","--disable-gpu","--user-data-dir="+profile,
+            "--proxy-server=http://127.0.0.1:"+server.address().port,"--proxy-bypass-list=<-loopback>",
             "--window-size="+width+",1200","--virtual-time-budget=12000","--dump-dom",
             ...(screenshot?["--screenshot="+join(screenshot,"staff-"+mode+"-"+width+".png")]:[]),
             "http://127.0.0.1:"+port+prefix+width],{windowsHide:true,encoding:"utf8",timeout:35000});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop} from './erafieldOrdinaryWorkshopLane.mjs';
 
 // Exercise exact production gate and real MessagePort lane without starting the
@@ -26,7 +26,7 @@ for(const invalidate of ['replaceSession','loseCustody'])test('local discovery f
  s[invalidate]();s.listRelease.resolve();
  assert.deepEqual(await active,{phase:'session_changed'});
 });
-function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLifecycle=false,holdList=false,coordinated=false,deadlineMs=null}={}){
+function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLifecycle=false,holdList=false,coordinated=false,deadlineMs=null,publication=null}={}){
  const owner=randomUUID(),id=randomUUID(),epoch='a'.repeat(32);let state={phase:'verified',account:{accountId:owner}},custody=true,credentialGeneration=1,username="FixturePlayer";
  const lifecycleEntered=deferred(),lifecycleRelease=deferred(),reconcileEntered=deferred(),reconcileRelease=deferred(),listEntered=deferred(),listRelease=deferred(),waitingEntered=deferred(),calls=[];
  const host=createOrdinaryWorkshopHost({ownerEpoch:epoch,assertCurrent:fence});
@@ -39,8 +39,12 @@ function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLif
  };
  gate=factory(ordinary?{}:null,{isMutationBusy:()=>worker?.isMutationBusy()??false,cancelWaiting:()=>worker?.cancelWaiting()},runOperation,()=>({phase:'unavailable'}),true,false,{accountRuntime:{getLifecycleSnapshot:()=>({phase:state.phase,lifecycleGeneration:1,credentialGeneration,username,account:state.account})}},()=>custody,false,(fn,ms)=>{assert.equal(ms,25000);return setTimeout(fn,deadlineMs??ms);});
  worker=serveOrdinaryWorkshop({port:host.transfer().port,ownerEpoch:epoch,getAccountState:()=>state,assertCustody:()=>custody,canWrite:gate.canWrite,canList:gate.canList,...(coordinated?{waitForWrite:async args=>{waitingEntered.resolve();return gate.waitForWrite(args);}}:{}),content:{
-  stageWorkshop:async()=>assert.fail('download'),takeArchive:()=>assert.fail('download bytes'),stageUpload:async()=>assert.fail('stage'),
-  listOperations:async()=>{listEntered.resolve();if(holdList)await listRelease.promise;return {phase:'available',operations:[{requestId:id,phase:'unavailable',terminal:false}]};},
+  stageWorkshop:async()=>assert.fail('download'),takeArchive:()=>assert.fail('download bytes'),
+  stageUpload:async(kind,metadata,bytes)=>{
+   assert.equal(kind,'workshop');assert.deepEqual(metadata,publication.metadata);assert.deepEqual(bytes,publication.bytes);
+   calls.push('stage');return {phase:'staged'};
+  },
+  listOperations:async()=>{listEntered.resolve();if(holdList)await listRelease.promise;return {phase:'available',operations:publication?[]:[{requestId:id,phase:'unavailable',terminal:false}]};},
   reserve:async v=>{assert.equal(v,id);calls.push('reserve');return {phase:'reserved'};},
   upload:async v=>{assert.equal(v,id);calls.push('upload');return {phase:'committed'};},
   reconcile:async v=>{assert.equal(v,id);calls.push('reconcile');reconcileEntered.resolve();if(holdReconcile)await reconcileRelease.promise;return {phase:'not_found'};},
@@ -111,6 +115,35 @@ for(const [method,args] of [['workshopAction',[{operation:'ownPublications'}]],[
  assert.deepEqual(s.calls,[method]);
  s.lifecycleRelease.resolve();await read;assert.deepEqual(await write,{phase:'committed'});assert.deepEqual(s.calls,[method,'reconcile','reserve','upload']);
 });
+// The native Publish dialog returns focus to Community, which starts a self
+// read. A confirmed update must survive this read without a second click.
+for(const payload of [{operation:'self'},{operation:'self',staffSetup:true}]){
+ test('publish an update during focus recheck (staff hint '+!!payload.staffSetup+')',async t=>{
+  const bytes=Buffer.from('fixture'),publication={bytes};
+  const s=setup(t,{holdLifecycle:true,coordinated:true,publication});
+  const metadata=publication.metadata={requestId:s.id,scenarioId:randomUUID(),expectedVersionId:randomUUID(),
+   title:'Fixture',description:'',mediaType:'application/zip',categories:['historical'],tags:[],rightsAcknowledged:true,
+   sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length};
+  const active=s.gate.run(1,'workshopAction',[{operation:'community',payload}]);
+  await s.lifecycleEntered.promise;
+  const write=s.host.publish(s.owner,metadata,bytes,fence);
+  await s.waitingEntered.promise;
+  assert.deepEqual(s.calls,['workshopAction']);
+  assert.deepEqual(await s.host.publish(s.owner,metadata,bytes,fence),{phase:'busy'});
+  s.lifecycleRelease.resolve();await active;
+  assert.deepEqual(await write,{phase:'committed'});
+  assert.deepEqual(s.calls,['workshopAction','stage','reserve','upload']);
+ });
+}
+for(const operation of ['govern','feature','selectBadges','unknown']){
+ test('foreground never queues behind Community '+operation,async t=>{
+  const s=setup(t,{holdLifecycle:true,coordinated:true});
+  const active=s.gate.run(1,'workshopAction',[{operation:'community',payload:{operation,requestId:randomUUID()}}]);
+  await s.lifecycleEntered.promise;
+  try{assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'busy'});assert.deepEqual(s.calls,['workshopAction']);}
+  finally{s.lifecycleRelease.resolve();await active;}
+ });
+}
 test('confirmed foreground never waits behind a lifecycle mutation',async t=>{
  const s=setup(t,{holdLifecycle:true,coordinated:true}),read=s.gate.run(1,'workshopAction',[{operation:'withdraw'}]);await s.lifecycleEntered.promise;
  try{assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'busy'});assert.deepEqual(s.calls,['workshopAction']);}finally{s.lifecycleRelease.resolve();await read;}

@@ -19,6 +19,11 @@ function fixture({admit=true,staff=false,mfa=true,action=async()=>({phase:'accep
 }
 const A='erafield:workshop-lifecycle:action',R='erafield:workshop-lifecycle:reviews',S='erafield:staff-moderation:run';
 test('no explicit admission refuses registration',()=>assert.throws(()=>fixture({admit:false})));
+test('a refused Workshop session reaches the renderer without leaking the raw response',async()=>{
+ const f=fixture({action:async()=>({phase:'session_invalid',code:'SESSION_INVALID'})});
+ try{assert.deepEqual(await f.run(A,{operation:'state',...target}),{phase:'session_invalid'});}
+ finally{f.bridge.dispose();}
+});
 test('exact canonical version projected; no staff channel by default',async()=>{const f=fixture();try{assert.equal(f.handlers.has(S),false);assert.deepEqual(await f.run(A,{operation:'state',...target}),{phase:'accepted',value});assert.equal((await f.run(A,{operation:'state',...target,accountId:state.account.accountId})).phase,'invalid_input');assert.equal((await f.run(A,{operation:'state',...target},'extra')).phase,'unavailable');}finally{f.bridge.dispose()}});
 test('foreign frame and stale version reject result',async()=>{const f=fixture({action:async()=>({phase:'accepted',value:{...value,versionId:randomUUID()}})});try{assert.equal((await f.handlers.get(A)({...f.e,senderFrame:{url:f.e.senderFrame.url}},{operation:'state',...target})).phase,'unavailable');assert.equal((await f.run(A,{operation:'state',...target})).phase,'unavailable');}finally{f.bridge.dispose()}});
 test('guest pagination exact; actor or extra fields rejected',async()=>{const f=fixture();try{assert.equal((await f.run(R,{...target,afterId:null,limit:24})).phase,'accepted');assert.equal((await f.run(R,{...target,afterId:null,limit:24,token:'bad'})).phase,'invalid_input');}finally{f.bridge.dispose()}});

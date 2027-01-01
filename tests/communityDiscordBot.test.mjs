@@ -160,11 +160,11 @@ test("event kinds route to redacted embeds, only stable case UUIDs and no mentio
     const row={...event(3,type),targetUsername:"PlayerQA",actorUsername:"StaffQA"};
     const body=renderEvent(row);
     assert.deepEqual(body.allowed_mentions,{parse:[]});
-    assert.deepEqual(body.embeds[0].fields.map(f=>f.name),["Subject","Creator","Staff","Version"]);
+    assert.deepEqual(body.embeds[0].fields.map(f=>f.name),["Subject","Creator","Staff","Version","Reason"]);
     assert.doesNotMatch(JSON.stringify(body),/private|everyone|redacted|@/);
     const named=renderEvent({...row,scenarioTitle:"Fault Lines",scenarioOrdinal:1});
     assert.deepEqual(named.embeds[0].fields.map(f=>[f.name,f.value]),[
-      ["Scenario","`Fault Lines`"],["Creator","`PlayerQA`"],["Staff","`StaffQA`"],["Version","1"]]);
+      ["Scenario","`Fault Lines`"],["Creator","`PlayerQA`"],["Staff","`StaffQA`"],["Version","1"],["Reason","No reason recorded"]]);
     const escaped=renderEvent({...row,scenarioTitle:"`\n<@123> @everyone \u202e**demo**",scenarioOrdinal:2});
     assert.deepEqual(escaped.allowed_mentions,{parse:[]});
     assert.doesNotMatch(escaped.embeds[0].fields[0].value,/[\n@<>\u202e]/);
@@ -286,7 +286,8 @@ test("administrator log identifies the affected account and manual operation wit
   for(const type of ["appoint_administrator","revoke_administrator"]){
     const body=renderEvent({...event(1,type),category:"account",caseId:null,targetUsername:"OwnerQA",actorUsername:"ForgedActor"});
     assert.deepEqual(body.embeds[0].fields,[
-      {name:"Account",value:"`OwnerQA`",inline:true},{name:"Changed via",value:"Supabase",inline:true}]);
+      {name:"Account",value:"`OwnerQA`",inline:true},{name:"Changed via",value:"Supabase",inline:true},
+      {name:"Reason",value:"No reason recorded"}]);
     assert.deepEqual(body.allowed_mentions,{parse:[]});
     assert.equal(body.embeds[0].footer.text,"erafield · event 1");
   }
@@ -303,11 +304,43 @@ test("private log displays names for decisions only, validates canonical names, 
     assert.equal(renderEvent(event(4,type)).embeds[0].fields[0].name,"Subject");
     for(const bad of ["@everyone","<@1234>","https://example.test","aaaaaaaaaaaaaaaaaaaaaaaaa","abc\n","a`b",1234,["abc"]]){
       const fields=renderEvent({...log,targetUsername:bad,actorUsername:bad}).embeds[0].fields;
-      assert.deepEqual(fields.map(f=>f.name),["Subject","Case"]);
+      assert.deepEqual(fields.map(f=>f.name),["Subject","Case","Reason"]);
     }
   }
   for(const type of ["report","appeal"]){
     const data=renderEvent({...event(8,type),targetUsername:"GameQA",actorUsername:"TeamQA",reporter:"ReporterQA"});
     assert.doesNotMatch(JSON.stringify(data),/GameQA|TeamQA|ReporterQA|private|redacted|@/);
   }
+});
+test("only staff decision reasons reach the private log, including manual role changes",async t=>{
+  const f=await fixture(t);f.desired=[];
+  const decisionReason="Approved a revised timeline";
+  f.events=["report","appeal","feature","verify","appoint_administrator","revoke_administrator","badge_award","ban"]
+    .map((type,i)=>({...event(i+1,type),decisionReason,reporter:"ReporterQA",explanation:"private appeal",evidence:"private evidence"}));
+  assert.equal((await f.bot().runOnce()).events,f.events.length);
+  assert.equal(f.messages.length,f.events.length);
+  for(const body of f.messages){
+    const reason=body.embeds[0].fields.find(x=>x.name==="Reason");
+    if(body.channel_id===config.logChannelId){
+      assert.deepEqual(reason,{name:"Reason",value:"`"+decisionReason+"`"});
+    }else{
+      assert.equal(body.channel_id,config.reportsChannelId);
+      assert.equal(reason,undefined);
+      assert.ok(!JSON.stringify(body).includes(decisionReason));
+    }
+    assert.deepEqual(body.allowed_mentions,{parse:[]});
+    assert.doesNotMatch(JSON.stringify(body),/redacted|ReporterQA|private/);
+  }
+  assert.equal((await f.bot().runOnce()).events,0);
+});
+test("private log reasons are bounded inert text without links, mentions or identity tokens",()=>{
+  const reason=decisionReason=>renderEvent({...event(1,"feature"),decisionReason}).embeds[0].fields.at(-1).value;
+  for(const value of [undefined,null,5,{},[],true,"","  \n\t\u202e"])assert.equal(reason(value),"No reason recorded");
+  const input="\u202eReview\n``` **rule 6** @everyone <@123> <#"+id(2)+"> https://host.invalid/secret user@hidden.invalid "+event(1).caseId+" "+"f".repeat(64);
+  const output=reason(input);
+  assert.ok(output.startsWith("`Review **rule 6** ")&&output.endsWith("`"));
+  assert.equal(output.split("`").length,3);
+  assert.doesNotMatch(output,/[@<>\n\u202e]|invalid|secret|everyone|123|[0-9]{17}|[0-9a-f]{8}/);
+  const long=reason("\u{1f30e}".repeat(1000));
+  assert.ok(long.length<=1024&&long.isWellFormed()&&long.endsWith("\u2026`"));
 });

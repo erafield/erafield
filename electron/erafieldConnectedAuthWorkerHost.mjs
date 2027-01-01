@@ -14,7 +14,7 @@ const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).len
 const stateUnavailable=()=>Object.freeze({phase:"unavailable",account:null});
 const neutral=()=>Object.freeze({phase:"restoring",assurance:null,presentationEpoch:null,displayName:null,persistence:"restoring",activity:"idle"});
 const unavailableView=()=>Object.freeze({...neutral(),phase:"unavailable",persistence:"unavailable"});
-const socialMethods=new Set(["signInSocial","signInSocialChosen"]);
+const socialMethods=new Set(["signInSocial","signInSocialChosen","linkDiscord"]);
 const manager=createAuthLaneOwnerFence(); // process-local exclusive owner
 export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume,workshopInstall=null,ordinaryWorkshop=null,inspectBackup=null}={}){
  if(!app.hasSingleInstanceLock()||app.getPath("userData")!==paths.root||socialProviders?.join(",")!=="google,discord"||typeof recoveryEnabled!=="boolean"||![openExternal,validSocialURL,validateNewPassword,isOnline,onResume,removeResume].every(f=>typeof f==="function")||!workshopContract)throw Error("Invalid connected worker host.");
@@ -191,6 +191,10 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  }
  const methods=[...(ordinaryWorkshop?["beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"]:[]),"signIn","signInChosen","signUp","verifySignupEmail","profileStatus","finishChosenSignIn","completeProfile","signOut","signInSocial","signInSocialChosen","getRememberPreference","rememberSession","restoreRememberedSession","forgetRememberedSession","renameAccount",...(recoveryEnabled?["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]:[])];
  const accountRuntime=Object.freeze({
+  ...(ordinaryWorkshop&&flags.socialProviders.includes("discord")?{
+   linkDiscord:()=>withPersistence("linkDiscord",["discord"]),
+   cancelDiscordLink:()=>[...pending.values()].some(p=>p.method==="linkDiscord")?cancelSocial():Promise.resolve(laneUnavailable())
+  }:{}),
   ...Object.fromEntries(methods.map(k=>[k,(...args)=>k==="getRememberPreference"?send(k,args):withPersistence(k,args)])),signIn:(...args)=>withPersistence("signInChosen",[...args,false]),signInSocial:p=>withPersistence("signInSocialChosen",[p,false]),cancelSocial,
   sessionClient:Object.freeze({getState:()=>current()?state:stateUnavailable(),verify:()=>send("verify"),invalidate:()=>{}}),
   getPresentation:()=>current()?view:worker||closed?unavailableView():view,

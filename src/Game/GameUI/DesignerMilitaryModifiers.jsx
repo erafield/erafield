@@ -1,11 +1,10 @@
 /*! erafield | Country-specific starting and scripted military modifiers. AGPL-3.0-or-later (see LICENSE). */
 import React, { useState } from "react";
-import { MILITARY_EFFECT_LIMITS } from "../../runtime/militaryModifiers.js";
-import { EFFECT_LABELS, ICON_LABELS, ModifierIcon, effectText } from "./MilitaryModifierLabels.jsx";
+import { MILITARY_EFFECTS as effectNames } from "../../runtime/militaryModifiers.js";
+import { EFFECT_LABELS, ICON_LABELS, ModifierIcon, effectText, effectFactorText, effectUnit } from "./MilitaryModifierLabels.jsx";
 import { modifierRatingPreview, newModifier } from "./designerModifierDraft.js";
 import "./designerMilitaryModifiers.css";
 
-const effectNames = Object.keys(MILITARY_EFFECT_LIMITS);
 const directHints = {
   attack: "Applies to land attacks in battle.",
   defence: "Applies to land defence in battle.",
@@ -16,7 +15,10 @@ const directHints = {
 
 function EffectHint({ field, value, profile, settings }) {
   const { mechanics, technologyWeight } = settings;
-  if (Object.hasOwn(directHints, field)) return <small>{directHints[field]}</small>;
+  if (Object.hasOwn(directHints, field)) return <small>
+    {value !== "" && Number.isSafeInteger(Number(value)) && <b data-no-translate>{effectFactorText(Number(value))}</b>}
+    {directHints[field]}
+  </small>;
   if (field !== "readiness" && !mechanics.military) return <small>Warfare rules use common ratings for all countries.</small>;
   if (profile.error) return <small>Check the military profile to see a preview.</small>;
   const preview = modifierRatingPreview(profile.military, field, value);
@@ -46,20 +48,19 @@ function Effects({ item, patch, profile, settings }) {
     patch({ effects });
   };
   return <div className="oh-mod-effects">
-    {Object.entries(values).map(([field, value]) => {
-      const cap = MILITARY_EFFECT_LIMITS[field];
-      return <div key={field}>
+    {Object.entries(values).map(([field, value]) => (
+      <div key={field}>
         <select aria-label="Military effect" value={field} onChange={event => change(field, event.target.value, value)}>
           {effectNames.map(key => <option key={key} value={key} disabled={key !== field && !available.includes(key)}>{EFFECT_LABELS[key]}</option>)}
         </select>
-        <input aria-label={EFFECT_LABELS[field]} type="number" step={1} min={-cap} max={cap} value={value}
+        <input aria-label={EFFECT_LABELS[field]} type="number" step={1} value={value}
           onChange={event => change(field, field, event.target.value)} />
-        <small data-no-translate>±{effectText(field, cap).slice(1)}</small>
+        <small data-no-translate>{effectUnit(field)}</small>
         <button type="button" aria-label="Remove effect" disabled={Object.keys(values).length === 1}
           onClick={() => change(field, "")}>×</button>
         <div className="oh-mod-preview" aria-live="polite"><EffectHint {...{ field, value, profile, settings }} /></div>
-      </div>;
-    })}
+      </div>
+    ))}
     {available.length > 0 && <button type="button" onClick={() => change("", available[0], -5)}>+ Add effect</button>}
   </div>;
 }
@@ -106,13 +107,13 @@ export default function DesignerMilitaryModifiers({ draft, onChange, blocked, ru
               <label>Activation<select value={item.activation} onChange={e => patch({ activation: e.target.value })}>
                 <option value="start">Campaign start</option><option value="event">Scripted event</option>
               </select></label>
-              <label>Days (0 for no expiry)<input type="number" min={0} max={36500} step={1} value={item.durationDays}
+              <label>Days (0 for no expiry)<input type="number" min={0} step={1} value={item.durationDays}
                 onChange={e => patch({ durationDays: e.target.value })} /></label>
             </div>
             <div className="oh-mod-guide">
               <strong>Effect preview</strong>
-              <small>Points adjust the profile ratings above while the modifier is active. Percentages affect combat or logistics directly, leaving the ranking unchanged.</small>
-              <small>The preview shows this modifier alone. Other active effects combine up to the limits shown.</small>
+              <small>Points change ratings on a 0 to 100 scale. Percentages affect combat or logistics directly.</small>
+              <small>This preview shows one modifier. In play, bonuses and penalties add together. A total of -100% or less reduces the effect to zero.</small>
             </div>
             <Effects {...{ item, patch, profile, settings }} />
             <label>Removal project (optional)<textarea rows={2} maxLength={500} value={item.remedy}

@@ -85,6 +85,20 @@ const NEW_UPDATES = [
     }],
   },
   {
+    id: "2027-01-military-modifiers",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Military modifiers",
+      items: [
+        "Set bonuses and penalties of any size in the World Designer. A +10,000% land attack bonus gives your troops 101 times their usual attack.",
+        "Add as many modifiers as you like and choose how long each lasts.",
+        "Check the Military tab to see how active modifiers add up and what they do in battle.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-political-outcomes",
     kind: "major",
     date: "2026-12-31",

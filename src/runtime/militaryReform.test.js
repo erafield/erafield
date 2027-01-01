@@ -144,12 +144,12 @@ test("A shared seat's plan is priced by the host and completes only on that seat
 
 test("Public rating projections survive only on a connected shared screen", () => {
     const world = { warSettings: { projectedMilitaryEffectsDate: date,
-        projectedMilitaryEffects: { Poland: { land: 3, attack: 4, air: 999 } } } };
+        projectedMilitaryEffects: { Poland: { land: 3, attack: 10000, air: 999, sea: -10000, readiness: 2.5, quality: Infinity } } } };
     assert.equal(normalizeWorldState(world).warSettings?.projectedMilitaryEffects, undefined);
     startRemoteRuntime();
     try {
         const projected = normalizeWorldState(world).warSettings;
-        assert.deepEqual(projected.projectedMilitaryEffects, { Poland: { land: 3 } });
+        assert.deepEqual(projected.projectedMilitaryEffects, { Poland: { land: 3, air: 999, sea: -10000 } });
         assert.equal(projected.projectedMilitaryEffectsDate, date);
     } finally { stopRemoteRuntime(); }
 });

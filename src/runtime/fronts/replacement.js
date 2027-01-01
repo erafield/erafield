@@ -1,4 +1,5 @@
 /*! erafield | Ground replacement requests and reserve entitlement. AGPL-3.0-or-later (see LICENSE). */
+import { militaryFactor } from "../militaryModifiers.js";
 import { hashKey } from "./codec.js";
 import { EFFORT_FACTORS, POOL_PER_TROOP, SUPPLY_LEAST } from "./constants.js";
 import { menOf, mendBudget } from "./manpower.js";
@@ -130,7 +131,7 @@ export function deliverReplacements(battle, side, troop, dailyCap) {
   const run = runs.get(battle);
   if (run?.modifiersOf) {
     const bonus = run.modifiersOf(battle.sides[side][troop.owner]).reinforcement;
-    if (bonus) dailyCap *= 1 + bonus / 100;
+    if (bonus) dailyCap *= militaryFactor(bonus);
   }
   // Pools and national allowance use standard counter points. The restored
   // percentage and the training queue use this formation's own complement.

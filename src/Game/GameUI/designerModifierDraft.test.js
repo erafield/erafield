@@ -22,7 +22,8 @@ test("modifier previews preserve the draft and use the same service and readines
   assert.deepEqual(modifierRatingPreview(null, "readiness", 10), { base: null, current: null });
   assert.deepEqual(modifierRatingPreview(null, "quality", -8), { base: 50, current: 42 });
   assert.equal(modifierRatingPreview(profile, "attack", 10), null);
-  for (const invalid of ["", 40, 0, -2.5]) assert.equal(modifierRatingPreview(profile, "quality", invalid), null);
+  assert.deepEqual(modifierRatingPreview(profile, "quality", "10000"), { base: 65, current: 100 });
+  for (const invalid of ["", Infinity, 0, -2.5]) assert.equal(modifierRatingPreview(profile, "quality", invalid), null);
 });
 
 test("a modifier can stand alone and survives changes to other war rules", () => {
@@ -48,12 +49,27 @@ test("profile edits preserve other countries and reject stale edits to the same 
   assert.match(modifierPatch({ ...draft, rows: [{ ...mud, id: sibling.id }] }, updated).error, /duplicate/);
 });
 
+test("all eleven effects and long durations survive a large scenario draft and reopen", () => {
+  const effects = { quality: 500, technology: -500, land: 400, sea: -600, air: 450, readiness: -700,
+    attack: 10000, defence: -10000, reinforcement: 200, supplyUse: -120, deliveries: 15000 };
+  const draft = modifierDraft({}, "Latvia");
+  const rows = Array.from({ length: 513 }, (_, i) => ({
+    ...mud, owner: draft.owner, id: "training-" + i, name: "Training " + i, durationDays: "50000",
+    effects: Object.fromEntries(Object.entries(effects).map(([k, v]) => [k, String(v)])),
+  }));
+  const patch = modifierPatch({ ...draft, rows }, {});
+  const reopened = modifierDraft({ warSettings: compactWarSettings(patch.warSettings) }, draft.owner);
+  assert.equal(reopened.rows.length, rows.length);
+  assert.deepEqual(reopened.rows.at(-1).effects, effects);
+  assert.equal(reopened.rows.at(-1).durationDays, 50000);
+});
+
 test("invalid effects, duration and duplicate names fail without silently clipping author input", () => {
   const draft = modifierDraft(world, "Alba");
-  for (const effects of [{}, { attack: 51 }, { quality: -31 }, { quality: 0 }, { air: 2.5 }, { damage: 1 }]) {
+  for (const effects of [{}, { attack: Number.MAX_SAFE_INTEGER + 1 }, { quality: "-Infinity" }, { quality: 0 }, { air: 2.5 }, { damage: 1 }]) {
     assert.match(modifierPatch({ ...draft, rows: [{ ...mud, effects }] }, world).error, /every effect/);
   }
-  for (const durationDays of ["", -1, 0.6, 36501]) {
+  for (const durationDays of ["", -1, 0.6, Number.MAX_SAFE_INTEGER + 1]) {
     assert.match(modifierPatch({ ...draft, rows: [{ ...mud, durationDays }] }, world).error, /days/);
   }
   assert.match(modifierPatch({ ...draft, rows: [mud, { ...mud, id: "duplicate", name: " SPRING MUD " }] }, world).error, /distinct/);

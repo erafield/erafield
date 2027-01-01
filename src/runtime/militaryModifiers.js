@@ -1,32 +1,34 @@
 /*! erafield | Dated military modifiers. AGPL-3.0-or-later (see LICENSE). */
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 
-export const MILITARY_EFFECT_LIMITS = Object.freeze({
-  quality: 30, technology: 30, land: 30, sea: 30, air: 30, readiness: 30,
-  attack: 50, defence: 50, reinforcement: 75, supplyUse: 75, deliveries: 75,
-});
+export const MILITARY_RATINGS = Object.freeze(["quality", "technology", "land", "sea", "air", "readiness"]);
+export const MILITARY_EFFECTS = Object.freeze([
+  ...MILITARY_RATINGS, "attack", "defence", "reinforcement", "supplyUse", "deliveries",
+]);
 const icons = ["shield", "star", "swords", "supply", "warning", "medal"];
 const text = (value, limit) => typeof value === "string" && value.trim().length <= limit ? value.trim() : "";
 const slug = id => typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id);
 const validDate = date => typeof date === "string" && date.trim() === date && isCanonicalGameDate(date);
-const MAX_CHANGES = 8192;
 const rows = value => Array.isArray(value) ? value : [];
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 
-export const groundDeliveryAmount = (amount, effects) => Math.round(amount * (1 + (effects?.deliveries ?? 0) / 100));
-export const divisionUpkeep = (monthly, effects) => monthly * (1 + (effects?.supplyUse ?? 0) / 100);
+// Add the signed percentages first. A penalty can stop an activity, never
+// reverse it (negative damage, free supplies or equipment taken away).
+export const militaryFactor = (percent = 0) => Math.max(0, 1 + percent / 100);
+export const groundDeliveryAmount = (amount, effects) => Math.round(amount * militaryFactor(effects?.deliveries));
+export const divisionUpkeep = (monthly, effects) => monthly * militaryFactor(effects?.supplyUse);
 
 export function normalizeMilitaryModifiers(value) {
   const result = [], seen = new Set();
-  for (const raw of rows(value).slice(0, 512)) {
+  for (const raw of rows(value)) {
     const id = raw?.id, owner = text(raw?.owner, 160), name = text(raw?.name, 80);
     const activation = raw?.activation ?? "start", durationDays = raw?.durationDays ?? 0;
     if (!slug(id) || seen.has(id) || !owner || !name || !["start", "event"].includes(activation)
-        || !Number.isInteger(durationDays) || durationDays < 0 || durationDays > 36500) continue;
+        || !Number.isSafeInteger(durationDays) || durationDays < 0) continue;
     const effects = {};
-    for (const [key, cap] of Object.entries(MILITARY_EFFECT_LIMITS)) {
+    for (const key of MILITARY_EFFECTS) {
       const n = raw.effects?.[key];
-      if (Number.isInteger(n) && n && Math.abs(n) <= cap) effects[key] = n;
+      if (Number.isSafeInteger(n) && n) effects[key] = n;
     }
     if (!Object.keys(effects).length) continue;
     seen.add(id);
@@ -41,7 +43,7 @@ export function normalizeMilitaryModifiers(value) {
 // conditions and allow old receipts to run a second time after reload.
 export function normalizeMilitaryModifierChanges(raw) {
   const out = [], seen = new Set();
-  for (const item of rows(raw).slice(0, MAX_CHANGES)) {
+  for (const item of rows(raw)) {
     const owner = text(item?.owner, 160), ref = text(item?.ref, 200);
     if (!owner || !ref || !slug(item.id) || !validDate(item.date) || !["activate", "remove"].includes(item.op)) continue;
     const receipt = JSON.stringify([owner, item.id, ref]);
@@ -83,7 +85,7 @@ export function militaryCalendar(world, startDate) {
       }
       if (!since) continue;
       const until = durationDays ? addGameDays(since, durationDays) : "";
-      if (until && compareGameDates(until, date) <= 0) continue;
+      if (durationDays && diffGameDays(since, date) >= durationDays) continue;
       result.push({ ...definition, since, until, instance });
     }
     return result;
@@ -94,12 +96,16 @@ export function militaryCalendar(world, startDate) {
     // A few native combat tables use lower-case keys. Never fold the
     // identity for modifying history, nor resolve ambiguous matches.
     for (const item of active(ownerKey(owner), date)) {
-      for (const [key, n] of Object.entries(item.effects)) sum[key] = (sum[key] ?? 0) + n;
+      for (const [key, n] of Object.entries(item.effects)) {
+        const previous = sum[key] ?? 0;
+        // Keep cancellation exact even if a partial sum exceeds number precision.
+        sum[key] = typeof previous === "number" && Number.isSafeInteger(previous + n)
+          ? previous + n : BigInt(previous) + BigInt(n);
+      }
     }
     for (const key of Object.keys(sum)) {
-      const cap = MILITARY_EFFECT_LIMITS[key];
-      if (sum[key]) sum[key] = clamp(sum[key], -cap, cap);
-      else delete sum[key];
+      if (!sum[key]) delete sum[key];
+      else if (typeof sum[key] === "bigint") sum[key] = Number(sum[key]);
     }
     return sum;
   };
@@ -148,7 +154,7 @@ export function withMilitaryModifier(world, change) {
   const start = validDate(world.militaryModifierStartDate) ? world.militaryModifierStartDate : change.startDate;
   if (start && (!validDate(start) || compareGameDates(date, start) < 0)) return world;
   const history = normalizeMilitaryModifierChanges(world.militaryModifierChanges);
-  if (history.length >= MAX_CHANGES || history.some(row => row.owner === owner && row.id === id
+  if (history.some(row => row.owner === owner && row.id === id
       && (row.ref === ref || compareGameDates(row.date, date) > 0))) return world;
   const current = activeMilitaryModifiers(world, owner, date, start).find(item => item.id === id);
   if ((op === "remove") !== Boolean(current) || (change.instance !== undefined && change.instance !== current?.instance)) return world;
@@ -160,7 +166,7 @@ export function withMilitaryModifier(world, change) {
 // one through a bonus, and a temporary penalty cannot disband an existing arm.
 export function applyMilitaryRatingEffects(raw, effects) {
   let result = raw;
-  for (const key of ["land", "air", "sea", "quality", "technology", "readiness"]) {
+  for (const key of MILITARY_RATINGS) {
     if (!effects?.[key]) continue;
     const arm = key === "land" || key === "air" || key === "sea";
     const value = raw?.[key] ?? (key === "readiness" ? null : 50);

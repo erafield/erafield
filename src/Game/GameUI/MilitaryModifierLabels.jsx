@@ -1,5 +1,6 @@
 /*! erafield | Military modifier presentation. AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
+import { MILITARY_RATINGS, militaryFactor } from "../../runtime/militaryModifiers.js";
 
 export const EFFECT_LABELS = Object.freeze({
     quality: "Troop quality",
@@ -20,9 +21,10 @@ export const ICON_LABELS = Object.freeze({
     supply: "Supply", warning: "Warning", medal: "Medal",
 });
 
-const percentages = new Set(["attack", "defence", "reinforcement", "supplyUse", "deliveries"]);
+export const effectUnit = key => MILITARY_RATINGS.includes(key) ? "pts" : "%";
+export const effectFactorText = percent => "×" + Number(militaryFactor(percent).toFixed(2));
 export function effectText(key, value) {
-    return (value > 0 ? "+" : "") + value + (percentages.has(key) ? "%" : " pts");
+    return (value > 0 ? "+" : "") + value + (effectUnit(key) === "%" ? "%" : " pts");
 }
 
 // i18n-ignore: vector paths in a 24 x 24 square

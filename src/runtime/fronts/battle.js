@@ -1059,7 +1059,7 @@ const stuckOrders = (battle, serving, day) => {
     if (!standing || !standing.chosen || !isAttack(standing.order)) return;
     const live = troop.order && !troop.order.done ? troop.order : null;
     const way = live && live.kind === "way" ? live : null;
-    const moves = !way || day - (way.markDay ?? way.since) < HAND_STALL_DAYS;
+    const moves = troop.speedFactor === 0 || !way || day - (way.markDay ?? way.since) < HAND_STALL_DAYS;
     going.set(standing, going.get(standing) === true || moves);
   }));
   const stuck = new Set();

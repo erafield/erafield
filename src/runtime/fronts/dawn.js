@@ -102,12 +102,14 @@ export const dawn = (run, battle, day) => {
       const air = skies?.atTroop ? skies.atTroop(troop) : skies;
       troop.punch = (tired ? punch * punchLeft(troop.fatigue) : punch) * worth * blows * (air ? air.punch[side] : 1) * (local ? local.attack : 1) * still * (troop.typeAttack ?? 1);
       troop.guard = (tired ? guard * guardLeft(troop.fatigue) : guard) * worth * (air ? air.guard[side] : 1) * still * (troop.typeToughness ?? 1);
+      troop.legs = (tired ? legs * legsLeft(troop.fatigue) : legs) * pace * (air ? air.legs[side] : 1) * (local ? local.pace : 1) * (troop.typeSpeed ?? 1);
       if (run.modifiersOf) {
         const effects = run.modifiersOf(troop.sender || battle.sides[side][troop.owner]);
         if (effects.attack) troop.punch *= militaryFactor(effects.attack);
         if (effects.defence) troop.guard *= militaryFactor(effects.defence);
+        troop.speedFactor = militaryFactor(effects.speed);
+        troop.legs *= troop.speedFactor;
       }
-      troop.legs = (tired ? legs * legsLeft(troop.fatigue) : legs) * pace * (air ? air.legs[side] : 1) * (local ? local.pace : 1) * (troop.typeSpeed ?? 1);
     }
   }
 };

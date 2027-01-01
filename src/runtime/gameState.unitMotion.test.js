@@ -431,6 +431,39 @@ const crossing = () => ({
 });
 const coveredKm = (world) => haversineKm(1, 0, world.units[0].lat, world.units[0].lng);
 
+test("unit speed uses only eligible movement days and never drops a paused order", () => {
+  const fromDate = "2024-01-01", toDate = "2024-01-08";
+  const world = { ...crossing(), militaryModifierStartDate: fromDate, warSettings: { militaryModifiers: [
+    { owner: "France", name: "Ice", id: "ice", effects: { speed: -100 }, durationDays: 4 },
+  ] } };
+  const paused = advanceStandingOrders(world, { fromDate, toDate: "2024-01-04" });
+  assert.equal(coveredKm(paused), 0);
+  assert.equal(paused.pendingUnitOrders.length, 1);
+  const expected = coveredKm(advanceStandingOrders(crossing(), { fromDate: "2024-01-04", toDate }));
+  assert.ok(expected > 0);
+  assert.equal(coveredKm(advanceStandingOrders(world, { fromDate, toDate })), expected);
+  assert.equal(coveredKm(advanceStandingOrders(paused, { fromDate: "2024-01-04", toDate })), expected);
+  const batch = applyUnitOpBatch(world.units, [], [{ op: "move", unitId: "unit-1", toLng: 80, toLat: 1 }],
+    { world, gameDate: toDate, elapsedDays: 7 });
+  assert.ok(Math.abs(coveredKm(batch) - expected) < 1);
+});
+
+test("speed multiplies a custom unit's own pace once, without accelerating civilian vessels", () => {
+  const fromDate = "2024-01-01", toDate = "2024-01-02";
+  const config = { militaryModifierStartDate: fromDate, warSettings: { militaryModifiers: [
+    { owner: "France", name: "Engines", id: "engines", effects: { speed: 50 } },
+  ] } };
+  const warship = crossing();
+  warship.units[0].unitType = "fast";
+  const unitTypes = [{ id: "fast", name: "Fast", base: "naval", speed: 2 }];
+  const moved = world => coveredKm(advanceStandingOrders(world, { fromDate, toDate }));
+  const base = moved(crossing());
+  assert.ok(Math.abs(moved({ ...warship, ...config, unitTypes }) - base * 3) < 1);
+  const civilian = crossing();
+  civilian.units[0].storyVessel = true;
+  assert.equal(moved({ ...civilian, ...config }), base);
+});
+
 test("only a move or a spawn counts as moving a unit, dated by its last event", () => {
   const moved = lastUnitMoveDates([
     { date: "2024-01-03", impacts: { unitOps: [{ op: "move", unitId: "a" }, { op: "strength", unitId: "b" }] } },

@@ -324,7 +324,7 @@ const placeOf = ({ lng, lat, seas, cities, km }) => {
 //   blockades   [{ country, by: [names], pressure, covered, days }]: each country a fleet
 //               pressed on in the period (blockade.js): the mean of its days, the share
 //               of its coast reached, and how many of the period's days it stood
-export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units = [], strengthOf = null, controllerOf = null, grid = null, cities = [], seas = [], flat = false, scale = undefined, factor = 1, metric = null, caps = {}, raised = [], refitting = null, campaignCoasts = null, era: setEra = null, militaryOf = null, militaryAt = null, weatherSeed = null, iced = [], unitTypes = [], airCover = null, mayBlockade = null, guestCoasts = null, namePlaces = true } = {}) => {
+export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units = [], strengthOf = null, controllerOf = null, grid = null, cities = [], seas = [], flat = false, scale = undefined, factor = 1, metric = null, caps = {}, raised = [], refitting = null, campaignCoasts = null, era: setEra = null, militaryOf = null, militaryAt = null, speedAt = null, weatherSeed = null, iced = [], unitTypes = [], airCover = null, mayBlockade = null, guestCoasts = null, namePlaces = true } = {}) => {
   const era = eraOf(fromDate, setEra);
   // Scoring hypothetical postures never reads place names. Still use the
   // full city list when selecting a home port for a newly raised fleet.
@@ -349,6 +349,12 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   // what every country's was, and 0 for one that has none, which neither fights nor is given a fleet.
   const navies = new Map();
   let navalDate = fromDate;
+  const speeds = new Map();
+  const sailingDistance = owner => {
+    if (!speedAt) return FLEET_KM_PER_DAY[era];
+    if (!speeds.has(owner)) speeds.set(owner, FLEET_KM_PER_DAY[era] * speedAt(owner, navalDate));
+    return speeds.get(owner);
+  };
   const seaOf = (name) => {
     if (typeof militaryOf !== "function") return 1;
     const key = fold(name);
@@ -483,16 +489,18 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   const battles = [];
   const live = (fleet) => !fleet.sunk && !fleet.broke;
   for (let day = 1; day <= days; day += 1) {
-    if (militaryAt) { navalDate = dateOf(day); navies.clear(); }
+    if (militaryAt || speedAt) { navalDate = dateOf(day); navies.clear(); speeds.clear(); }
     // ---- closing, and retiring -------------------------------------------------------
     if (grid) {
       for (const fleet of fleets) {
         if (fleet.sunk || frozenIn(fleet)) continue;
+        const travel = sailingDistance(fleet.owner);
+        if (!(travel > 0)) continue;
         if (fleet.posture === "withdrawing") {
           if (!fleet.home) continue;
           const far = km(fleet.lng, fleet.lat, fleet.home[0], fleet.home[1]);
           if (far <= 1) continue;
-          const share = Math.min(1, FLEET_KM_PER_DAY[era] / far);
+          const share = Math.min(1, travel / far);
           const to = share >= 1
             ? [fleet.home[0], fleet.home[1]]
             : [wrapLng(fleet.lng + deltaLng(fleet.lng, fleet.home[0]) * share), fleet.lat + (fleet.home[1] - fleet.lat) * share];
@@ -511,7 +519,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
           }
         }
         if (!target || least <= reach * 0.5 || least > reach * SORTIE_REACHES) continue;
-        const share = Math.min(1, FLEET_KM_PER_DAY[era] / least, (least - reach * 0.5) / least);
+        const share = Math.min(1, travel / least, (least - reach * 0.5) / least);
         const to = [wrapLng(fleet.lng + deltaLng(fleet.lng, target.lng) * share), fleet.lat + (target.lat - fleet.lat) * share];
         if (!openWater(grid, [fleet.lng, fleet.lat], to)) continue;
         [fleet.lng, fleet.lat] = to;

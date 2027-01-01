@@ -8,6 +8,7 @@ import { foldPost as fold, modes, postPermission, postPoint, postedFormations } 
 import { addGameDays, diffGameDays, gameDateYear, isCanonicalGameDate } from "./gameDates.js";
 import { eraOf, kmPerDay } from "./unitMotion.js";
 import { warSettingsOf } from "./warSettings.js";
+import { unitSpeedCalendar } from "./militaryModifiers.js";
 import { militaryLookup } from "./militaryStats.js";
 import { LAND_UNIT_TYPES, normalizeUnitTypes, unitFigures } from "./unitTypes.js";
 import { decodeTroops, encodeTroops, hashKey } from "./fronts/codec.js";
@@ -194,7 +195,8 @@ function travel(world,unit,p,date,map,to) {
   const speed=kmPerDay(unit.type==="garrison"?"infantry":unit.type,date,
     {era:warSettingsOf(world).era,remainingKm:trip.km,seaShare:trip.share})*unitFigures(normalizeUnitTypes(world.unitTypes),unit).speed;
   check(speed>0,noRoute);
-  const days=Math.max(1,Math.ceil(trip.km/speed));
+  const days=Math.max(1,unitSpeedCalendar(world)?.journeyDays(unit.ownerCode,date,trip.km,speed)??Math.ceil(trip.km/speed));
+  check(Number.isFinite(days),"Unit speed is zero. This formation cannot move until the penalty lifts.");
   const arrive=addGameDays(date,days);
   check(arrive,"The journey would end outside the calendar.");
   const region=map.locate(...to);

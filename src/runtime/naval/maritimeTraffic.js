@@ -16,7 +16,7 @@ const ready = (u,m,world,date,clocks) => u && key(u.ownerCode)===key(m.owner) &&
 
 // One passage per day of movement. A detached fleet cannot project its
 // future presence back to the beginning of a week-long skip.
-export function steamToStation(input, units, tasks, date, clocks) {
+export function steamToStation(input, units, tasks, date, clocks, movementDate = date) {
   const {grid,era}=input;
   if(!grid || !tasks.length)return [];
   const afloat=new Map(fleetRegistry(units).map(u=>[u.id,u]));
@@ -28,7 +28,8 @@ export function steamToStation(input, units, tasks, date, clocks) {
     if(grid.km(...from,...to)<0.1)continue;
     const route=findWay(grid,{medium:"sea",from,to,year:yearInEra(gameDateYear(date),era)});
     if(!route?.way?.length)continue;
-    const travel=kmPerDay("naval",date,{era});
+    const travel=kmPerDay("naval",date,{era})*(input.speedAt?.(u.ownerCode,movementDate)??1);
+    if(!(travel>0))continue;
     const p=route.km<=travel?order:placeAlong(route.way,travel,grid);
     if(p && grid.cellOf(p.lng,p.lat)>=0 && grid.land[grid.cellOf(p.lng,p.lat)]<grid.full)
       moves.push({unitId:u.id,lng:p.lng,lat:p.lat});

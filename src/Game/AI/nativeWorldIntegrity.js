@@ -640,6 +640,12 @@ const newParticipantsInEvent = (prior, update, candidate, event, eventIndex) => 
   return additions.some((participant) => named.has(participant.toLowerCase()));
 };
 
+// The slowest review band. A process can be active without being an
+// immediate source of incidents. Wars keep their independent review clock.
+export const isQuietStoryline = (story) =>
+  story?.status === "active" && story.kind !== "war" &&
+  Number(story.pressure) < 30 && Number(story.momentum) < 30;
+
 const deferredUpdateHasObjectiveDelta = (prior, update) => {
   if (!prior || !update) return false;
 
@@ -680,6 +686,14 @@ export const deferredStorylineReentryHasConcreteTrigger = (
     if (hardImpactKeysForEvent(event).length) return true;
     if (eventHasLedgerTrigger(candidate, eventIndex)) return true;
     if (newParticipantsInEvent(prior, update, candidate, event, eventIndex)) return true;
+
+    // A generated importance rating and a jump in the same writer's numbers
+    // are not two independent reasons to reopen a quiet process early.
+    if (requireObjectiveDelta && isQuietStoryline(prior) &&
+        (Number(update?.pressure) > Number(prior.pressure) || Number(update?.momentum) > Number(prior.momentum))) {
+      return !!normalizeString(event.scriptedBeat) ||
+        normalizeArray(event.impacts?.actionIds).some(id => !!normalizeString(id));
+    }
 
     if (requireObjectiveDelta && !deferredUpdateHasObjectiveDelta(prior, update)) return false;
 
@@ -741,7 +755,7 @@ const actorPoolForExploration = (
 
   for (const storyline of normalizeArray(world?.storylines)) {
     const status = normalizeString(storyline?.status).toLowerCase();
-    if (status === "resolved") continue;
+    if (status === "resolved" || isQuietStoryline(storyline)) continue;
     for (const actor of normalizeArray(storyline?.participants)) {
       add(
         actor,

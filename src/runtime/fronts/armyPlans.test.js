@@ -34,6 +34,28 @@ const plan = r => armyPlansOf(r,0,"Aland")[0];
 const orders = r => r.orders.filter(o => o.mark?.startsWith("army:"));
 const anchor = [[24,51]];
 
+test("a frozen home march keeps its plan across a save and resumes on expiry", () => {
+  const front = issue(home(),"front",anchor);
+  const config = { militaryModifierStartDate:"2024-03-01", warSettings:{ militaryModifiers:[
+    { id:"pause", owner:"Aland", name:"Snow", effects:{speed:-100}, durationDays:3 },
+  ] } };
+  const run = (record,fromDate,days) => runFronts(peace({ ...config, fromDate, days,
+    battlefields:[JSON.parse(JSON.stringify(record))] })).battlefields.find(b => b.home);
+  const coords = r => decodeTroops(r.troops[0]).map(t => [t.x,t.y]);
+  const stopped = run(front,"2024-03-01",2);
+  assert.deepEqual(coords(stopped),coords(front));
+  assert.ok(orders(stopped).length);
+  const resumed = run(stopped,"2024-03-03",2);
+  assert.notDeepEqual(coords(resumed),coords(front));
+  // Compare identical orders over the same two travel days. An uninterrupted
+  // four-day plan can reassign stations differently at the turn boundary.
+  const ordinary = runFronts(peace({ fromDate:"2024-03-03", days:2, battlefields:[front] })).battlefields.find(b => b.home);
+  assert.deepEqual(coords(resumed),coords(ordinary));
+  const uninterrupted = run(front,"2024-03-01",4);
+  assert.notDeepEqual(coords(uninterrupted),coords(front));
+  assert.equal(plan(uninterrupted).neighbor,"Borduria");
+});
+
 test("home border snap, automatic stations, dormant objective and daily movement keep the peace", () => {
   const r = home();
   assert.ok(r.brief.carry.armyBorders?.length);

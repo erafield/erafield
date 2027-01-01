@@ -36,6 +36,14 @@ const ground=syntheticMap({layout:enlarge(["AAABBB","AAABBB","AAABBB","AAABBB","
   legend:{A:"Aland",B:"Borduria","~":null},west:20,north:52,step:.25});
 const fight=(p=hostPost(),overrides={})=>runFronts(frontInput(ground,{days:1,units:[p],agreements:[treaty(mission)],...overrides}));
 
+test("a volunteer journey uses the sending country's dated speed", () => {
+  const preview=durationDays=>previewPost({...world(),militaryModifierStartDate:game.gameDate,warSettings:{
+    militaryModifiers:[{id:"pause",owner:"Poland",name:"Snow",effects:{speed:-100},durationDays}],
+  }},game,request,chart);
+  assert.equal(preview(3).post.arrive,"2024-03-04");
+  assert.throws(()=>preview(0),/Unit speed is zero/);
+});
+
 test("A defensive guarantee commits troops already posted in the attacked host on day one",()=>{
   const agreements=[treaty({posting:2,guarantee:true})], date=game.gameDate;
   const {wars:created}=applyWarUpdates({world:{wars:[],agreements},

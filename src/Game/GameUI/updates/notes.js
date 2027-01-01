@@ -57,6 +57,28 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-unit-speed", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Unit speed",
+      items: [
+        "In World Designer, add Unit speed to a country's military modifiers. It applies to marches, offensives and fleet movement.",
+        "With +50% speed, a unit that normally moves 20 km a day can move 30 km. At -100% they stop until the penalty lifts.",
+        "Open Military to see which modifiers are active and when they expire.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-storylines-diplomacy", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Storylines and diplomacy",
+      items: [
+        "Quiet storylines can stay in the background until their next review. Orders and events can still bring them back sooner.",
+        "Relation changes and agreements now follow the event that caused them, even when events arrive out of order.",
+        "A signed agreement can be recorded without changing how the countries feel about each other.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-linked-authenticator-methods", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Setting up two-factor authentication",

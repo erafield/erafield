@@ -19,7 +19,7 @@ import "./src/erafieldFoundations.css";
 import "./src/Game/GameUI/erafieldCommunity.css";
 import FlagBrowser from "./src/Game/GameUI/FlagBrowser.jsx";
 import PublicFlagPacks from "./src/Game/GameUI/PublicFlagPacks.jsx";
-import {CommunityAccess,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
+import {CommunityAccess,AccountCommunityTools,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
   from "./src/Game/GameUI/ErafieldCommunityAdministration.jsx";
 
 const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -29,11 +29,13 @@ const target={kind:"scenario",scenarioId,versionId,title:"North Sea crossings",v
 const record={target,category:"rights",explanation:"Please check the map attribution.",createdAt:"2026-12-29T15:00:00Z"};
 const notice={target,direct:false,createdAt:record.createdAt,rule:"Attribution",reason:"The map credit is missing.",decisionId:id(8)};
 const calls=[],responses=[];
+let restricted=false;
 let selfFailures=0,auditFailures=0,role=null,displayed=[],retry=true,revoked=false,stallNext=false,releaseStale;
 const controller={
   phase:"verified",assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false},
   async community(p) {
     calls.push(p);
+    if(p.operation==="govern")restricted=true;
     if(p.operation==="audit" && auditFailures>0){auditFailures--;return {ok:false,code:"busy"};}
     if(p.operation==="self" && selfFailures>0){selfFailures--;return {ok:false,code:"busy"};}
     if(p.operation==="report" && retry){retry=false;throw Error("lost reply");}
@@ -46,7 +48,8 @@ const controller={
       editorial:{featuredId:null,featuredUntil:null,verifiedId:null},
       queue:{nextId:null,items:[{reportId:id(7),...record}]},
       notices:{nextId:null,items:[notice]},appeals:{nextId:null,items:[{...notice,appealId:id(9),explanation:"Map credits are in the appendix."}]},
-      account:{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:null,revision:"9",badges:["verified_designer"],badgeRevision:"2"},
+      directory:{items:[{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:null,badges:["verified_designer"]}],next:null},
+      account:{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:restricted?"2099-01-02T00:00:00Z":null,revision:"9",badges:["verified_designer"],badgeRevision:"2"},
       audit:{items:[]},sanctionQueue:{items:[{appealId:id(13),accountId:id(10),action:"restrict_publishing",
         reason:"Attribution",explanation:"Please review",until:"2027-01-02T00:00:00Z"}]},
       report:{reportId:id(7)},appeal:{appealId:id(9)},decide:{decisionId:id(8)},direct:{decisionId:id(8)},
@@ -61,6 +64,7 @@ const controller={
 function App(){
   const [section,select]=useState("discover");
   return <CommunityAccess controller={controller}>
+    <AccountCommunityTools/>
     <nav className="ef-hub-nav ef-atlas-hub-nav"><button onClick={()=>select("discover")}>Discover</button>
       <CommunityLinks section={section} select={select}/></nav>
     {section==="discover"?<>
@@ -134,8 +138,13 @@ async function exercise(){
     await wait(()=>last("report").target.kind===kind);
   }
   check(last("report").target.revisionId===revisionId,"review revision");
+  check(!document.querySelector("nav").textContent.includes("Notices"),"notices moved to Account");
+  check(document.querySelector(".ef-account-uuid code")?.textContent===accountId,"account ID on Account");
+  check(!last("notices"),"publication decisions loaded before opening Account");
   await click("Notices & badges");
   await wait(()=>button("Appeal decision"));
+  const inbox=document.querySelector(".ef-notices-dialog");
+  check(inbox.open && inbox.scrollWidth<=inbox.clientWidth,"notices dialog should fit");
   if(location.hash==="#profile")return;
   await click("Appeal decision");
   await fill("textarea","See the attribution");
@@ -156,7 +165,7 @@ async function exercise(){
   await wait(()=>last("selectBadges")?.badges.join()==="developer,verified_designer,closed_beta_tester");
   role="moderator";
   await click("Refresh account");
-  await wait(()=>button("Refresh account"));
+  await wait(()=>!document.querySelector(".ef-notices-dialog"));
   check(!button("Staff"),"role without assurance");
   await click("Discover");
   check(!button("Manage scenario tags"),"no curation without MFA");
@@ -192,15 +201,21 @@ async function exercise(){
   await click("Confirm");
   await wait(()=>last("sanctionReview")?.outcome==="reverse");
   await click("Accounts");
-  await fill("input",id(10));
-  await click("Look up account");
-  await click("Manage access");
-  await wait(()=>document.querySelector("select"));
-  check(!button("Manage badges")&&document.querySelector("select").options.length===1,"moderator privileges");
+  await fill("input","Riv");
+  await click("Search");
+  await wait(()=>last("directory")?.query==="riv"&&button("Manage"));
+  const reads=calls.filter(p=>p.operation==="directory").length;
+  const rowBefore=document.querySelector(".ef-user-row");
+  await click("Manage");
+  await click("Restrict publishing");
+  check(!button("Manage badges")&&!button("Appoint moderator")&&!button("Permanently ban account"),"moderator privileges");
   await fill("textarea","Missing attribution.");
   await click("Review action");
   await click("Confirm");
   await wait(()=>last("govern")?.days===7);
+  await wait(()=>document.querySelector(".ef-user-state")?.textContent==="Publishing restricted");
+  check(document.querySelector(".ef-user-row")===rowBefore && document.querySelector("input").value==="Riv"
+    && calls.filter(p=>p.operation==="directory").length===reads,"targeted refresh preserves list and query");
   const finishAudit=await holdAccountCheck();
   await click("Activity log");
   check(!last("audit")&&!document.body.innerText.includes("Workshop is busy"),"audit waits for account check");
@@ -270,8 +285,10 @@ async function exercise(){
   }
   await click("Staff");
   await click("Accounts");
-  await fill("input",id(10));
-  await click("Look up account");
+  await fill("input","RiVeR");
+  await click("Search");
+  await wait(()=>last("directory")?.query==="river");
+  await click("Manage");
   await click("Manage badges");
   await wait(()=>document.querySelectorAll("button.ef-badge-choice").length===3);
   check(!document.querySelector(".ef-badge-choice[data-badge=administrator],.ef-badge-choice[data-badge=moderator]"),"no staff awards");
@@ -410,6 +427,7 @@ for(const width of [1100,390])test("players, staff, retry, appeal and cosmetic c
     }
     const operations=new Set(records.map(({p})=>p.operation));
     for (const op of ["editorial","feature","verify"]) assert.ok(operations.has(op),op);
-    assert.equal(operations.size,21);
+    assert.ok(operations.has("directory"));
+    assert.equal(operations.size,22);
   } finally {rmSync(dir,{recursive:true,force:true,maxRetries:3});}
 });

@@ -13,6 +13,7 @@ export function validLaneCall(method,args,flags,allowSetup=false){
  if(method==="beginAuthenticatorSetup")return allowSetup===true&&args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
  if(method==="verifyAuthenticatorSetup")return allowSetup===true&&args.length===1&&typeof args[0]==="string"&&/^[0-9]{6}$/.test(args[0]);
  if(method==="cancelAuthenticatorSetup")return allowSetup===true&&args.length===0;
+ if(method==="linkDiscord")return allowSetup===true&&args.length===1&&args[0]==="discord"&&flags.socialProviders.includes("discord");
  if(noargs.has(method))return args.length===0;
  if(method==="signIn"||method==="signUp")return args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
  if(method==="signInChosen")return (args.length===4||args.length===5&&typeof args[4]==="string"&&args[4].length===6&&/^[0-9]{6}$/.test(args[4]))&&email(args[0])&&password(args[1])&&captcha(args[2])&&typeof args[3]==="boolean";
@@ -41,6 +42,7 @@ function setupReply(method,v){
   Array.from(qr).every(row=>typeof row==="string"&&row.length===qr.length&&/^[01]+$/.test(row));
 }
 export function validLaneReply(method,v){
+ if(method==="linkDiscord")return exact(v,["phase"])&&["linked","not_linked","session_changed","denied","cancelled","expired","unavailable","busy","outcome_unknown","revocation_unconfirmed"].includes(v.phase);
  if(method!=="beginAuthenticatorSetup"&&v&&Object.hasOwn(v,"qr"))return false;
  if(["beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"].includes(method))return setupReply(method,v);
  if(["signInChosen","signInSocialChosen","finishChosenSignIn","cancelSocial"].includes(method))return exact(v,["phase"])&&(chosenReplies.has(v.phase)||method!=="cancelSocial"&&v.phase==="session_invalid");

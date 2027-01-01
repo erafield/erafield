@@ -32,13 +32,18 @@ if(process.isMainFrame && !presenceOnly){
  }));
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-account-lifecycle")){
   contextBridge.exposeInMainWorld("erafieldAccountLifecycle",Object.freeze({
-   openSignIn:()=>ipcRenderer.invoke("erafield:account-lifecycle:open-sign-in"),
+   openSignIn:(...args)=>ipcRenderer.invoke("erafield:account-lifecycle:open-sign-in",
+    ...(args.length===1&&args[0]==="staff_setup"&&process.argv.includes("--erafield-account-event-presentation")?["staff_setup"]:[])),
    signOut:()=>ipcRenderer.invoke("erafield:account-lifecycle:sign-out")
   }));
  }
  if(Array.isArray(process.argv)&&(process.argv.includes("--erafield-account-management")||process.argv.includes("--erafield-remembered-session"))){
   const management=process.argv.includes("--erafield-account-management"),remembered=process.argv.includes("--erafield-remembered-session");
   contextBridge.exposeInMainWorld("erafieldAccountSecurity",Object.freeze({
+   ...(management&&process.argv.includes("--erafield-link-discord")&&process.argv.includes("--erafield-account-event-presentation")?{
+    linkDiscord:()=>ipcRenderer.invoke("erafield:account-security:linkDiscord"),
+    cancelDiscordLink:()=>ipcRenderer.invoke("erafield:account-security:cancelDiscordLink")
+   }:{}),
    ...(management?{accountStatus:()=>ipcRenderer.invoke("erafield:account-security:accountStatus"),renameAccount:v=>ipcRenderer.invoke("erafield:account-security:renameAccount",{expectedUsername:v?.expectedUsername,username:v?.username})}:{}),
    ...(remembered?{rememberSession:()=>ipcRenderer.invoke("erafield:account-security:rememberSession"),restoreRememberedSession:()=>ipcRenderer.invoke("erafield:account-security:restoreRememberedSession"),forgetRememberedSession:()=>ipcRenderer.invoke("erafield:account-security:forgetRememberedSession")}:{}),
   }));

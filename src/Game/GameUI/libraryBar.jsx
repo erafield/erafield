@@ -119,7 +119,7 @@ import {
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
 import PortableSaves from "./PortableSaves.jsx";
-import ErafieldCommunityPanel, {AccountStatus, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
+import ErafieldCommunityPanel, {AccountStatus, MenuCommunityAccess, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
 import { observeCommunityLocalImports } from "../../runtime/erafieldCommunityLibrary.js";
@@ -5063,6 +5063,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             zIndex: 10046,
           }}
         >
+          <MenuCommunityAccess controller={PRIVATE_BUILD && !qaCommunityController ? accountController : null}>
           {PRIVATE_BUILD ? <>
             <AtlasSky variant={activeTab === "home" ? "home" : "inner"} paused={paused || setupOpen || !!journey || !!editorDetails || settingsOpen || debugOpen || historyOpen || isMapEditorOpen}/>
             <AtlasHeader tabs={MENU_TABS} current={activeTab} onTab={selectLibraryTab} onHistory={()=>setHistoryOpen(true)}
@@ -5354,6 +5355,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             </div>
           </div>
           </div>
+          </MenuCommunityAccess>
         </div>
       </Presence>
       {menuOpen && journey && <Suspense fallback={null}>

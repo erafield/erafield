@@ -57,6 +57,19 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-community-accounts", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Accounts and moderation",
+      items: [
+        "Open Account to find your ID, choose your profile badges and review or appeal moderation decisions.",
+        "Link Discord from Account on desktop using the same verified email you use for erafield.",
+        "Staff can browse registered players and search by username or account ID under Community → Staff → Accounts.",
+        "If you already moderate the Community or have just joined the team, the game will offer to help you set up two-factor authentication if you still need it.",
+        "Private Discord moderation logs now include the reason for a decision when one was recorded.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-political-outcomes",
     kind: "major",
     date: "2026-12-31",

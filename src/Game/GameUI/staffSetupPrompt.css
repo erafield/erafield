@@ -1,0 +1,21 @@
+.ef-staff-setup {
+  color:var(--ef-text);
+  font:14px/1.5 var(--ef-font-ui);
+  background:var(--ef-surface, #142a2e);
+  border:1px solid var(--ef-border);
+  border-radius:var(--ef-radius);
+  box-sizing:border-box;
+  width:min(30rem, calc(100vw - 2rem));
+  max-height:calc(100dvh - 2rem);
+  margin:auto;
+  padding:clamp(1.25rem, 3vw, 2rem);
+  overflow:auto;
+  overflow-wrap:anywhere;
+}
+.ef-staff-setup::backdrop { background:rgba(4, 12, 14, .72); }
+.ef-staff-setup-kicker { color:var(--ef-accent); font-size:.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.12em; }
+.ef-staff-setup h2 { margin:.6rem 0 1rem; font-size:1.75rem; line-height:1.12; }
+.ef-staff-setup p { margin:.75rem 0; line-height:1.55; }
+.ef-staff-setup [role="alert"] { color:var(--ef-danger); }
+.ef-staff-setup-buttons { display:flex; flex-wrap:wrap; gap:.625rem; justify-content:flex-end; margin-top:1.5rem; }
+.ef-staff-setup-buttons button { min-height:44px; max-width:100%; overflow-wrap:anywhere; white-space:normal; }

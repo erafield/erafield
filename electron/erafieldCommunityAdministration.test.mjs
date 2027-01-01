@@ -83,6 +83,22 @@ test('Community uses the existing native Workshop channel and validates targets 
   assert.equal((await f.api.community(input)).ok, false);
 });
 
+test('directory requests and old self-hint rejections survive strict native IPC validation', async t => {
+  const f = await fixture(t);
+  const item = { accountId: id(), username: 'Match_Player', role: 'moderator', status: 'active', until: null, badges: [] };
+  const page = { items: [item], next: null };
+  const payload = { operation: 'directory', query: item.accountId, after: null };
+  f.reply(() => page);
+  assert.deepEqual(await f.api.community(payload), { ok: true, value: page });
+  assert.deepEqual(f.requests, [{ path: '/v1/workshop/actions', body: command(payload), authorized: true }]);
+  assert.deepEqual(f.lanes, [{ accepted: true, valid: true }]);
+  f.reply(() => ({ items: [{ ...item, accountId: id() }], next: null }));
+  assert.deepEqual(await f.api.community(payload), { ok: false, code: 'unavailable' });
+  f.reply(() => Response.json({ error: { code: 'INVALID_BODY' } },
+    { status: 400, headers: { 'cache-control': 'no-store' } }));
+  assert.deepEqual(await f.api.community({ operation: 'self', staffSetup: true }), { ok: false, code: 'INVALID_BODY' });
+});
+
 test('native caller, session and strict command fences reject untrusted input before dispatch', async t => {
   const f = await fixture(t), self = command({ operation: 'self' });
   assert.equal((await f.invoke(self, { ...f.event, senderFrame: { ...f.event.senderFrame } })).phase, 'unavailable');

@@ -5,19 +5,27 @@ const origin="http://127.0.0.1:4180",neutral=()=>Object.freeze({phase:"unavailab
 const signInPhases=new Set(["signed_in_unverified","signed_in_session_only","sign_in_denied","sign_out_required","invalid_input","busy","unavailable","cancelled","revocation_unconfirmed","outcome_unknown"]),signOutPhases=new Set(["signed_out","revocation_unconfirmed","busy","unavailable","outcome_unknown"]);
 export function installNativeAccountEventBridge({ipcMain,webContents,runtime,openSignIn}={}){
  if(typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||!["on","removeListener","send","isDestroyed"].every(k=>typeof webContents?.[k]!=="undefined")||!["getPresentation","subscribePresentation","reconcilePresentation","readPresentationDetails","signOut"].every(k=>typeof runtime?.[k]==="function")||typeof openSignIn!=="function")throw Error("Invalid account event bridge.");
- let closed=false,loading=false,epoch=0,delivery=0,busy=false,unsubscribe,reading=null;
+ let closed=false,loading=false,epoch=0,delivery=0,busy=false,unsubscribe,reading=null,linking=false;
  const handlers=[];
  const frame=f=>{try{const u=new URL(f?.url);return !closed&&!loading&&!webContents.isDestroyed()&&f===webContents.mainFrame&&u.origin===origin&&u.pathname==="/"&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}};
  const allowed=(e,args)=>args.length===0&&e?.sender===webContents&&frame(e.senderFrame);
  const fresh=(f,m)=>m===epoch&&frame(f);
  function notify(){try{if(frame(webContents.mainFrame))webContents.send("erafield:account-status:changed");}catch{}}
- function start(){loading=true;epoch++;}function stop(){loading=false;epoch++;notify();}
+ function stopLink(){if(linking)void Promise.resolve().then(()=>runtime.cancelDiscordLink()).catch(()=>{});}
+ function start(){loading=true;epoch++;stopLink();}function stop(){loading=false;epoch++;notify();}
  function packet(v=runtime.getPresentation()){return Object.freeze({sequence:++delivery,view:v});}
  const read=(e,...args)=>allowed(e,args)?packet():null;
  async function verify(e,...args){if(!allowed(e,args))return null;const f=e.senderFrame,m=epoch;try{await runtime.reconcilePresentation("user_check");return fresh(f,m)?packet():null;}catch{return fresh(f,m)?packet(neutral()):null;}}
  async function operation(e,args,method){
-  if(!allowed(e,method==="renameAccount"?[]:args)||method==="renameAccount"&&(args.length!==1||!validPresentedRename(args[0])))return phase("unavailable");
+  // A single optional screen selector. It grants no credential or account access.
+  const setup=method==="openSignIn"&&args.length===1&&args[0]==="staff_setup";
+  if(!allowed(e,method==="renameAccount"||setup?[]:args)||method==="renameAccount"&&(args.length!==1||!validPresentedRename(args[0])))return phase("unavailable");
   const f=e.senderFrame,m=epoch;
+  if(method==="cancelDiscordLink"){
+   if(!linking)return phase("unavailable");
+   try{return projectAccountSecurity(await runtime.cancelDiscordLink(),method);}
+   catch{return phase("outcome_unknown");}
+  }
   if(method==="accountStatus"){
    if(busy)return phase("busy");
    if(reading&&reading.f===f&&reading.m===m)return reading.promise;
@@ -29,13 +37,31 @@ export function installNativeAccountEventBridge({ipcMain,webContents,runtime,ope
   }
   if(busy||reading)return phase("busy");busy=true;
   try{
-   const r=await (method==="openSignIn"?openSignIn():runtime[method](...args));
+   if(method==="linkDiscord"){
+    const before=runtime.getPresentation();
+    if(before?.phase!=="verified"||!before.presentationEpoch||!before.assurance?.emailVerified||
+       !before.assurance.profileComplete)return phase("session_invalid");
+    const identity=before.presentationEpoch;
+    const current=()=>fresh(f,m)&&runtime.getPresentation()?.phase==="verified"&&
+      runtime.getPresentation()?.presentationEpoch===identity;
+    linking=true;
+    const outcome=await runtime.linkDiscord();
+    if(!current())return phase("session_changed");
+    if(outcome?.phase!=="linked")return projectAccountSecurity(outcome,method);
+    // The worker has just refreshed the original account's provider list.
+    const details=await runtime.readPresentationDetails({force:false});
+    const result=projectAccountSecurity(details?.detail,"accountStatus");
+    return current()&&result.phase==="complete"&&result.linkedProviders.includes("discord")&&
+      runtime.getPresentation().assurance.username===result.username?result:phase("outcome_unknown");
+   }
+   if(setup&&runtime.getPresentation()?.phase!=="signed_out")return phase("sign_out_required");
+   const r=await (method==="openSignIn"?openSignIn(...args):runtime[method](...args));
    if(!fresh(f,m))return phase("outcome_unknown");
    if(method==="openSignIn"||method==="signOut")return r&&Object.keys(r).length===1&&(method==="openSignIn"?signInPhases:signOutPhases).has(r.phase)?phase(r.phase):phase("unavailable");
    return projectAccountSecurity(r,method);
-  }catch{return phase("outcome_unknown");}finally{busy=false;notify();}
+  }catch{return phase("outcome_unknown");}finally{linking=false;busy=false;notify();}
  }
- function dispose(){if(closed)return;closed=true;epoch++;for(const h of handlers)ipcMain.removeHandler(h);for(const [k,f] of events)webContents.removeListener(k,f);unsubscribe?.();}
+ function dispose(){if(closed)return;closed=true;epoch++;stopLink();for(const h of handlers)ipcMain.removeHandler(h);for(const [k,f] of events)webContents.removeListener(k,f);unsubscribe?.();}
  const events=[["did-start-loading",start],["did-stop-loading",stop],["render-process-gone",dispose],["destroyed",dispose]];
  try{const add=(k,f)=>{ipcMain.handle(k,f);handlers.push(k);};add("erafield:account-status:read",read);add("erafield:account-status:verify",verify);add("erafield:account-lifecycle:open-sign-in",(e,...a)=>operation(e,a,"openSignIn"));add("erafield:account-lifecycle:sign-out",(e,...a)=>operation(e,a,"signOut"));for(const k of securityMethods)if(k==="accountStatus"||typeof runtime[k]==="function")add("erafield:account-security:"+k,(e,...a)=>operation(e,a,k));for(const [k,f] of events)webContents.on(k,f);unsubscribe=runtime.subscribePresentation(notify);if(typeof unsubscribe!=="function")throw Error("Invalid presentation subscription.");}catch(e){dispose();throw e;}
  return Object.freeze({dispose});

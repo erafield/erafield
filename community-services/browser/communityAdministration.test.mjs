@@ -154,6 +154,24 @@ test('disabled service and mismatched or private replies fail closed', async t =
   assert.equal((await f.call({ operation: 'indicators', revisionIds: [id()] })).ok, false);
 });
 
+test('directory search stays on the authenticated no-store browser route and rejects private fields', async t => {
+  const f = await fixture(t);
+  const page = { items: [{ accountId: id(), username: 'Match_Player', role: 'player', status: 'active',
+    until: null, badges: ['verified_designer'] }], next: null };
+  const payload = { operation: 'directory', query: '_pLa', after: null };
+  f.respond(() => page);
+  assert.deepEqual(await f.call(payload), { ok: true, value: page });
+  assert.deepEqual(f.database[0].payload, payload);
+  assert.deepEqual(f.database[0].args.slice(1, 6), [f.subject, f.sessionId, f.accountId, '1', true]);
+  assert.deepEqual(f.observations, ['no-store']);
+  assert.deepEqual(f.transport[0], { path: '/v1/workshop/actions', method: 'POST', cache: 'no-store',
+    credentials: 'omit', redirect: 'error', cookie: false, authorized: true });
+  assert.equal((await f.call({ ...payload, limit: 500 })).code, 'invalid_input');
+  assert.equal(f.database.length, 1);
+  page.items[0].providerId = id();
+  assert.deepEqual(await f.call(payload), { ok: false, code: 'unavailable' });
+});
+
 test('a late staff response after browser logout cannot reach another session', async t => {
   const f = await fixture(t);
   const entered = Promise.withResolvers(), held = Promise.withResolvers();

@@ -295,6 +295,7 @@ test('the only reader procedure works in a read-only transaction and excludes mi
 });
 });
 
+const reasonsMigration=await read('../database/access/community_discord_reasons.sql');
 const namesMigration=await read('../database/access/community_discord_names.sql');
 test.describe('Private decision labels', {concurrency:false},()=>{
 const move=role=>actAs(owner,()=>run("UPDATE erafield_private.accounts SET role=$1 WHERE account_id=$2",[role,reader.accountId]));
@@ -382,8 +383,121 @@ test('multiple existing events remain anonymous and future governance and recogn
  await badge('award',4,['closed_beta_tester']);
  checkLabels((await getFeed('7'))[0],'PlayerRenamed','OwnerRenamed');
 });
-test('redacted flag, pack, review, sanction and appeal records remain independent of Discord delivery',async t=>{
+async function beforeReasons(){
+ for(const name of ['community_badge_catalog','community_discord_badges','community_editorial',
+   'community_discord_editorial','community_discord_titles','community_editorial_admin']){
+  await db.exec(await read('../database/access/'+name+'.sql'));
+ }
+}
+
+test('private reasons upgrade preserves events, operator boundaries and transactional admin notes',async t=>{
  await transactionTest(t,1);
+ await assert.rejects(db.exec(reasonsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ await beforeReasons();
+ await move('administrator');
+ const initial=await getFeed();
+ await db.exec('GRANT EXECUTE ON FUNCTION erafield_discord_bridge.perform_action(jsonb) TO erafield_catalogue_reader;');
+ await assert.rejects(db.exec(reasonsMigration),/Unexpected Discord reader privileges/);
+ await db.exec('ROLLBACK;');
+ await db.exec('REVOKE EXECUTE ON FUNCTION erafield_discord_bridge.perform_action(jsonb) FROM erafield_catalogue_reader;');
+ assert.equal(await value("SELECT COUNT(*)::int FROM pg_attribute WHERE attrelid='erafield_private.discord_feed'::regclass AND attname='decision_reason' AND NOT attisdropped"),0);
+ await db.exec(reasonsMigration);
+ await assert.rejects(db.exec(reasonsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ assert.deepEqual(await getFeed(),initial);
+ for(const role of ['anon','authenticated','service_role','erafield_catalogue_login','erafield_community_login',login]){
+  for(const [table,col] of [['discord_feed','decision_reason'],['community_admin_history','reason']]){
+   assert.equal(await value("SELECT has_column_privilege($1,$2,$3,'SELECT,INSERT,UPDATE')",
+    [role,'erafield_private.'+table,col]),false);
+  }
+ }
+ const change=async(role,note)=>{
+  await db.exec('BEGIN; SET LOCAL ROLE erafield_migration_owner;');
+  try{
+   if(note!==null)await run("SELECT set_config('erafield.admin_reason',$1,true)",[note]);
+   await run('UPDATE erafield_private.accounts SET role=$1 WHERE account_id=$2',[role,reader.accountId]);
+   await db.exec('COMMIT;');
+  }catch(e){await db.exec('ROLLBACK;');throw e;}
+ };
+ await change('player','  End of term  ');
+ await change('administrator',null);
+ await change('player',null);
+ await assert.rejects(change('administrator','x'.repeat(1001)),{code:'23514'});
+ await change('administrator','Operations coverage');
+ const rows=await getFeed(initial.at(-1).id);
+ assert.deepEqual(rows.map(x=>[x.type,x.decisionReason]),[
+  ['revoke_administrator','End of term'],['appoint_administrator',undefined],
+  ['revoke_administrator',undefined],['appoint_administrator','Operations coverage']]);
+ for(const row of rows)checkLabels(row,'NoConnection','Supabase');
+ const history=await actAs(owner,()=>run(
+  'SELECT reason FROM erafield_private.community_admin_history WHERE account_id=$1 ORDER BY reason NULLS LAST',[reader.accountId]));
+ assert.deepEqual(history.rows.map(x=>x.reason),['End of term','Operations coverage',null,null,null]);
+ await assert.rejects(actAs(owner,()=>run("UPDATE erafield_private.community_admin_history SET reason='replacement' WHERE account_id=$1",[reader.accountId])));
+ assert.ok(!JSON.stringify(await profile(admin)).includes('Operations coverage'));
+ for(const event of ['report','appeal']){
+  await assert.rejects(actAs(owner,()=>run("INSERT INTO erafield_private.discord_feed(id,event_type,category,decision_reason) VALUES(500,$1,'flag','ShouldNotLeak')",[event])),{code:'23514'});
+ }
+});
+
+test('fresh install mirrors only editorial, badge and governance decision reasons in private logs',async t=>{
+ await transactionTest(t,0);
+ await beforeReasons();
+ await db.exec(await read('../database/access/community_directory.sql'));
+ await db.exec(await read('../database/access/community_staff_setup.sql'));
+ await db.exec(reasonsMigration);
+ const {staff,creator,write,scenario,version}=await ordinaryFixture();
+ const target={kind:'scenario',scenarioId:scenario,versionId:version};
+ const change=async(operation,expectedId=null)=>{
+  const payload={operation,target,requestId:uuid(),reason:'Editorial '+operation,expectedId};
+  const apply=()=>write('SELECT erafield_private.community_dispatch(account_id,governance_revision,true,false,$2::jsonb) FROM erafield_private.accounts WHERE account_id=$1',[staff,payload]);
+  const receipt=await apply();
+  assert.deepEqual(await apply(),receipt);
+  return receipt.eventId;
+ };
+ const feature=await change('feature'),verification=await change('verify');
+ await change('unfeature',feature);
+ await change('unverify',verification);
+ const rows=await getFeed();
+ assert.deepEqual(rows.map(x=>x.type),['feature','verify','unfeature','unverify']);
+ for(const row of rows){
+  checkLabels(row,'PlayerQA','StaffQA');
+  assert.equal(row.decisionReason,'Editorial '+row.type);
+  assert.equal(row.scenarioTitle,'Fixture');
+  assert.equal(row.scenarioOrdinal,1);
+ }
+ await actAs(owner,()=>run("UPDATE erafield_private.accounts SET role='administrator' WHERE account_id=$1",[admin.accountId]));
+ const after=(await getFeed()).at(-1).id;
+ const dispatch=(payload,actor=admin.accountId,assured=true)=>write(
+  'SELECT erafield_private.community_dispatch(account_id,governance_revision,$2,false,$3::jsonb) FROM erafield_private.accounts WHERE account_id=$1',
+  [actor,assured,payload]);
+ const directory=()=>dispatch({operation:'directory',query:'PlayerQA',after:null});
+ const [entry]=(await directory()).items;
+ assert.equal(entry.accountId,creator);
+ for(const [action,revision] of [['award','0'],['revoke','1']]){
+  await dispatch({operation:'badge',badge:'developer',action,revision,accountId:entry.accountId,requestId:uuid(),reason:'Badge '+action});
+ }
+ const ask={operation:'self',staffSetup:true};
+ for(const [action,revision] of [['appoint_moderator','0'],['revoke_moderator','1'],['restrict_publishing','2']]){
+  const request={operation:'govern',action,accountId:entry.accountId,requestId:uuid(),revision,reason:'Staff '+action};
+  if(action==='restrict_publishing')request.days=4;
+  const receipt=await dispatch(request);
+  assert.deepEqual(await dispatch(request),receipt);
+  assert.equal((await dispatch(ask,creator,false)).staffSetup,action==='appoint_moderator');
+ }
+ assert.ok(!JSON.stringify(await directory()).includes('Staff restrict_publishing'));
+ const decisions=await getFeed(after);
+ assert.deepEqual(decisions.map(x=>[x.type,x.decisionReason,x.badge]),[
+  ['badge_award','Badge award','developer'],['badge_revoke','Badge revoke','developer'],
+  ['appoint_moderator','Staff appoint_moderator',undefined],['revoke_moderator','Staff revoke_moderator',undefined],
+  ['restrict_publishing','Staff restrict_publishing',undefined]]);
+ for(const row of decisions) checkLabels(row,'PlayerQA','OwnerQA');
+});
+
+for(const includeReasons of [false,true]) test('private flag, pack, review, sanction and appeal records, reasons '+includeReasons,async t=>{
+ await transactionTest(t,1);
+ if(includeReasons){await beforeReasons();await db.exec(reasonsMigration);}
+ const note=includeReasons?'Staff decision':privateText;
  const {accountId:creator}=alice,{accountId:reporter}=reader,{accountId:staff}=mod;
  const write=(query,params=[])=>actAs(owner,()=>value(query,params));
  const subject=await write("INSERT INTO erafield_private.flag_subjects(subject_key,display_name,subject_kind) VALUES('fixture','Fixture','polity') RETURNING subject_id");
@@ -392,25 +506,25 @@ test('redacted flag, pack, review, sanction and appeal records remain independen
  const flag=await write("SELECT erafield_private.publish_community_flag($1,$2,$3,$4,'Flag','historical','national','republic',1900,1950,ARRAY['history','national','fixture'],'Fixture','Fixture source','Fixture rights',$4)",[creator,uuid(),subject,hash]);
  const report=await write("SELECT erafield_private.submit_content_report($1,$2,null,null,$3,'content',$4)",[reporter,uuid(),flag,privateText]);
  assert.deepEqual(await summary(mod),{reports:1,appeals:0});
- await actAs(owner,()=>run('INSERT INTO erafield_private.flag_unlistings(flag_id,actor_id,reason) VALUES($1,$2,$3)',[flag,staff,privateText]));
- const decision=await write("INSERT INTO erafield_private.content_decisions(report_id,actor_id,affected_owner_id,request_id,outcome,reason) VALUES($1,$2,$3,$4,'unlist',$5) RETURNING decision_id",[report,staff,creator,uuid(),privateText]);
+ await actAs(owner,()=>run('INSERT INTO erafield_private.flag_unlistings(flag_id,actor_id,reason) VALUES($1,$2,$3)',[flag,staff,note]));
+ const decision=await write("INSERT INTO erafield_private.content_decisions(report_id,actor_id,affected_owner_id,request_id,outcome,reason) VALUES($1,$2,$3,$4,'unlist',$5) RETURNING decision_id",[report,staff,creator,uuid(),note]);
  const appeal=await write('SELECT erafield_private.submit_content_appeal($1,$2,$3,$4)',[creator,uuid(),decision,privateText]);
  assert.deepEqual(await summary(mod),{reports:0,appeals:1});
- await write("INSERT INTO erafield_private.content_appeal_reviews(appeal_id,actor_id,request_id,outcome,reason) VALUES($1,$2,$3,'uphold',$4) RETURNING appeal_id",[appeal,admin.accountId,uuid(),privateText]);
+ await write("INSERT INTO erafield_private.content_appeal_reviews(appeal_id,actor_id,request_id,outcome,reason) VALUES($1,$2,$3,'uphold',$4) RETURNING appeal_id",[appeal,admin.accountId,uuid(),note]);
  const pack=await write("INSERT INTO erafield_private.public_flag_packs(pack_id,owner_id,title,members) VALUES($1,$2,'Collection',$3) RETURNING pack_id",[uuid(),creator,[flag]]);
  const incident=await write("INSERT INTO erafield_private.public_pack_reports(direct_staff,request_id,pack_id,title,members,category,explanation) VALUES($1,$2,$3,'Collection',$4,'content',$5) RETURNING report_id",[staff,uuid(),pack,[flag],privateText]);
- const packDecision=await write("INSERT INTO erafield_private.community_rulings(decision_id,report_id,actor_id,owner_id,request_id,target,outcome,rule,reason) VALUES($1,$2,$3,$4,$5,$6,'remove','Rule 1',$7) RETURNING decision_id",[uuid(),incident,staff,creator,uuid(),{kind:'pack',packId:pack},privateText]);
+ const packDecision=await write("INSERT INTO erafield_private.community_rulings(decision_id,report_id,actor_id,owner_id,request_id,target,outcome,rule,reason) VALUES($1,$2,$3,$4,$5,$6,'remove','Rule 1',$7) RETURNING decision_id",[uuid(),incident,staff,creator,uuid(),{kind:'pack',packId:pack},note]);
  const packAppeal=await write("INSERT INTO erafield_private.community_extra_appeals(decision_id,appellant_id,request_id,explanation) VALUES($1,$2,$3,$4) RETURNING appeal_id",[packDecision,creator,uuid(),privateText]);
- await write("INSERT INTO erafield_private.community_extra_reviews(appeal_id,actor_id,request_id,outcome,reason) VALUES($1,$2,$3,'restore',$4) RETURNING appeal_id",[packAppeal,admin.accountId,uuid(),privateText]);
- const sanction=await write("INSERT INTO erafield_private.account_governance_events(actor_id,target_id,request_id,action,old_role,new_role,old_status,new_status,old_revision,new_revision,reason) VALUES($1,$2,$3,'ban','player','player','active','banned',0,1,$4) RETURNING event_id",[admin.accountId,creator,uuid(),privateText]);
+ await write("INSERT INTO erafield_private.community_extra_reviews(appeal_id,actor_id,request_id,outcome,reason) VALUES($1,$2,$3,'restore',$4) RETURNING appeal_id",[packAppeal,admin.accountId,uuid(),note]);
+ const sanction=await write("INSERT INTO erafield_private.account_governance_events(actor_id,target_id,request_id,action,old_role,new_role,old_status,new_status,old_revision,new_revision,reason) VALUES($1,$2,$3,'ban','player','player','active','banned',0,1,$4) RETURNING event_id",[admin.accountId,creator,uuid(),note]);
  const objection=await write("INSERT INTO erafield_private.account_sanction_appeals(sanction_event_id,sanction_revision,appellant_id,request_id,explanation) VALUES($1,1,$2,$3,$4) RETURNING appeal_id",[sanction,creator,uuid(),privateText]);
- await write("INSERT INTO erafield_private.account_sanction_reviews(appeal_id,actor_id,request_id,outcome,reason,old_revision,new_revision,old_status,new_status) VALUES($1,$2,$3,'uphold',$4,1,1,'banned','banned') RETURNING event_id",[objection,staff,uuid(),privateText]);
+ await write("INSERT INTO erafield_private.account_sanction_reviews(appeal_id,actor_id,request_id,outcome,reason,old_revision,new_revision,old_status,new_status) VALUES($1,$2,$3,'uphold',$4,1,1,'banned','banned') RETURNING event_id",[objection,staff,uuid(),note]);
  const scenario=await write("INSERT INTO erafield_private.scenarios(owner_id) VALUES($1) RETURNING scenario_id",[creator]);
  const version=await write("INSERT INTO erafield_private.scenario_versions(scenario_id,ordinal,title,package_sha256,package_bytes,media_type,ordinary_file) VALUES($1,1,'Fixture',$2,1234,'application/json',true) RETURNING version_id",[scenario,hash]);
  await write("INSERT INTO erafield_private.scenario_admissions(scenario_id,version_id,storage_receipt_sha256,admission_kind) VALUES($1,$2,$3,'ordinary-file') RETURNING version_id",[scenario,version,hash]);
  const revision=await write("INSERT INTO erafield_private.workshop_review_revisions(revision_id,scenario_id,reviewed_version_id,author_id,ordinal,body) VALUES($1,$2,$3,$4,1,$5) RETURNING revision_id",[uuid(),scenario,version,creator,privateText]);
  const review=await write("INSERT INTO erafield_private.workshop_review_reports(reporter_id,request_id,revision_id,displayed_version_id,category,explanation) VALUES($1,$2,$3,$4,'spam',$5) RETURNING report_id",[reporter,uuid(),revision,version,privateText]);
- await write("INSERT INTO erafield_private.workshop_review_decisions(report_id,actor_id,request_id,outcome,reason) VALUES($1,$2,$3,'dismiss',$4) RETURNING decision_id",[review,staff,uuid(),privateText]);
+ await write("INSERT INTO erafield_private.workshop_review_decisions(report_id,actor_id,request_id,outcome,reason) VALUES($1,$2,$3,'dismiss',$4) RETURNING decision_id",[review,staff,uuid(),note]);
  const feed=await page('events','1',25);
  assert.deepEqual(feed.items.map(x=>x.type+'/'+x.category),['report/flag','remove/flag','appeal/flag','uphold/flag',
   'direct_remove/pack','appeal/pack','restore/pack','ban/account','appeal/account','uphold/account','report/review','dismiss/review']);
@@ -422,7 +536,10 @@ test('redacted flag, pack, review, sanction and appeal records remain independen
  const decisions=feed.items.filter(x=>x.channel==='log');
  assert.equal(decisions.length,actors.length);
  for (const [index,row] of decisions.entries()) checkLabels(row,'PlayerQA',actors[index]);
- for(const row of feed.items.filter(x=>x.channel==='reports')) assertNoNames(row);
+ for(const row of decisions)assert.equal(row.decisionReason,includeReasons?note:undefined);
+ for(const row of feed.items.filter(x=>x.channel==='reports')){
+  assertNoNames(row);assert.ok(!Object.hasOwn(row,'decisionReason'));
+ }
  for(const event of ['report','appeal']){
   await assert.rejects(actAs(owner,()=>run("INSERT INTO erafield_private.discord_feed(id,event_type,category,target_label) VALUES(500,$1,'flag','ShouldNotLeak')",[event])),{code:'23514'});
  }

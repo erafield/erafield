@@ -25,11 +25,48 @@ The private `discord-worker.json` contains the guild and bot binding, the last a
 
 Only successful individual role additions are recorded as owned. A role already on a member is left alone. An ambiguous addition, lost ledger or external manual reassignment of the same role may need human reconciliation. Discord supplies no atomic compare-and-set between membership reads and writes. The worker rechecks membership and the SQL profile before a change and checks Discord afterward. Preserve existing assignments if ownership cannot be established.
 
-Reports and appeals go to erafield-reports. Decisions, account actions, staff changes and badge awards/revocations go to erafield-log. Embeds use fixed titles, subject kind, an optional opaque case reference, timestamp and event number. With community_discord_names.sql, new private decisions show the affected erafield username and the acting staff username. Manual administrator changes show Supabase. Older rows still work. Reports and appeals omit all usernames. No embed includes a mention, reason, link, email address, provider identity or reporter identity. Nonces and a durable pending marker protect retries. For an ambiguous response the worker checks up to 100 recent messages in the pinned private destination, using the bot author and event marker. If it cannot establish a safe retry because history is inaccessible or truncated, review the pending event before resuming. Delivery cannot be guaranteed exactly once across provider failures.
+Reports and appeals go to erafield-reports. Decisions, account actions, staff changes and badge awards/revocations go to erafield-log. Embeds use fixed titles, subject kind, an optional opaque case reference, timestamp and event number. With community_discord_names.sql, new private decisions show the affected erafield username and the acting staff username. Manual administrator changes show Supabase. Older rows still work. Reports and appeals omit all usernames. See the decision reason guidance below.
+
+Nonces and a durable pending marker protect retries. For an ambiguous response the worker checks up to 100 recent messages in the pinned private destination, using the bot author and event marker. If it cannot establish a safe retry because history is inaccessible or truncated, review the pending event before resuming. Delivery cannot be guaranteed exactly once across provider failures.
+
+## Private decision reasons
+
+Deploy the updated worker first. After the optional `community_discord_editorial.sql` and `community_discord_titles.sql` migrations, apply `community-services/database/access/community_discord_reasons.sql` once as the database operator. The migration checks the existing functions and reader grants. It leaves prior events and previously delivered messages unchanged.
+
+Only **erafield-log** receives the staff decision reason. The worker displays **No reason recorded** for older events or missing reasons. **erafield-reports** never receives this field. Do not put reporter names, private evidence, credentials, personal details, or the text of a report or appeal in a decision reason. The worker disables mentions, treats markup as text and masks common links and identifiers. It cannot reliably identify sensitive information typed in free text.
+
+### Manual administrator changes
+
+In the Supabase SQL editor as `postgres`, verify the account ID and username before proceeding. Use one transaction per account. Replace the placeholders and supply a short reason safe for the private staff log. The optional `SET LOCAL erafield.admin_reason` line applies to this transaction only. Omit it to keep the reason empty.
+
+```sql
+BEGIN;
+SET LOCAL ROLE erafield_migration_owner;
+SET LOCAL erafield.admin_reason = 'Approved by the moderation team';
+UPDATE erafield_private.accounts
+ SET role = 'administrator'
+ WHERE account_id = '<account-uuid>' AND username = '<username>'
+   AND status = 'active' AND role IN ('player','moderator')
+   AND (publishing_restricted_until IS NULL OR publishing_restricted_until <= now())
+ RETURNING username, role;
+COMMIT;
+```
+
+To remove an administrator, use the same transaction with an appropriate reason and replace the entire `UPDATE` statement with the following.
+
+```sql
+UPDATE erafield_private.accounts
+ SET role = 'player'
+ WHERE account_id = '<account-uuid>' AND username = '<username>'
+   AND role = 'administrator'
+ RETURNING username, role;
+```
+
+Expect one matching row. The database protects the last active administrator. The audit history records the operator's reason and the private log identifies the change as **Supabase**. The bot cannot appoint or remove an administrator.
 
 ## Offline validation
 
-Run `node --test tests/communityDiscordBot.test.mjs` from the game repository root. The test substitutes every REST call, Gateway packet and SQL result. It requires no secrets or external network.
+Run `node --test --test-concurrency=1 tests/communityDiscordBot.test.mjs community-services/tests/communityDiscord.test.mjs` from the game repository root. The suite uses a local PostgreSQL fixture and synthetic Discord requests. It requires no secrets or external network.
 
 Official references for maintainers
 

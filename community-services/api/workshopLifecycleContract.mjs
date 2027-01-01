@@ -40,7 +40,13 @@ function communityCommand(v){
  const reason=clean(v.reason,1000);
  switch(v.operation){
  case 'receipt':return keys('originalId')&&uuid(v.originalId);
- case 'self':case 'audit':case 'sanctionQueue':return keys();
+ case 'self':return keys()||keys('staffSetup')&&v.staffSetup===true;
+ case 'audit':case 'sanctionQueue':return keys();
+ case 'directory':
+  if(!keys('query','after')||typeof v.query!=='string')return false;
+  if(uuid(v.query))return v.after===null;
+  return /^[A-Za-z0-9_]{0,24}$/.test(v.query)&&(v.after===null||
+   username(v.after)&&v.after===v.after.toLowerCase()&&v.after.includes(v.query.toLowerCase()));
  case 'queue':case 'appeals':case 'notices':return keys()||keys('afterId')&&nullableId(v.afterId);
  case 'indicators':return indicatorFields.some(k=>keys(k)&&Array.isArray(v[k])&&int(v[k].length,1,100)&&v[k].every(uuid)&&new Set(v[k]).size===v[k].length);
  case 'editorial':return keys('target')&&communityTarget(v.target)&&v.target.kind==='scenario';
@@ -64,6 +70,24 @@ function communityCommand(v){
 }
 const nullableTime=v=>v===null||time(v);
 const staffRole=r=>r===null||oneOf(r,'moderator','administrator');
+// The cursor is the last returned canonical username. Keep the directory
+// projection independent of account details, notices and write revisions.
+function directoryReply(v,p){
+ if(!exact(v,['items','next'])||!Array.isArray(v.items)||v.items.length>25)return false;
+ let previous=p.after??'';
+ const term=p.query.toLowerCase(),byId=uuid(term),seen=new Set();
+ for(const row of v.items){
+  if(!exact(row,['accountId','username','role','status','until','badges'])||
+   !uuid(row.accountId)||seen.has(row.accountId)||!username(row.username)||
+   !oneOf(row.role,'player','moderator','administrator')||!oneOf(row.status,'active','banned')||
+   !nullableTime(row.until)||!badgeList(row.badges))return false;
+  const key=row.username.toLowerCase();
+  if(key<=previous||(byId?row.accountId!==term:!key.includes(term)))return false;
+  previous=key;
+  seen.add(row.accountId);
+ }
+ return v.next===null||v.items.length===25&&v.next===previous;
+}
 function communityReply(v,p){
  if(!object(v))return false;
  const op=p.operation;
@@ -79,7 +103,10 @@ function communityReply(v,p){
  case 'receipt':return exact(v,['recorded'])&&typeof v.recorded==='boolean';
  case 'account':return exact(v,['accountId','username','role','status','revision','until','badgeRevision','badges'])&&v.accountId===p.accountId&&username(v.username)&&
   oneOf(v.role,'player','moderator','administrator')&&oneOf(v.status,'active','disabled','banned')&&rev(v.revision)&&rev(v.badgeRevision)&&nullableTime(v.until)&&badgeList(v.badges);
- case 'self':return exact(v,['accountId','role','badges','displayed','badgeRevision','notices','sanctions'])&&uuid(v.accountId)&&staffRole(v.role)&&badgeList(v.badges)&&badgeList(v.displayed)&&v.displayed.every(b=>v.badges.includes(b))&&rev(v.badgeRevision)&&
+ case 'directory':return directoryReply(v,p);
+ case 'self':return exact(v,['accountId','role','badges','displayed','badgeRevision','notices','sanctions',...(Object.hasOwn(v,'staffSetup')?['staffSetup']:[])])&&
+  (!Object.hasOwn(v,'staffSetup')||p.staffSetup===true&&typeof v.staffSetup==='boolean'&&(!v.staffSetup||v.role===null))&&
+  uuid(v.accountId)&&staffRole(v.role)&&badgeList(v.badges)&&badgeList(v.displayed)&&v.displayed.every(b=>v.badges.includes(b))&&rev(v.badgeRevision)&&
   list(v.notices,x=>exact(x,['eventId','action','reason','recordedAt','until'])&&uuid(x.eventId)&&clean(x.action,64)&&clean(x.reason,1000)&&nullableTime(x.until)&&time(x.recordedAt))&&
   list(v.sanctions,x=>exact(x,['eventId','revision','action','reason','until','current','appealId','outcome','reviewReason'])&&uuid(x.eventId)&&rev(x.revision)&&clean(x.reason,1000)&&clean(x.action,64)&&nullableTime(x.until)&&typeof x.current==='boolean'&&nullableId(x.appealId)&&oneOf(x.outcome,null,'uphold','reverse')&&(x.reviewReason===null||clean(x.reviewReason,1000)));
  case 'indicators':{
@@ -196,6 +223,8 @@ export function actionProjection(v,input){
 }
 export const mutation=v=>v.operation==='community'?communityWrites.has(v.payload.operation):['download','rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing'].includes(v.operation);
 export const knownErrors=Object.freeze({
+ // Older deployments reject optional self hints during input validation.
+ INVALID_BODY:400,
  COMMUNITY_NOT_ENABLED:404,COMMUNITY_FORBIDDEN:403,COMMUNITY_INVALID:400,COMMUNITY_STALE:409,COMMUNITY_CONFLICT:409,COMMUNITY_REVALIDATION_REQUIRED:409,RECOVERY_REAUTH_REQUIRED:403,
  SELF_DOWNLOAD_SIGNAL_DENIED:403,INVALID_DOWNLOAD:400,SESSION_INVALID:401,SAVED_COLLECTION_NOT_ADMITTED:404,SELF_RATING_DENIED:403,SELF_REVIEW_DENIED:403,SELF_REPORT_DENIED:403,REVIEW_MODERATION_HOLD:403,
  SCENARIO_VERSION_NOT_PUBLIC:404,SCENARIO_NOT_PUBLIC:404,REVIEW_VERSION_UNAVAILABLE:404,REVIEW_NOT_PUBLIC:404,OWN_PUBLICATION_NOT_FOUND:404,REPORT_TARGET_NOT_PUBLIC:404,

@@ -25,6 +25,21 @@ const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}
 const flagShape=row=>row&&fields.every(key=>typeof row[key]==="boolean");
 const binding=(c,botId)=>[guildId,botId,...fields.map(k=>c[k+"RoleId"]),c.trusteeRoleId,c.logChannelId,c.reportsChannelId].join(":");
 
+// Use only the dedicated staff decision projection. Never fall back to
+// report text, appeal explanations, raw payload fields or evidence.
+function renderDecisionReason(value){
+  if(typeof value!=="string")return "No reason recorded";
+  const plain=value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ")
+    .replace(/[`<>]/g," ").trim().split(/\s+/u)
+    .map(word=>/@|https?:\/\/|www\.|discord\.gg\/|[0-9]{17,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{64}/i.test(word)?"[redacted]":word)
+    .join(" ");
+  if(!plain)return "No reason recorded";
+  // A single code span keeps user markup inert. Bound the complete field
+  // to 1024 UTF-16 units without cutting a supplementary character in half.
+  const text=plain.length<=1022?plain:plain.slice(0,1021).replace(/[\uD800-\uDBFF]$/,"")+"\u2026";
+  return "`"+text+"`";
+}
+
 export function renderEvent(event){
   const {type,channel,category,createdAt,caseId,id}=event;
   const report=type==="report"||type==="appeal";
@@ -55,6 +70,7 @@ export function renderEvent(event){
   else if(!report&&safeName(event.actorUsername))fields.push({name:"Staff",value:"`"+event.actorUsername+"`",inline:true});
   if(scenario)fields.push({name:"Version",value:String(event.scenarioOrdinal),inline:true});
   else if(caseId)fields.push({name:editorial?"Version":"Case",value:caseId});
+  if(!report)fields.push({name:"Reason",value:renderDecisionReason(event.decisionReason)});
   return {nonce:"ef-"+id,enforce_nonce:true,allowed_mentions:{parse:[]},embeds:[{
     title,color:report?0xd4b46a:0x477f80,timestamp:new Date(createdAt).toISOString(),
     fields,footer:{text:"erafield · event "+id}

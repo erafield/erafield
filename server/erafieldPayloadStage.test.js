@@ -107,7 +107,18 @@ test("actual lock resolves only the native runtime and its locked transitive clo
     assert.ok(source.has("server/seed/earlier/erafield-modern-day-2016-v1" + suffix));
   }
   assert.ok(!source.has("server/seed/default/storage/world.json"));
-  for (const p of source) if (!REQUIRED_SEEDS.includes(p)) assert.ok(fs.statSync(path.join(ROOT,p)).isFile(),p);
+  // The earlier map is held outside source control. For an offline checkout
+  // verify the existing release input in place, without staging any geography.
+  const held="server/seed/earlier/modern-day-world-2026-10-v1.geojson";
+  assert.ok(source.has(held));
+  for (const p of source) if (!REQUIRED_SEEDS.includes(p)) {
+    let file=path.join(ROOT,p);
+    if (p===held && !fs.existsSync(file) && process.env.ERAFIELD_REVIEWED_SEED_ROOT) {
+      file=path.join(process.env.ERAFIELD_REVIEWED_SEED_ROOT,"earlier",path.basename(p));
+      assert.equal(digest(fs.readFileSync(file)),"34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a");
+    }
+    assert.ok(fs.statSync(file).isFile(),p);
+  }
   assert.ok(!source.has("server/testPmtiles.js"));
   assert.ok(!source.has("server/erafieldPayloadStage.test.js"));
 });

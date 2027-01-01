@@ -15,6 +15,7 @@ import {installConnectedMainProcessGuard,createConnectedRequestClassifier} from 
 import {createRememberedSessionVault} from "./erafieldRememberedSessionVault.mjs";
 import {createAuthPreference} from "./erafieldAuthPreference.mjs";
 import {beginPrivateSetup} from "./erafieldAuthenticatorSetup.mjs";
+import {beginDiscordLink} from "./erafieldDiscordLink.mjs";
 import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
 import {isFlagImagePath} from "../server/erafieldPublicCatalogueContract.js";
 import {createNativePublicCatalogueTransport} from "../server/erafieldNativePublicCatalogueTransport.js";
@@ -32,6 +33,7 @@ demand(typeof profileBinding==="string"&&/^[a-f0-9]{64}$/.test(profileBinding)&&
  const lane=bindAuthLaneCustody({epoch,state,proofPort,cryptoPort}),acl=aclModule.createWindowsProfileAclVerifier({appData,systemRoot:process.env.SystemRoot,rememberedSession:true,helperFile});
 let custody,runtime,catalogue,diag,unsubscribe,installControl,ordinaryControl,closed=false,ready=false,closing=false,classification=()=>"deny",last=0,sequence=0,activeSocial=null,opening=null,started=false,starting=null,pref=null,queued=false,stopping=null;
 const pending=new Map(),catalogueSignals=new Map();
+let newDiscordOAuth=null;
 const marker=path.join(paths.root,".erafield-profile.json");
 function markerIdentity(){const s=fs.lstatSync(marker);demand(s.isFile()&&!s.isSymbolicLink()&&s.nlink===1&&s.size<=4096&&path.relative(fs.realpathSync.native(marker),marker)==="");const bytes=fs.readFileSync(marker),x=JSON.parse(bytes);demand(x.application==="io.github.erafield.erafield"&&x.purpose==="private-desktop"&&x.version===1);return [s.dev,s.ino,createHash("sha256").update(bytes).digest("hex")].join(":");}
 let originalMarker;
@@ -64,6 +66,7 @@ async function shutdown(){
  try{
   const a=runtime?.accountRuntime;
   if(a&&owns()){
+   if(activeSocial?.link&&(await activeSocial.link.cancel()).phase==="revocation_unconfirmed")confirmed=false;
    if(flags.recoveryEnabled){const s=a.recoveryStatus();if(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed"].includes(s?.phase))confirmed=false;else if(["requesting","check_email","verifying","recovery_ready","updating","revoking"].includes(s?.phase)){const v=await a.cancelRecovery();if(!["cancelled","expired","password_reset_sign_in_required"].includes(v?.phase))confirmed=false;}}
    if(ordinaryWorkshopPort!==null&&(await a.cancelAuthenticatorSetup())?.phase==="revocation_unconfirmed")confirmed=false;
    const v=await a.cancelSocial();if(v?.phase==="revocation_unconfirmed")confirmed=false;
@@ -154,7 +157,27 @@ async function runOperation(id,method,args){
   const ac=new AbortController();catalogueSignals.set(id,ac);
   try{const req=new Request("https://api.erafield.net"+args[0],{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",headers:{accept:isFlagImagePath(args[0])?"image/png":"application/json"},signal:ac.signal}),r=await catalogue.request(req),body=new Uint8Array(await r.arrayBuffer());return {status:r.status,body};}finally{catalogueSignals.delete(id);}
  }
- if(method==="cancelSocial"){if(activeSocial)activeSocial.cancelled=true;denyBrowser();return await a.cancelSocial();}
+ if(method==="cancelSocial"){
+  if(activeSocial)activeSocial.cancelled=true;
+  denyBrowser();
+  if(activeSocial?.link){
+   const outcome=await activeSocial.link.cancel();
+   return {phase:outcome.phase==="revocation_unconfirmed"?"revocation_unconfirmed":"cancelled"};
+  }
+  return await a.cancelSocial();
+ }
+ if(method==="linkDiscord"){
+  if(!newDiscordOAuth||!started||starting)return laneUnavailable();
+  if(activeSocial||exclusiveOperation||ordinaryControl?.isMutationBusy())return {phase:"busy"};
+  // Keep the game usable while the browser is open. The browser has its own
+  // ephemeral runtime and never owns the current session or remembered vault.
+  const marker={id,cancelled:false};activeSocial=marker;
+  try{
+   marker.link=beginDiscordLink({account:a,createOAuth:newDiscordOAuth,
+    active:()=>!closing&&activeSocial===marker&&!socialCancelled(marker)&&owns()});
+   return await marker.link.result;
+  }finally{activeSocial=null;denyBrowser();}
+ }
  if(method==="signInSocialChosen"||method==="signInSocial"){
   if(activeSocial)return {phase:"busy"};
   const marker={id,cancelled:false};activeSocial=marker;
@@ -193,6 +216,12 @@ async function boot(){
  catalogue=createNativePublicCatalogueTransport();
  const options={publishableKey,createClient,assertCustody:owns,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,staffModeration:false,sessionVault:vault,socialProviders:flags.socialProviders,openBrowser,recoveryEnabled:flags.recoveryEnabled,diagnosticSink:diag.emit};
  if(ordinaryWorkshopPort!==null){
+  if(flags.socialProviders.includes("discord")){
+   const {createDesktopOAuthRuntime}=await imp("client/desktopOAuthRuntime.mjs");
+   newDiscordOAuth=current=>createDesktopOAuthRuntime({publishableKey,createClient,providers:["discord"],
+    assertCustody:owns,timeoutMs:120000,diagnosticSink:diag.emit,
+    openBrowser:url=>{demand(current());return openBrowser(url);}});
+  }
   runtime=await createConnectedContentRuntime({...options,passwordAuthenticator:true,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true,portableSaves:flags.portableSaves===true});
   ordinaryControl=serveOrdinaryWorkshop({port:ordinaryWorkshopPort,ownerEpoch,content:runtime.content,getAccountState:runtime.accountRuntime.sessionClient.getState,assertCustody:()=>!closing&&owns(),canList:()=>started&&!starting&&(!exclusiveOperation||["workshopAction","workshopReviews"].includes(exclusiveOperation.method)),canWrite:()=>started&&!starting&&!exclusiveOperation,waitForWrite:waitForWorkshopWrite});
  }else if(workshopInstall===null)runtime=createConnectedAccountRuntime(options);

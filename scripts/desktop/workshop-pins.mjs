@@ -13,8 +13,8 @@ export const workshopPins=[
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/workshopLifecycleClient.mjs",
-    "bytes": 7803,
-    "sha256": "ca50dcdf62e1b5bceb0cf2986ad971883c0073643ce2921f86cc8886d4837507"
+    "bytes": 8435,
+    "sha256": "f7d054820aec7e09cafa59f514617923a47500ef56c6220eb986624f5ce6ad0b"
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/api/contentReadRoutes.mjs",
@@ -28,8 +28,8 @@ export const workshopPins=[
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/alphaPlayerSessionRuntime.mjs",
-    "bytes": 80437,
-    "sha256": "38b9d182a783f64b2fea4157de8b32344f434a6ef4e299b35d5b54bb26df4a17"
+    "bytes": 81297,
+    "sha256": "feb0335fc28e97244d6949f21777ca1013465e599c288635004e7ddaad4d9379"
   },
   {
     "path": "resources/erafield-connected-admission/trusted-runtime-stage/client/connectedContentTransport.mjs",
@@ -59,25 +59,25 @@ export const workshopPins=[
   {
     "path": "resources/erafield-connected-admission/trusted-stage-receipt.json",
     "bytes": 183076,
-    "sha256": "1cc504561ccbb5160a6ee99d395c5c5eb77e93893d76b94f274d63029adebda8"
+    "sha256": "c44a921a9f1f6bebd6e9606c934d9eb321c9200c3725b3c8366d2c0e124997f2"
   },
   {
     "path": "resources/erafield-connected-admission/ordinary-workshop-evidence.json",
     "bytes": 1263,
-    "sha256": "108dfb2a843261dc15b56523836c82fd9515cfd7aeaab0740e2a10bba6522bc1"
+    "sha256": "f1188aa660b378e3622c00d4904796158a75bba6577dcdbe6f33f6fa09b13e12"
   },
   {
     "path": "resources/erafield-connected-admission/admission.json",
     "bytes": 1550,
-    "sha256": "b7280950c1e7cc571f38ff14418010ebd024def52647a8924dea33a27e60311e"
+    "sha256": "408e6dda1140a8b76632bde63d2c2062910128c626edc191121d28738a365562"
   },
   {
     "path": "electron/erafield-connected-launch.json",
     "bytes": 159,
-    "sha256": "3b8ba267918b0261d057252f6044dea9242f7d5abec1aa63f9a9dbccd9580a55"
+    "sha256": "be7dc4975a88f762cbac7df8707534a85ea697194e3477a60c6b60833330cb6a"
   }
 ];
-export const closureSha256="0f6b00daa8519905d425375fb3b00c713ef6c125132646742bf7718dc805b97b";
+export const closureSha256="8ef6323470eea2d6b677f290fb1441c825550457aa435c88aae79be9b2b43436";
 
 export function workshopPlan(base){
  const pins=new Map(workshopPins.map(r=>[r.path,r]));

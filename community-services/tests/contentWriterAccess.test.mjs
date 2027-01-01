@@ -150,8 +150,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {crc32} from 'node:zlib';
 import {createFilesystemObjectStore} from '../contracts/filesystemObjectStore.mjs';
-import {createWorkshopAdmissionInspector} from '../api/workshopAdmissionInspector.mjs';
-import {normalizePublicationPolicyProfile} from '../contracts/scenarioPublicationPolicyReadiness.mjs';
 import {createContentWriterCoordinator} from '../api/contentWriterService.mjs';
 import {createContentWriterRequestHandler} from '../api/contentWriterRequestHandler.mjs';
 function archive(entries){
@@ -182,21 +180,22 @@ test('candidate HTTP writer with real restricted SQL and persistent bytes: fail 
    const otherCtx={...context,subject:otherSubject,sessionId:otherSession,accountId:other};
    const otherSnap={accountId:other,governanceRevision:'0'};
    const authority={resolve:async token=>token==='qa.owner.token'?snapshot:token==='qa.other.token'?otherSnap:null,isCurrent:async(token,s)=>token==='qa.owner.token'&&s===snapshot||token==='qa.other.token'&&s===otherSnap,currentWriteContext:async(token,s)=>token==='qa.owner.token'&&s===snapshot?context:token==='qa.other.token'&&s===otherSnap?otherCtx:null};
-   const profile=JSON.parse(await readFile(new URL('../qa-fixtures/cp33-runtime-profile.json',import.meta.url)));
-   const hold=JSON.parse(await readFile(new URL('../qa-fixtures/cp46-publication-policy-blocked.json',import.meta.url)));
-   const inspectWorkshop=createWorkshopAdmissionInspector({db:clone,runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,assess:()=>assert.fail('blocked fixture')});
+   // Only the cloud routes are exercised. Use the ordinary Workshop handler
+   // so this test never needs a private desktop map profile or policy files.
+   // Keep the real cloud authorities, signed receipts and SQL commit checks.
+   const ordinaryWorkshop=true;
    const predicates={'workshop-technical':['fullTechnicalValidationVerified','nativeImportVerified'],'workshop-policy':['creatorAttestationVerified','rightsVerified'],'cloud-technical':['nativeProjectionVerified','nativeImportVerified'],'cloud-privacy':['credentialExclusionVerified']};
    const keys={},authorities={};for(const role of Object.keys(predicates)){const {publicKey,privateKey}=generateKeyPairSync('ed25519');keys[role]=privateKey;authorities[role]={spkiPem:publicKey.export({type:'spki',format:'pem'}),sha256:hash(publicKey.export({type:'spki',format:'der'})),validatorSha256:hash('fixture:'+role)};}
    const issued=Math.floor(Date.now()/1000),roles=Object.keys(predicates),policyBytes=Buffer.from(JSON.stringify({schema:'erafield-admission-authority-policy/1',authorities:roles.map(role=>({role,...authorities[role],notBefore:issued-60,notAfter:issued+3600,revokedAt:null})),active:Object.fromEntries(roles.map(role=>[role,authorities[role].sha256])),endpoints:Object.fromEntries(roles.map(role=>[role,'/run/erafield-issuers/'+role+'.sock']))})),authorityPolicy=parseAdmissionAuthorityPolicy(policyBytes,hash(policyBytes));
    evidenceStore=await createAdmissionEvidenceStore({root:e,authorityPolicy});let offset=0,guardChecks=0,expireAfterWrite=false;
-   const admission=createVerifiedAdmission({authorityPolicy,clock:()=>Math.floor(Date.now()/1000)+offset,runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,authorities,evidenceStore,readEvidence:async({role,subjectSha256})=>{const evidence=Buffer.from('synthetic fixture only: '+role),now=Math.floor(Date.now()/1000),statement=Buffer.from(JSON.stringify({schema:'erafield-independent-admission/1',role,subjectSha256,validatorSha256:authorities[role].validatorSha256,evidenceSha256:hash(evidence),issuedEpoch:now,expiresEpoch:now+60,predicates:Object.fromEntries(predicates[role].map(k=>[k,true]))}));return {statement,signature:sign(null,statement,keys[role]),evidence};}});
+   const admission=createVerifiedAdmission({authorityPolicy,clock:()=>Math.floor(Date.now()/1000)+offset,paths:new Map(),expectedPolicyProfileSha256:hash('fixture:unused-workshop-policy'),authorities,evidenceStore,readEvidence:async({role,subjectSha256})=>{const evidence=Buffer.from('synthetic fixture only: '+role),now=Math.floor(Date.now()/1000),statement=Buffer.from(JSON.stringify({schema:'erafield-independent-admission/1',role,subjectSha256,validatorSha256:authorities[role].validatorSha256,evidenceSha256:hash(evidence),issuedEpoch:now,expiresEpoch:now+60,predicates:Object.fromEntries(predicates[role].map(k=>[k,true]))}));return {statement,signature:sign(null,statement,keys[role]),evidence};}});
    let approved=false;
-   const writer=createContentWriterCoordinator({repository,sessionAuthority:authority,publicStore:pub,privateStore:priv,inspectWorkshop,verifyAdmissionBinding:async(id,signal)=>{guardChecks++;if(expireAfterWrite&&guardChecks===2)offset=120;return admission.assertCurrentBinding(id,signal);},assessCloud:async input=>{
+   const writer=createContentWriterCoordinator({repository,sessionAuthority:authority,publicStore:pub,privateStore:priv,ordinaryWorkshop,verifyAdmissionBinding:async(id,signal)=>{guardChecks++;if(expireAfterWrite&&guardChecks===2)offset=120;return admission.assertCurrentBinding(id,signal);},assessCloud:async input=>{
     const {binding,technical}=input;assert.equal(technical.structure.credentialExclusionVerified,false);
     if(approved)return admission.assessCloud(input);
     return {schema:'erafield-cloud-admission-assessment/1',...binding,validationEvidenceSha256:h,nativeProjectionVerified:false,credentialExclusionVerified:false,nativeImportVerified:false};
    }});
-   const origin='https://alpha.invalid',prefix='/v1/me/cloud/revisions',handle=createContentWriterRequestHandler({origin,writer});
+   const origin='https://alpha.invalid',prefix='/v1/me/cloud/revisions',handle=createContentWriterRequestHandler({origin,writer,ordinaryWorkshop});
    const req=(path,method,bytes=null,token='qa.owner.token',media='application/json',headers={})=>handle(new Request(origin+path,{method,headers:{Authorization:'Bearer '+token,...(bytes?{'Content-Type':media,'Content-Length':String(bytes.length)}:{}),...headers},...(bytes?{body:bytes}:{})}));
    const f=save(actor,first.scenarioId,first.versionId),m={requestId:randomUUID(),...Object.fromEntries(['campaignId','baseRevisionId','saveSha256','saveBytes','saveSchemaVersion','gameVersion','dependencyKind','scenarioId','scenarioVersionId'].map(k=>[k,f.r[k]]))};
    const body=Buffer.from(JSON.stringify(m));

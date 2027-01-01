@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-unit-speed", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Unit speed",
+      items: [
+        "In World Designer, add Unit speed to a country's military modifiers. It applies to marches, offensives and fleet movement.",
+        "With +50% speed, a unit that normally moves 20 km a day can move 30 km. At -100% they stop until the penalty lifts.",
+        "Open Military to see which modifiers are active and when they expire.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-storylines-diplomacy", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Storylines and diplomacy",

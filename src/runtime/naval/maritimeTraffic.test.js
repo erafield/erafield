@@ -96,6 +96,8 @@ test("designer overrides round-trip and sea orders move only on the sea chart",(
  assert.equal(passageAt(grid,gate,config.maritime.passages).name,gate.name);
  assert.equal(shippingSurvey({grid,maritime:{trade:false}}),null);
  const units=[{...closed.units[0],lng:5.2,lat:53.4}];
+ const paused=runCampaignSea({...closed,grid,units,controllerOf:map.controllerOf,fromDate:date,days:2,speedAt:()=>0},{campaign:"chart"});
+ assert.equal(applyFrontUnitChanges(units,paused.unitChanges)[0].lng,units[0].lng);
  const end=runCampaignSea({...closed,grid,units,controllerOf:map.controllerOf,fromDate:date,days:2},{campaign:"chart"});
  assert.equal(end.trafficDays.length,2);
  const ship=applyFrontUnitChanges(units,end.unitChanges)[0];

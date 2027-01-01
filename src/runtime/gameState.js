@@ -1,7 +1,7 @@
 /*! Open Historia — portions (troop deployments + era troop types) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { designList } from "./fronts/divisionDesigns.js";
 import { normalizeRosters } from "./nationalRoster.js";
-import { MILITARY_RATINGS, normalizeMilitaryModifierChanges } from "./militaryModifiers.js";
+import { MILITARY_RATINGS, normalizeMilitaryModifierChanges, unitSpeedCalendar } from "./militaryModifiers.js";
 import { remoteRuntimeActive } from "../multiplayer/client/remoteRuntime.js";
 import { normalizeGroundEquipment } from "./fronts/groundEquipment.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
@@ -3094,6 +3094,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
   const markers = normalizeArray(context.markers);
   // The scenario's own unit types (unitTypes.js): what a spawn may name, and how fast each moves.
   const unitTypes = normalizeUnitTypes(context.unitTypes);
+  const movement = unitSpeedCalendar(context.world);
   const stamp = () => new Date().toISOString();
   // Normalize defensively. Ops arriving from applyEventImpactsToWorld have been
   // through normalizeEventImpacts already (and normalizeUnitOp is idempotent),
@@ -3211,10 +3212,12 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
         const posture = op.posture || unit.posture;
         // A redeployment or an advance, each at its own pace (unitMotion.js), and a unit of one of the scenario's
         // own types at its type's speed (unitTypes.js: 1 for every other).
+        const travelDays = movement && !unit.storyVessel
+          ? movement.movementDays(unit.ownerCode, gameDate, elapsedDays) : elapsedDays;
         const budget =
           elapsedDays === null || elapsedDays === undefined
             ? Infinity
-            : maxTravelKm(unit.type, gameDate, elapsedDays, {
+            : maxTravelKm(unit.type, gameDate, travelDays, {
               posture,
               era,
               seaShare: op.seaShare ?? null,
@@ -3353,6 +3356,7 @@ export const advanceStandingOrders = (
   const unitTypes = normalizeUnitTypes(world?.unitTypes);
 
   const elapsed = daysBetweenDates(fromDate, toDate) ?? 0;
+  const movement = unitSpeedCalendar(world);
   const ordersByUnit = new Map(orders.map((order) => [order.unitId, order]));
   // Units the caller wants left alone entirely.
   const skip = new Set(normalizeArray(skipUnitIds));
@@ -3387,7 +3391,10 @@ export const advanceStandingOrders = (
       ? Math.min(remaining,daysBetweenDates(unit.frontService.readyOn,toDate)??0) : remaining;
     if (lastMoved.has(unit.id) && unitElapsed <= 0) return unit;
 
+    const travelDays = movement && !unit.storyVessel
+      ? movement.movementDays(unit.ownerCode, toDate, unitElapsed) : unitElapsed;
     if (order.kind === "patrol") {
+      if (unitElapsed > 0 && travelDays === 0) return unit;
       const point = patrolPointOnItsGround(unit, order, `${unit.id}|${round}|${tick}`, onWater);
       return { ...unit, lng: point.lng, lat: point.lat, posture: "patrol", updatedAt: stamp };
     }
@@ -3397,7 +3404,7 @@ export const advanceStandingOrders = (
       unit,
       { lng: order.toLng, lat: order.toLat },
       // (A unit of one of the scenario's own types at its type's speed: unitTypes.js.)
-      maxTravelKm(unit.type, toDate || fromDate, unitElapsed, {
+      maxTravelKm(unit.type, toDate || fromDate, travelDays, {
         posture: unit.posture,
         era: eraSettingOf(world),
         seaShare: order.seaShare ?? null,
@@ -6980,7 +6987,7 @@ export const applyEventImpactsToWorld = ({
       const gameDate = event.date || cursorDate || formationContext?.date;
       if (!wars.battlefields) {
         const applied=applyUnitOpBatch(nextWorld.units,nextWorld.pendingUnitOrders,ops,{
-          markers:nextWorld.markers,unitTypes:nextWorld.unitTypes,gameDate,era:eraSettingOf(nextWorld),
+          world:nextWorld,markers:nextWorld.markers,unitTypes:nextWorld.unitTypes,gameDate,era:eraSettingOf(nextWorld),
           elapsedDays:motion?daysBetweenDates(cursorDate,event.date):null,round:motion?.round??0,eventId:event.id,
         });
         nextWorld.units=applied.units;

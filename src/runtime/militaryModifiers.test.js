@@ -20,6 +20,29 @@ const modifier = (effects, extra = {}) => ({ owner, id: "staff", name: "Staff co
 const settings = (...militaryModifiers) => ({ militaryModifierStartDate: startDate, warSettings: { militaryModifiers } });
 const saved = value => JSON.parse(JSON.stringify(value));
 
+test("speed stacks before the floor, is owner-specific and expires on the same day as its ETA", () => {
+  const w = settings(modifier({ speed: 50 }), modifier({ speed: -170 }, { id: "snow", durationDays: 3 }));
+  const c = militaryCalendar(saved(w));
+  assert.equal(c.movementDays(owner, date(2), 2), 0);
+  assert.equal(c.movementDays(owner, date(4), 4), 3);
+  assert.equal(c.movementDays("Borduria", date(4), 4), 4);
+  assert.equal(c.journeyDays(owner, startDate, 60, 20), 4);
+  assert.equal(c.journeyDays(owner, startDate, 61, 20), 5);
+  assert.equal(militaryCalendar(settings(modifier({ speed: 10000 }))).movementDays(owner, date(1), 1), 101);
+  assert.equal(militaryCalendar(settings(modifier({ speed: -100 }))).journeyDays(owner, startDate, 1, 1), Infinity);
+});
+
+test("a scripted speed change only affects the travel days between activation and removal", () => {
+  const world = settings(modifier({ speed: 100 }, { activation: "event" }));
+  const request = { id: "staff", owner, date: date(2), ref: "launch", op: "activate" };
+  const enabled = withMilitaryModifier(world, request);
+  const instance = activeMilitaryModifiers(enabled, owner, date(3))[0].instance;
+  const c = militaryCalendar(saved(withMilitaryModifier(enabled, { ...request, ref: "end", date: date(4), op: "remove", instance })));
+  assert.equal(c.movementDays(owner, date(7), 7), 9);
+  assert.equal(c.journeyDays(owner, startDate, 120, 20), 4);
+  assert.equal(c.movementDays(owner, date(3), 3) + c.movementDays(owner, date(7), 4), 9);
+});
+
 test("war settings preserve only valid definitions, once, and old scenarios have no modifier data", () => {
   const valid = modifier({ attack: 12, air: -8, source: 500, defence: -52, readiness: 2.5, supplyUse: Infinity, deliveries: 2 ** 53 });
   const raw = [null, {}, { ...valid, owner: "" }, { ...valid, durationDays: -1 }, { ...valid, id: "__proto__" }, valid, valid];

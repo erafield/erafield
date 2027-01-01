@@ -297,6 +297,7 @@ test('the only reader procedure works in a read-only transaction and excludes mi
 
 const reasonsMigration=await read('../database/access/community_discord_reasons.sql');
 const reportsMigration=await read('../database/access/community_discord_reports.sql');
+const commentsMigration=await read('../database/access/community_discord_report_comments.sql');
 const namesMigration=await read('../database/access/community_discord_names.sql');
 test.describe('Private decision labels', {concurrency:false},()=>{
 const move=role=>actAs(owner,()=>run("UPDATE erafield_private.accounts SET role=$1 WHERE account_id=$2",[role,reader.accountId]));
@@ -560,6 +561,10 @@ for(const includeReasons of [false,true]) test('private flag, pack, review, sanc
   assert.deepEqual(newReport.reportDetails,{title:'Reported pack title',creator:'PlayerQA',category:'rights'});
   assert.doesNotMatch(JSON.stringify([...after,newReport]),/NoConnection|example\.invalid/);
   assert.ok(!JSON.stringify([...after,newReport]).includes(privateText));
+  await db.exec(commentsMigration);
+  const withComments=await getFeed('1');
+  assert.deepEqual(withComments,[...after,newReport].map(row=>row.type==='report'?
+   {...row,reportDetails:{...row.reportDetails,comment:privateText}}:row));
  }
 });
 
@@ -635,6 +640,40 @@ test('Discord report details use the reported listing, preserve the cursor and n
  const [self]=await getFeed(review.id);
  assert.deepEqual(self.reportDetails,{title:'Second edition',version:2,category:'other'});
  assert.ok(!JSON.stringify(self).includes('PlayerQA'));
+});
+
+test('only private reports carry filtered comments, without granting access to reporter data',async t=>{
+ await transactionTest(t,1);
+ await beforeReasons();
+ await db.exec(reasonsMigration);
+ await assert.rejects(db.exec(commentsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ await db.exec(reportsMigration);
+ const {scenario,version,write}=await ordinaryFixture();
+ const submit=explanation=>write(`INSERT INTO erafield_private.content_reports
+  (reporter_id,request_id,scenario_id,version_id,category,explanation)
+  VALUES($1,$2,$3,$4,'content',$5) RETURNING report_id`,[reader.accountId,uuid(),scenario,version,explanation]);
+ const plain='There are too many horses here.';
+ await submit(plain);
+ const before=await getFeed();
+ await db.exec(commentsMigration);
+ await assert.rejects(db.exec(commentsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ const after=await getFeed();
+ assert.equal(after.at(-1).reportDetails.comment,plain);
+ delete after.at(-1).reportDetails.comment;
+ assert.deepEqual(after,before);
+ for(const role of ['anon','authenticated','service_role','erafield_discord_reader',login]){
+  assert.equal(await value("SELECT has_table_privilege($1,'erafield_private.discord_report_details','SELECT')",[role]),false);
+ }
+ await submit('Flagged by NOconnecTION and No\u200bConnection contact me@example.invalid <@123456789012345678> https://example.invalid/path +371 1234 5678 '+reader.accountId);
+ const [row]=await getFeed(before.at(-1).id);
+ assert.match(row.reportDetails.comment,/Flagged by \[redacted\]/);
+ assert.doesNotMatch(row.reportDetails.comment,/noconnection|example|@|https|1234|5678/i);
+ assert.ok(!JSON.stringify(row).includes(reader.accountId));
+ const long='\u{1f40e}'.repeat(2000);
+ await submit(long);
+ assert.equal((await getFeed(row.id))[0].reportDetails.comment,long);
 });
 
 test('editorial changes log once to private decisions without exposing reasons or account IDs',async t=>{

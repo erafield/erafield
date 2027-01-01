@@ -30,14 +30,18 @@ const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}
 const flagShape=row=>row&&fields.every(key=>typeof row[key]==="boolean");
 const binding=(c,botId)=>[guildId,botId,...fields.map(k=>c[k+"RoleId"]),c.trusteeRoleId,c.logChannelId,c.reportsChannelId].join(":");
 
-// Only for projected titles and staff decision reasons. Never fall back to
-// report text, appeal explanations, raw payload fields or evidence.
-function inertText(value){
+// Only use dedicated display fields from the bridge. Never fall back to raw
+// explanations, review bodies, evidence or actor information.
+function plainText(value){
   if(typeof value!=="string")return "";
-  const plain=value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ")
+  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ")
     .replace(/[`<>]/g," ").trim().split(/\s+/u)
     .map(word=>/@|https?:\/\/|www\.|discord\.gg\/|[0-9]{17,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{64}/i.test(word)?"[redacted]":word)
     .join(" ");
+}
+
+function inertText(value){
+  const plain=plainText(value);
   if(!plain)return "";
   // A single code span keeps user markup inert. Bound the complete field
   // to 1024 UTF-16 units without cutting a supplementary character in half.
@@ -45,8 +49,22 @@ function inertText(value){
   return "`"+text+"`";
 }
 
-// Only reportDetails comes from the restricted projection. A report category
-// is a fixed label, never the explanation, review body or a staff reason.
+// Up to 2,000 Unicode characters can take 4,000 UTF-16 units. Leave room
+// for the other fields and never split a surrogate pair or a code span.
+function commentFields(value){
+  const plain=plainText(value);
+  const parts=[];
+  for(let offset=0;offset<plain.length&&parts.length<4;){
+    const last=parts.length===3&&plain.length-offset>1022;
+    const part=plain.slice(offset,offset+(last?1021:1022)).replace(/[\uD800-\uDBFF]$/,"");
+    if(!part)break;
+    parts.push({name:parts.length?"Comment (continued)":"Reporter's comment",
+      value:"`"+part+(last?"\u2026":"")+"`"});
+    offset+=part.length;
+  }
+  return parts;
+}
+
 function reportFields(kind,details){
   if(!details||typeof details.category!=="string"||!Object.hasOwn(reportCategories,details.category))return [];
   const fields=[];
@@ -57,6 +75,7 @@ function reportFields(kind,details){
   if(safeName(details.creator))
     fields.push({name:kind==="review"?"Author":"Creator",value:"`"+details.creator+"`",inline:true});
   fields.push({name:"Category",value:reportCategories[details.category],inline:true});
+  fields.push(...commentFields(details.comment));
   return fields;
 }
 

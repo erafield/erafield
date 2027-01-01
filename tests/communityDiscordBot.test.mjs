@@ -186,6 +186,41 @@ test("private report cards identify the target and category without reporter dat
   assert.doesNotMatch(JSON.stringify(malicious),/everyone|1234|@|example|https|\u202e|Version|Creator/);
 });
 
+test("only private report cards display the projected comment, with no free-text fallbacks",()=>{
+  const reportDetails={creator:"CreatorQA",title:"Sample",version:1,category:"content",
+    comment:"Too many horses.\n\u202e`<@1234> @everyone name@example.invalid https://example.invalid",
+    explanation:"private explanation",reporter:"ReporterQA",body:"private review"};
+  const row={...event(10),reportDetails,comment:"private raw",explanation:"private",reporter:"ReporterQA"};
+  for(const category of ["scenario","flag","pack","review"]){
+    const body=renderEvent({...row,category});
+    const fields=body.embeds[0].fields;
+    assert.deepEqual(body.allowed_mentions,{parse:[]});
+    assert.equal(fields.at(-2).name,"Reporter's comment");
+    assert.match(fields.at(-2).value,/^`Too many horses\. \[redacted\]/);
+    assert.equal(fields.at(-1).value,row.caseId);
+    assert.doesNotMatch(JSON.stringify(body),/private|ReporterQA|@|everyone|example|https|\u202e|<|>/);
+  }
+  for(const comment of [undefined,null,{},false," \n\t "]){
+    const body=renderEvent({...row,reportDetails:{...reportDetails,comment}});
+    assert.doesNotMatch(JSON.stringify(body),/comment|private|ReporterQA/);
+  }
+  for(const type of ["appeal","remove","dismiss","verify","ban"]){
+    const body=renderEvent({...event(11,type),reportDetails});
+    assert.doesNotMatch(JSON.stringify(body),/horses|comment|ReporterQA|private/);
+  }
+});
+
+test("a full length report comment fits in one embed without losing supplementary characters",()=>{
+  const comment="a"+"\u{1f40e}".repeat(1999);
+  const row={...event(12),reportDetails:{category:"other",comment,creator:"Example",version:24,title:"b".repeat(1024)}};
+  const [embed]=renderEvent(row).embeds;
+  const parts=embed.fields.filter(f=>/comment/i.test(f.name));
+  assert.equal(parts.length,4);
+  assert.equal(parts.map(f=>f.value.slice(1,-1)).join(""),comment);
+  assert.ok(embed.fields.every(f=>f.value.length<=1024&&f.value.isWellFormed()));
+  assert.ok(embed.fields.reduce((n,f)=>n+f.name.length+f.value.length,embed.title.length+embed.footer.text.length)<6000);
+});
+
 test("event kinds route to redacted embeds, only stable case UUIDs and no mentions",()=>{
   for(const type of ["report","appeal","remove","dismiss","direct_remove","uphold","restore","reverse",
     "appoint_moderator","revoke_moderator","appoint_administrator","revoke_administrator","restrict_publishing",

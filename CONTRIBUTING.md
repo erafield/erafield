@@ -5,7 +5,7 @@ erafield is an independent, community-driven AI-powered geopolitical sandbox. Co
 ## Working with the repository
 
 - Start with the [README](README.md). Before larger changes, coordinate with the appropriate Trustee or maintainer in [Discord](https://discord.com/invite/fwAy3sdKQy) about scope and the target branch.
-- Code is licensed under [AGPL-3.0-or-later](LICENSE); third-party materials and scenario assets retain their applicable terms. Contribute only material you have the right to share. Retain existing copyright, source and licence notices, including upstream credits. Identify third-party material and its licences; describe substantial AI assistance in the evidence accompanying the work where relevant. 
+- Contribute only material you have the right to include and distribute. Identify third-party sources and their licences, and preserve existing attribution and licence notices. See [licensing and credits](README.md#license-and-credits).
 - Test within a reviewed, disposable environment. Include exact revision and test outcomes; say explicitly what was not run. With approved dependencies installed, the documented checks are `npm test` and `npm run lint`. Read [release channels](docs/release-channels.md) before any build or packaging work. Do not run disabled inherited commands, fetch unreviewed geographic assets, access production services, or reuse another project profile.
 - For player-facing changes, follow [AGENTS.md](AGENTS.md).
 

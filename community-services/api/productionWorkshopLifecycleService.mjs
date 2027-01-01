@@ -4,6 +4,7 @@ import {validateCommunityRestore} from './communityRestore.mjs';
 import {createHash} from 'node:crypto';
 import {normalizeWorkshopCover} from './ordinaryWorkshopCover.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
+import {inspectFlagPng} from '../validation/flagPng.mjs';
 import {createProductionBridge} from './productionBridge.mjs';
 import {contextArgs,exact,uuid,check} from './contentWriterContracts.mjs';
 import {reportData} from './authenticatedCommunityService.mjs';
@@ -31,6 +32,16 @@ async function scalar(tx,name,types,values){const {rows}=await tx.query(statemen
 const json=(v,status=200,extra={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
 const err=(code,status)=>json({error:{code}},status,status===401?{'WWW-Authenticate':'Bearer'}:{});
 const bearer=v=>typeof v==='string'&&v.length<=8199&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&!/[^\x21-\x7e ]/.test(v);
+// The shared contract checks the size and 64x64 IHDR before either call.
+// Enforce the static, metadata-free PNG profile even for stored artwork.
+function validBadgePng(image){
+ try{
+  const bytes=Buffer.from(image,'base64');
+  if(bytes.toString('base64')!==image)return false;
+  const png=inspectFlagPng(bytes);
+  return png.widthPx===64&&png.heightPx===64;
+ }catch{return false;}
+}
 async function body(r,max=16384){
  if(r.headers.get('content-type')!=='application/json')throw Error('UNSUPPORTED_MEDIA_TYPE');
  const n=r.headers.get('content-length');if(!n||!/^[1-9][0-9]{0,5}$/.test(n)||Number(n)>max||!r.body)throw Error('INVALID_BODY');
@@ -99,6 +110,13 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
    const current=async()=>!r.signal.aborted&&await sessionAuthority.isCurrent(token,snapshot)===true&&!r.signal.aborted;
    const mut=p==='/v1/reports'||p===actionPath&&mutation(input);
    let payload=admin?input.payload:null;
+   if(admin&&(['badgeManage','badgeBatch','badgeHistory','badgeHolders'].includes(payload.operation)||
+     payload.operation==='badgeCatalog'&&payload.manage)){
+    // Fail early before decoding. The bridge independently checks the
+    // live administrator role, session and MFA in the same transaction.
+    if(!c.aal2)return err('COMMUNITY_FORBIDDEN',403);
+    if(payload.operation==='badgeManage'&&payload.image!=null&&!validBadgePng(payload.image))return err('COMMUNITY_INVALID',400);
+   }
    const runCommunity=async(tx,command)=>{
     const {rows}=await tx.query('SELECT erafield_community_bridge.perform_action('+args(types.concat('jsonb'))+') AS result',prefix.concat(JSON.stringify(command)));
     check(rows.length===1&&exact(rows[0],['result']),'INVALID_WORKSHOP_RESULT');
@@ -137,6 +155,7 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
       raw=await scalar(tx,name,types.concat(extra),prefix.concat(fields.map(k=>input[k])));
      }
      v={schemaVersion:1,operation:input.operation,result:actionProjection(raw,input)};
+     if(admin&&payload.operation==='badgeArt')check(validBadgePng(v.result.image),'INVALID_WORKSHOP_RESULT');
     }else if(p==='/v1/reports'){
      const reportId=await scalar(tx,'submit_report',types.concat(['uuid','uuid','uuid','uuid','text','text']),prefix.concat([input.requestId,input.scenarioId,input.versionId,input.flagId,input.category,input.explanation]));
      check(uuid(reportId),'INVALID_WORKSHOP_RESULT');v={schemaVersion:1,reportId};

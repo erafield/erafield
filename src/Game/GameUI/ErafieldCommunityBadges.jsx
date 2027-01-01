@@ -1,3 +1,5 @@
+import {createContext, useCallback, useContext, useEffect, useMemo, useState} from "react";
+import {communityBadgeCache} from "../../runtime/communityBadgeCache.js";
 import "./erafieldCommunityBadges.css";
 
 // Only the server's staffRole may supply the two office insignia.
@@ -66,26 +68,91 @@ function Device({kind}) {
   }
 }
 
-export function Insignia({kind}) {
+const legacy = recognition.map(key => ({key,name:badgeNames[key]}));
+const defaults = {items:legacy,definitions:new Map(legacy.map(item => [item.key,item]))};
+const Catalogue = createContext(defaults);
+const isOffice = key => key === "administrator" || key === "moderator";
+export const badgeColors = item => /^#[0-9a-f]{6}$/i.test(item?.color) ? {
+  "--badge-ink":"color-mix(in srgb, "+item.color+" 55%, white)",
+  "--badge-base":"color-mix(in srgb, "+item.color+" 18%, #0c1619)"
+} : undefined;
+
+export function BadgeCatalogueProvider({children,call,revision,checking}) {
+  const [wanted,want] = useState(false);
+  const [record,setRecord] = useState(null);
+  const dynamic = typeof revision === "string";
+  const result = record?.call === call && record.revision === revision ? record : null;
+  const reload = useCallback(() => setRecord(null),[]);
+  useEffect(() => {
+    if (!wanted || !dynamic || result || checking) return;
+    let active = true;
+    communityBadgeCache.catalog(call,revision).then(reply => {
+      if (active) setRecord({call,revision,...reply});
+    });
+    return () => {active = false;};
+  },[wanted,dynamic,result,checking,revision,call]);
+  const value = useMemo(() => {
+    if (!dynamic) return defaults;
+    const items = result?.value || [];
+    return {call,want,checking,items,reload,busy:!result,error:result?.code,
+      definitions:new Map(items.map(item => [item.key,item]))};
+  },[call,dynamic,checking,result,reload]);
+  return <Catalogue.Provider value={value}>{children}</Catalogue.Provider>;
+}
+
+export function useBadgeCatalogue(needed = true) {
+  const catalogue = useContext(Catalogue);
+  const want = catalogue.want;
+  useEffect(() => {if (needed) want?.(true);},[needed,want]);
+  return catalogue;
+}
+
+export function Insignia({kind,definition,image}) {
+  const office = isOffice(kind);
+  const {call,checking,definitions} = useBadgeCatalogue(!office && !definition);
+  const item = !office && (definition ?? definitions.get(kind));
+  const id = !image && item?.artId;
+  const [art,setArt] = useState(null);
+  useEffect(() => {
+    if (!call || !id || checking || art?.id === id) return;
+    let active = true, timer;
+    function load(retry) {
+      communityBadgeCache.image(call,id).then(png => {
+        if (!active) return;
+        if (png) setArt({id,png});
+        else if (retry) timer = setTimeout(() => load(false),600);
+      });
+    }
+    load(true);
+    return () => {active = false; clearTimeout(timer);};
+  },[call,id,checking,art]);
+  const png = !office && (image || (id && art?.id === id && art.png));
+  if (png) return <img alt="" className="ef-insignia" width="32" height="32"
+    src={"data:image/png;base64,"+png.replace(/^data:image\/png;base64,/,"")}/>;
   return <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className="ef-insignia" width="32" height="32">
-    <Device kind={kind}/>
+    {Object.hasOwn(badgeNames,kind) ? <Device kind={kind}/> :
+      <path fill="currentColor" d="M32 4 57 18v28L32 60 7 46V18Z"/>}
   </svg>;
 }
 
-export function CommunityBadge({kind}) {
-  if (!Object.hasOwn(badgeNames,kind)) return null;
-  return <span className="ef-com-marker" data-badge={kind}
-    data-staff={kind==="administrator" || kind==="moderator" ? "" : undefined}>
-    <Insignia kind={kind}/><span>{badgeNames[kind]}</span>
+export function CommunityBadge({kind,definition,image}) {
+  const office = isOffice(kind);
+  const {definitions} = useBadgeCatalogue(!office && !definition);
+  const item = !office && (definition ?? definitions.get(kind));
+  if (!office && !item) return null;
+  return <span className="ef-com-marker" data-badge={kind} style={badgeColors(item)}
+    data-staff={office ? "" : undefined} title={item?.description || undefined} data-no-translate="">
+    <Insignia kind={kind} definition={item} image={image}/><span dir="auto">{office ? badgeNames[kind] : item.name}</span>
   </span>;
 }
 
 export function BadgeStrip({role,displayed}) {
-  const office = role==="administrator" || role==="moderator";
-  const visible = recognition.filter(kind=>displayed?.includes(kind));
+  const office = isOffice(role);
+  const {items} = useBadgeCatalogue(!!displayed?.length);
+  const visible = items.filter(item => !isOffice(item.key) && displayed?.includes(item.key));
   if (!office && !visible.length) return null;
   return <span className="ef-badge-strip">
     {office && <CommunityBadge kind={role}/>}
-    {visible.map(kind=><CommunityBadge key={kind} kind={kind}/>)}
+    {visible.map(item => <CommunityBadge key={item.key} kind={item.key} definition={item}/>)}
   </span>;
 }

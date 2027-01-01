@@ -83,6 +83,28 @@ test('Community uses the existing native Workshop channel and validates targets 
   assert.equal((await f.api.community(input)).ok, false);
 });
 
+test('native lanes admit maximum badge payloads without relaxing the Workshop request cap', async t => {
+  const f = await fixture(t);
+  const details = { name: '🌎'.repeat(40), description: '🌎'.repeat(240), reason: '🌎'.repeat(500),
+    color: '#ac9343', priority: 999 };
+  // Only test the envelope here. Real PNG decoding happens at the API boundary.
+  const create = { operation: 'badgeManage', action: 'create', badge: null, requestId: id(), revision: '0',
+    ...details, image: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABA'.padEnd(12288, 'A') };
+  const receipt = { eventId: id() };
+  f.reply(() => receipt);
+  assert.deepEqual(await f.api.community(create), { ok: true, value: receipt });
+  assert.deepEqual(f.requests[0].body, command(create));
+  const accountIds = Array.from({ length: 100 }, () => id());
+  const displayed = Array.from({ length: 32 }, () => 'custom_' + id().replaceAll('-', ''));
+  const indicators = { items: accountIds.map(accountId => ({ accountId, staffRole: null, displayed })) };
+  f.reply(() => indicators);
+  assert.deepEqual(await f.api.community({ operation: 'indicators', accountIds, badgeCatalog: true }),
+    { ok: true, value: indicators });
+  assert.deepEqual(f.lanes, [{ accepted: true, valid: true }, { accepted: true, valid: true }]);
+  assert.equal((await f.api.community({ ...create, image: create.image + 'AAAA' })).code, 'invalid_input');
+  assert.equal(f.requests.length, 2);
+});
+
 test('directory requests and old self-hint rejections survive strict native IPC validation', async t => {
   const f = await fixture(t);
   const item = { accountId: id(), username: 'Match_Player', role: 'moderator', status: 'active', until: null, badges: [] };

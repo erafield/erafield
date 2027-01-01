@@ -1,6 +1,10 @@
 // The hint is part of the existing self read. An older API rejects the
 // optional field or omits it. Never replay a mutation or infer a staff role.
-export async function getCommunitySelf(request) {
+export async function getCommunitySelf(request, includeBadges = false) {
+  if (includeBadges) {
+    const result = await request({operation:"self", staffSetup:true, badgeCatalog:true});
+    if (result.ok || !["invalid_input","INVALID_BODY","COMMUNITY_INVALID"].includes(result.code)) return result;
+  }
   const reply = await request({operation:"self", staffSetup:true});
   if (!reply.ok && ["invalid_input","INVALID_BODY","COMMUNITY_INVALID"].includes(reply.code)) {
     return request({operation:"self"});

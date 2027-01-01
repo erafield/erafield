@@ -102,3 +102,31 @@ dialog.ef-atlas-account-dialog.ef-notices-dialog {
   .ef-user-awards:empty { display:none; }
   .ef-record-title { display:grid; grid-template-columns:minmax(0,1fr); gap:.25rem; }
 }
+
+.ef-audit .ef-audit-controls {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(10rem,1fr) auto;
+  align-items:end; gap:.75rem; width:100%;
+}
+.ef-audit-controls label { display:grid; gap:.4rem; min-width:0; color:var(--ef-text-secondary); }
+.ef-audit-controls .ef-community-input { min-width:0; min-height:44px; width:100%; box-sizing:border-box; }
+.ef-audit-count { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; color:var(--ef-text-secondary); }
+.ef-audit .ef-audit-entry { padding:1rem 1.15rem; gap:.55rem; border-inline-start-color:var(--ef-accent); }
+.ef-audit-entry header { display:flex; align-items:baseline; gap:.45rem 1rem; flex-wrap:wrap; width:100%; }
+.ef-audit-entry header > * { min-width:0; max-width:100%; }
+.ef-audit-entry .ef-audit-actor { font-weight:700; color:var(--ef-accent); }
+.ef-audit-entry header bdi { color:var(--ef-text); border-inline-start:1px solid var(--ef-border-strong); padding-inline-start:1rem; }
+.ef-audit-entry time { margin-inline-start:auto; font-variant-numeric:tabular-nums; color:var(--ef-text-secondary); font-size:.84rem; }
+.ef-audit-entry .ef-audit-reason { max-width:94ch; }
+.ef-audit-reason strong { color:var(--ef-text-secondary); margin-inline-end:.4rem; font-size:.84rem; }
+.ef-audit-entry details { width:100%; color:var(--ef-text-secondary); font-size:.85rem; }
+.ef-audit .ef-audit-entry summary { width:fit-content; color:inherit; padding:.25rem 0; }
+.ef-audit .ef-audit-entry dl { margin:.6rem 0; }
+.ef-audit .ef-audit-entry dd { font-family:monospace; color:var(--ef-text); user-select:all; }
+@media (max-width:760px) {
+  .ef-audit .ef-audit-controls { grid-template-columns:minmax(0,1fr) auto; }
+  .ef-audit-controls label:first-child { grid-column:1 / -1; }
+  .ef-audit-entry header { flex-direction:column; }
+  .ef-audit-entry time { margin-inline-start:0; }
+  .ef-audit-entry header bdi { border:0; padding:0; }
+  .ef-audit .ef-audit-entry dl { grid-template-columns:minmax(0,1fr); }
+}

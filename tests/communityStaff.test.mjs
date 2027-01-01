@@ -28,6 +28,7 @@ import {registerBrowserWorkshopPresentation,registerNativeWorkshopPresentation} 
 // Session and Workshop responses are synthetic. Do not fetch game assets or services.
 window.fetch=async()=>new Response(null,{status:503});
 const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const catalogue = manage => ({revision:"1",items:[["developer","Developer"],["verified_designer","Verified Designer"],["closed_beta_tester","Closed Beta Tester"]].map(([key,name],i)=>({key,name,color:"#ffffcc",priority:300-i,description:"",retired:false,artId:null,revision:"1",...(manage?{holders:3}:{})}))});
 let me=id(1);
 const target=id(2),otherAdmin=id(3);
 const receipts=[],writes=[],visited=[];
@@ -44,7 +45,8 @@ const workshop={
     if(action.operation!=="community")return {phase:"unavailable"};
     const p=action.payload;
     if(p.operation==="self" && holdSelf)await new Promise(resolve=>{resumeSelf=resolve;});
-    if(p.operation==="self")return record(action,{accountId:me,role:assured?actor:null,...(p.staffSetup?{staffSetup:!!actor&&!assured}:{}),badges:["closed_beta_tester"],
+    if(p.operation==="badgeCatalog")return record(action,catalogue(p.manage));
+    if(p.operation==="self")return record(action,{catalogRevision:"1",accountId:me,role:assured?actor:null,...(p.staffSetup?{staffSetup:!!actor&&!assured}:{}),badges:["closed_beta_tester"],
       displayed:["closed_beta_tester"],badgeRevision:"1",notices:[],sanctions:[]});
     if(p.operation==="notices")return record(action,{items:[],nextId:null});
     if(!actor||!assured)return {phase:"rejected",code:"COMMUNITY_FORBIDDEN"};

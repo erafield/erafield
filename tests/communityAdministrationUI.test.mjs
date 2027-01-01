@@ -29,6 +29,19 @@ const target={kind:"scenario",scenarioId,versionId,title:"North Sea crossings",v
 const record={target,category:"rights",explanation:"Please check the map attribution.",createdAt:"2026-12-29T15:00:00Z"};
 const notice={target,direct:false,createdAt:record.createdAt,rule:"Attribution",reason:"The map credit is missing.",decisionId:id(8)};
 const calls=[],responses=[];
+import {renderBadgeImage} from "./src/Game/GameUI/erafieldBadgeArtwork.js";
+const custom="custom_"+"a".repeat(32);
+const canvas=document.createElement("canvas");
+canvas.width=canvas.height=64;
+const ctx=canvas.getContext("2d");
+ctx.fillStyle="#8fc8df";
+ctx.fillRect(6,6,52,52);
+const art=renderBadgeImage(canvas,{x:.5,y:.5,zoom:1});
+const catalogue = manage => ({revision:"1",items:[
+  ["developer","Developer","#8fefd1"],["verified_designer","Verified Designer","#dfc4ff"],
+  ["closed_beta_tester","Closed Beta Tester","#ffb6a4"],[custom,"Cartographer","#8fc8df"]
+].map(([key,name,color],i)=>({key,name,color,priority:300-i*100,description:"",retired:key===custom,
+  artId:key===custom?id(42):null,revision:"1",...(manage?{holders:3}:{})}))});
 let restricted=false;
 let selfFailures=0,auditFailures=0,role=null,displayed=[],retry=true,revoked=false,stallNext=false,releaseStale;
 const controller={
@@ -42,7 +55,8 @@ const controller={
     if(p.operation==="selectBadges") displayed=p.badges;
     if(p.operation==="queue" && revoked) return {ok:false,code:"COMMUNITY_FORBIDDEN"};
     const values={
-      self:{accountId,role,badges:[badge,"developer","verified_designer"],displayed,badgeRevision:"5",notices:[],sanctions:role ? [] : [
+      badgeCatalog:catalogue(p.manage),badgeArt:{image:art},
+      self:{catalogRevision:"1",accountId,role,badges:[badge,"developer","verified_designer",custom],displayed,badgeRevision:"5",notices:[],sanctions:role ? [] : [
         {eventId:id(16),revision:"8",action:"restrict_publishing",current:true,reason:"Attribution",until:"2027-01-02T00:00:00Z",appealId:null,outcome:null,reviewReason:null}]},
       indicators:{items:p.scenarioIds?[{scenarioId,displayed,staffRole:displayed.length?"moderator":null}]:p.revisionIds?[{revisionId,displayed:[badge],staffRole:null}]:[]},
       editorial:{featuredId:null,featuredUntil:null,verifiedId:null},
@@ -50,7 +64,12 @@ const controller={
       notices:{nextId:null,items:[notice]},appeals:{nextId:null,items:[{...notice,appealId:id(9),explanation:"Map credits are in the appendix."}]},
       directory:{items:[{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:null,badges:["verified_designer"]}],next:null},
       account:{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:restricted?"2099-01-02T00:00:00Z":null,revision:"9",badges:["verified_designer"],badgeRevision:"2"},
-      audit:{items:[]},sanctionQueue:{items:[{appealId:id(13),accountId:id(10),action:"restrict_publishing",
+      audit:{items:role==="administrator"?[
+        {operation:"decide",actorUsername:"Atlas",actorId:accountId,subjectName:"Harbour Map",detailAction:"dismiss",
+          targetId:id(7),requestId:id(56),reason:"Original artwork",createdAt:record.createdAt},
+        {operation:"badgeManage",actorUsername:null,actorId:id(6),subjectName:"Cartographer",detailAction:"create",
+          targetId:null,requestId:id(57),reason:"Community maps",createdAt:record.createdAt}
+      ]:[]},sanctionQueue:{items:[{appealId:id(13),accountId:id(10),action:"restrict_publishing",
         reason:"Attribution",explanation:"Please review",until:"2027-01-02T00:00:00Z"}]},
       report:{reportId:id(7)},appeal:{appealId:id(9)},decide:{decisionId:id(8)},direct:{decisionId:id(8)},
       reviewAppeal:{appealId:p.appealId,outcome:p.outcome}
@@ -161,13 +180,15 @@ async function exercise(){
   await fill("textarea","See the credits");
   await click("Submit appeal");
   await wait(()=>last("appeal")?.decisionId===id(8));
-  check(document.querySelectorAll(".ef-badge-choice input").length===3,"badge options");
+  check(document.querySelectorAll(".ef-badge-choice input").length===4,"badge options");
   for (const kind of ["closed_beta_tester","verified_designer","developer"]){
     document.querySelector('.ef-badge-choice[data-badge="'+kind+'"] input').click();
     await wait(()=>document.querySelector('.ef-com-marker[data-badge="'+kind+'"] svg'));
   }
+  document.querySelector(".ef-badge-choice[data-badge="+custom+"] input").click();
+  await wait(()=>document.querySelector(".ef-com-marker[data-badge="+custom+"] img")?.naturalWidth===64);
   await click("Save display choice");
-  await wait(()=>last("selectBadges")?.badges.join()==="developer,verified_designer,closed_beta_tester");
+  await wait(()=>last("selectBadges")?.badges.join()==="developer,verified_designer,closed_beta_tester,"+custom);
   role="moderator";
   await click("Refresh account");
   await wait(()=>!document.querySelector(".ef-notices-dialog"));
@@ -222,6 +243,7 @@ async function exercise(){
   check(document.querySelector(".ef-user-row")===rowBefore && document.querySelector("input").value==="Riv"
     && calls.filter(p=>p.operation==="directory").length===reads,"targeted refresh preserves list and query");
   const finishAudit=await holdAccountCheck();
+  check(!button("Badges"),"moderator cannot open badge management");
   await click("Activity log");
   check(!last("audit")&&!document.body.innerText.includes("Workshop is busy"),"audit waits for account check");
   finishAudit();
@@ -232,7 +254,9 @@ async function exercise(){
   await wait(()=>calls.filter(p=>p.operation==="audit").length===3&&document.body.innerText.includes("No entries on this page."));
   check(!document.body.innerText.includes("Workshop is busy"),"transient busy recovers with a single read retry");
   await click("Discover");
-  await wait(()=>document.querySelectorAll(".ef-com-marker").length===4);
+  await wait(()=>document.querySelectorAll(".ef-com-marker").length===5);
+  await wait(()=>document.querySelector(".ef-com-marker[data-badge="+custom+"] img")?.naturalWidth===64);
+  check(calls.filter(p=>p.operation==="badgeArt").length===1,"artwork reuses the same immutable image");
   check(document.querySelectorAll(".ef-com-marker[data-staff]").length===1,"staff and cosmetics kept separate");
   check(!document.querySelector("#own .ef-editorial-actions")&&document.querySelector("#other .ef-editorial-actions"),"moderator cannot curate own scenario");
   check(document.querySelector("[data-staff]").textContent==="Moderator","server indicator");
@@ -293,6 +317,20 @@ async function exercise(){
     check(calls.filter(p=>p.operation===op).length===1,"one explicit write per confirmation");
   }
   await click("Staff");
+  await click("Activity log");
+  await wait(()=>document.querySelectorAll(".ef-audit-entry").length===2);
+  const auditCount=calls.filter(p=>p.operation==="audit").length;
+  const entry=document.querySelector(".ef-audit-entry");
+  check(entry.innerText.includes("Atlas")&&entry.innerText.includes("Harbour Map")&&entry.innerText.includes("Report dismissed"),"descriptive activity");
+  check(!entry.innerText.includes(id(56)),"technical IDs collapsed");
+  entry.querySelector("summary").click();
+  check(entry.innerText.includes(id(56))&&entry.innerText.includes("Report ID"),"labeled request and report");
+  await fill(".ef-audit input","atlas artwork");
+  await wait(()=>document.querySelectorAll(".ef-audit-entry").length===1);
+  check(calls.filter(p=>p.operation==="audit").length===auditCount,"activity search is local");
+  await click("Clear filters");
+  await click("Badges");
+  await wait(()=>document.querySelector(".ef-bm")&&last("badgeCatalog").manage);
   await click("Accounts");
   await fill("input","RiVeR");
   await click("Search");
@@ -406,7 +444,7 @@ async function fixture() {
         "export const getWorkshopAccountScope=c=>c,getNativeWorkshopPresentation=c=>c;"}));
     }}]});
   const get=ext=>bundle.outputFiles.find(f=>f.path.endsWith(ext)).text;
-  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \x27none\x27;script-src \x27unsafe-inline\x27;style-src \x27unsafe-inline\x27;font-src data:">'+
+  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \x27none\x27;script-src \x27unsafe-inline\x27;style-src \x27unsafe-inline\x27;font-src data:;img-src data:">'+
     '<style>'+get(".css")+'body{background:var(--ef-bg);color:var(--ef-text);font-family:var(--ef-font-ui);padding:2vw}</style>'+
     '<main class="ef-community" data-shell-hosted data-atlas-landing></main><script>'+get(".js")+'</script>';
 }
@@ -437,6 +475,8 @@ for(const width of [1100,390])test("players, staff, retry, appeal and cosmetic c
     const operations=new Set(records.map(({p})=>p.operation));
     for (const op of ["editorial","feature","verify"]) assert.ok(operations.has(op),op);
     assert.ok(operations.has("directory"));
-    assert.equal(operations.size,22);
+    assert.ok(operations.has("badgeCatalog"));
+    assert.ok(operations.has("badgeArt"));
+    assert.equal(operations.size,24);
   } finally {rmSync(dir,{recursive:true,force:true,maxRetries:3});}
 });

@@ -7,6 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile,readdir} from 'node:fs/promises';
 import {randomUUID as uuid} from 'node:crypto';
 import {communityMigration} from '../deploy/prepareCommunityAdministration.mjs';
+import {actionInput,actionProjection} from '../api/workshopLifecycleContract.mjs';
 
 const read=file=>readFile(new URL(file,import.meta.url),'utf8');
 const issuer='https://dojiwnpjggufhpimpzmz.supabase.co/auth/v1';
@@ -765,6 +766,227 @@ test('direct moderation of an ordinary scenario, private appeal and independent 
  checkLabels(rows[2],'PlayerQA','OwnerQA');
  assert.ok(rows.every(x=>x.category==='scenario'));
  assert.ok(!JSON.stringify(rows).includes(privateText));
+});
+
+test('administrator badge manager preserves historical identities, opt-in reads and private decision labels',async t=>{
+ await transactionTest(t,1);
+ const migration=await read('../database/access/community_badge_manager.sql');
+ const discord=await read('../database/access/community_discord_badge_manager.sql');
+ await assert.rejects(db.exec(migration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ // Before the fixed three-key catalogue, an award had no explicit badge key.
+ await badge('award',1,['closed_beta_tester']);
+ await beforeReasons();
+ await db.exec(await read('../database/access/community_directory.sql'));
+ await db.exec(await read('../database/access/community_staff_setup.sql'));
+ for(const step of [reasonsMigration,reportsMigration,commentsMigration,redactIdsMigration])await db.exec(step);
+ const existing=await getFeed();
+ for(const step of [migration,discord]){
+  await db.exec(step);
+  await assert.rejects(db.exec(step),/predecessor/);
+  await db.exec('ROLLBACK;');
+ }
+ assert.deepEqual(await getFeed(),existing);
+ const query=async(payload,actor=admin,assured=true)=>{
+  const result=await actAs(owner,()=>value(
+   'SELECT erafield_private.community_dispatch(account_id,governance_revision,$2,true,$3) FROM erafield_private.accounts WHERE account_id=$1',
+   [actor.accountId,assured,payload]));
+  // Exercise the same strict request/response contract as the desktop API.
+  return actionProjection(result,actionInput({operation:'community',payload}));
+ };
+ const catalog=(manage=true)=>query({operation:'badgeCatalog',manage});
+ const self=(badgeCatalog=true)=>query({operation:'self',...(badgeCatalog?{badgeCatalog}:{})},alice,false);
+ const holders=(badge,queryText='',after=null)=>query({operation:'badgeHolders',badge,query:queryText,after});
+ const history=(badge,afterId=null)=>query({operation:'badgeHistory',badge,afterId});
+ const initial=await catalog();
+ // Exercise the real session-bound entry as well as the private dispatcher.
+ const session=uuid(),factor=uuid();
+ const revision=await actAs(owner,()=>value('SELECT governance_revision::text FROM erafield_private.accounts WHERE account_id=$1',[admin.accountId]));
+ const sessionCatalog=aal2=>actAs('erafield_community_login',()=>value(
+  'SELECT erafield_community_bridge.perform_action($1,$2,$3,$4,$5,$6,$7,$8)',
+  [issuer,admin.subject,session,admin.accountId,revision,aal2,Math.floor(Date.now()/1000)+300,{operation:'badgeCatalog',manage:true}]));
+ await actAs('qa_bootstrap',async()=>{
+  await run("INSERT INTO auth.sessions(id,user_id,aal,created_at,refresh_token_counter) VALUES($1,$2,'aal1',now()-interval '1 minute',0)",[session,admin.subject]);
+  await run("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'password')",[session]);
+ });
+ await assert.rejects(sessionCatalog(false),/COMMUNITY_FORBIDDEN/);
+ await assert.rejects(sessionCatalog(true),/SESSION_INVALID/);
+ await actAs('qa_bootstrap',async()=>{
+  await run("INSERT INTO auth.mfa_factors(id,user_id,status,factor_type) VALUES($1,$2,'verified','totp')",[factor,admin.subject]);
+  await run("UPDATE auth.sessions SET aal='aal2',factor_id=$1 WHERE id=$2",[factor,session]);
+  await run("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'mfa/totp')",[session]);
+ });
+ assert.deepEqual(await sessionCatalog(true),initial);
+ assert.deepEqual(initial.items.map(x=>[x.key,x.holders]),[['developer',0],['verified_designer',0],['closed_beta_tester',1]]);
+ assert.ok((await catalog(false)).items.every(x=>!('holders' in x)));
+ assert.equal((await history('closed_beta_tester')).items[0].action,'award');
+ assert.equal((await holders('closed_beta_tester')).items[0].username,'PlayerQA');
+ assert.equal((await self()).catalogRevision,initial.revision);
+ assert.equal((await self(false)).catalogRevision,undefined);
+ const image='iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAJ0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAIB3A0BAAAGP8slRAAAAAElFTkSuQmCC';
+ const reason='For the playtest.';
+ const fields={name:'Playtester',description:'Joined the playtest.',color:'#1597aa',priority:999,image};
+ const create={operation:'badgeManage',action:'create',badge:null,revision:'0',...fields,reason,requestId:uuid()};
+ for(const payload of [create,{operation:'badgeCatalog',manage:true},{operation:'badgeHolders',badge:'developer',query:'',after:null},
+    {operation:'badgeHistory',badge:'developer',afterId:null},
+    {operation:'badgeBatch',badge:'developer',action:'award',accountIds:[alice.accountId],revision:'1',requestId:uuid(),reason}]){
+  await assert.rejects(query(payload,mod),/ADMIN_REQUIRED/);
+  await assert.rejects(query(payload,alice),/STAFF_REQUIRED/);
+  await assert.rejects(query(payload,admin,false),/COMMUNITY_FORBIDDEN/);
+ }
+ assert.equal((await query({operation:'badgeCatalog',manage:false},alice,false)).items[0].holders,undefined);
+ await assert.rejects(query({operation:'badgeCatalog',manage:'true'},alice,false),/COMMUNITY_INVALID/);
+ for(const role of ['authenticated','service_role',login,'erafield_community_login']){
+  assert.equal(await value("SELECT has_function_privilege($1,'erafield_private.community_badge_manage(uuid,jsonb)','EXECUTE')",[role]),false);
+  assert.equal(await value("SELECT has_table_privilege($1,'erafield_private.community_badges','SELECT,INSERT,UPDATE,DELETE')",[role]),false);
+ }
+ for(const change of [{name:'aDMInistrator'},{name:'MoDe rator'},{name:'developer'},{image:null},{image:'a'.repeat(12292)},
+   {image:'a'.repeat(88)},{image:image.replace('AEAAA','AFAAA')},{reason:'a'.repeat(501)},{reason:' '},{priority:1000}]){
+  await assert.rejects(query({...create,...change}),{code:'23514'});
+ }
+ const receipt=await query(create);
+ assert.deepEqual(await query(create),receipt);
+ await assert.rejects(query({...create,name:'Something else'}),/IDEMPOTENCY_CONFLICT/);
+ await assert.rejects(query({...create,requestId:uuid(),accountId:reader.accountId}),/COMMUNITY_INVALID/);
+ const item=(await catalog()).items[0];
+ const key=item.key;
+ assert.match(key,/^custom_[0-9a-f]{32}$/);
+ assert.deepEqual(await query({operation:'badgeArt',artId:item.artId},alice,false),{image});
+ assert.equal((await history(key)).items[0].eventId,receipt.eventId);
+ assert.equal((await history(key)).items[0].actorUsername,'OwnerQA');
+ const change=(action,revision='1',extra={})=>query({operation:'badgeManage',action,badge:key,revision,reason,requestId:uuid(),...extra});
+ const batch=(action,targets,revision='1')=>({operation:'badgeBatch',badge:key,action,
+  accountIds:targets.map(a=>a.accountId),revision,requestId:uuid(),reason});
+ const grant=batch('award',[alice,reader]);
+ await assert.rejects(change('delete'),/INVALID_BADGE_ACTION/);
+ await assert.rejects(query(batch('award',[alice,alice])),/INVALID_BADGE_TARGET/);
+ await assert.rejects(query(batch('award',[alice,admin])),/INVALID_BADGE_TARGET/);
+ await assert.rejects(query(batch('award',[alice],'0')),/STALE_BADGE_TARGET/);
+ await assert.rejects(query(batch('award',[])),/COMMUNITY_INVALID/);
+ await assert.rejects(query(batch('award',Array(26).fill(alice))),/COMMUNITY_INVALID/);
+ const awarded=await query(grant);
+ assert.deepEqual(await query(grant),awarded);
+ assert.equal((await holders(key)).items.length,2);
+ const select=(revision,badges,modern=true)=>query({operation:'selectBadges',requestId:uuid(),revision,badges,
+  ...(modern?{badgeCatalog:true}:{})},alice,false);
+ await assert.rejects(select('1',[key]),/STALE_BADGE_TARGET/);
+ await assert.rejects(select('2',['administrator']),/BADGE_NOT_EARNED/);
+ await assert.rejects(select('2',[key,key]),/BADGE_NOT_EARNED/);
+ await assert.rejects(select('2',[key],false),/BADGE_NOT_EARNED/);
+ await assert.rejects(query(batch('revoke',[reader,mod])),/INVALID_BADGE_ACTION/);
+ assert.equal((await holders(key,'noconn')).items.length,1);
+ assert.equal((await holders(key,alice.accountId)).items.length,1);
+ await select('2',[key]);
+ assert.deepEqual((await self()).displayed,[key]);
+ assert.deepEqual((await self(false)).displayed,[]);
+ assert.deepEqual((await profile(alice)).badgeNames,{[key]:fields.name});
+ await select('3',['closed_beta_tester'],false);
+ assert.deepEqual((await self()).displayed,['closed_beta_tester',key]);
+ const visible=async(operation,extra,v2=true)=>query({operation,...extra,...(v2?{badgeCatalog:true}:{})});
+ for(const v2 of [false,true]){
+  const expected=v2?['closed_beta_tester',key]:['closed_beta_tester'];
+  assert.deepEqual((await visible('directory',{query:'play',after:null},v2)).items[0].badges,expected);
+  assert.deepEqual((await visible('account',{accountId:alice.accountId},v2)).badges,expected);
+  assert.deepEqual((await visible('indicators',{accountIds:[alice.accountId]},v2)).items[0].displayed,expected);
+ }
+ assert.equal((await profile(alice)).qaTester,true);
+ await change('edit','1',{...fields,name:'Past Playtester',image:null});
+ await change('retire','2');
+ assert.equal((await catalog()).items[0].artId,item.artId);
+ await assert.rejects(change('restore','2'),/STALE_BADGE_TARGET/);
+ await assert.rejects(query(batch('award',[mod],'3')),/INVALID_BADGE_TARGET/);
+ assert.deepEqual((await self()).displayed,['closed_beta_tester',key]);
+ await select('4',[key,'closed_beta_tester']);
+ await change('restore','3');
+ await change('retire','4');
+ await query(batch('revoke',[reader],'5'));
+ await change('delete','5');
+ assert.deepEqual((await self()).displayed,['closed_beta_tester']);
+ assert.deepEqual((await profile(alice)).displayed,['closed_beta_tester']);
+ assert.deepEqual((await history(key)).items.map(x=>x.action),
+  ['delete','revoke','retire','restore','retire','edit','award','award','create']);
+ await assert.rejects(query({operation:'badgeArt',artId:item.artId},alice),/INVALID_BADGE_TARGET/);
+ await assert.rejects(query(batch('award',[reader],'5')),/INVALID_BADGE_TARGET/);
+ await assert.rejects(holders(key),/INVALID_BADGE_TARGET/);
+ await assert.rejects(select('5',[key]),/BADGE_NOT_EARNED/);
+ await assert.rejects(actAs(owner,()=>run('DELETE FROM erafield_private.community_badge_changes')),{code:'23514'});
+ const labelled=(await visible('audit',{})).items;
+ assert.ok(labelled.every(x=>x.actorUsername==='OwnerQA' && x.reason===reason));
+ assert.deepEqual(labelled.map(x=>[x.operation,x.detailAction,x.subjectName]),[
+  ['badgeManage','delete','Past Playtester'],['badgeBatch','revoke','Past Playtester'],['badgeManage','retire','Past Playtester'],
+  ['badgeManage','restore','Past Playtester'],['badgeManage','retire','Past Playtester'],['badgeManage','edit','Past Playtester'],
+  ['badgeBatch','award','Playtester'],['badgeManage','create','Playtester']]);
+ assert.equal((await visible('audit',{},false)).items.length,0);
+ const entries=await getFeed(existing.at(-1).id);
+ assert.deepEqual(entries.map(row=>row.type),['badge_create','badge_award','badge_award','badge_edit','badge_retire',
+  'badge_restore','badge_retire','badge_revoke','badge_delete']);
+ assert.equal(entries[0].badgeName,fields.name);
+ assert.equal(entries[1].badgeName,fields.name);
+ assert.equal(entries.at(-1).badgeName,'Past Playtester');
+ assert.ok(entries.every(e=>e.category==='account' && e.actorUsername==='OwnerQA' && e.decisionReason===reason));
+ assert.equal(entries[0].targetUsername,undefined);
+ assert.equal(entries[1].targetUsername,'PlayerQA');
+ assert.ok(!JSON.stringify(entries).includes(image));
+
+ // The same protected membership path handles individual account changes
+ // and batches. History still resolves after a retired key is removed.
+ const solo=(action,revision)=>query({operation:'badge',badge:'developer',action,
+  accountId:alice.accountId,revision,reason,requestId:uuid()});
+ await solo('award','5');
+ await assert.rejects(solo('revoke','5'),/STALE_BADGE_TARGET/);
+ await solo('revoke','6');
+ const recent=(await visible('audit',{})).items[0];
+ assert.equal(recent.detailAction,'revoke');
+ assert.equal(recent.subjectName,'PlayerQA');
+ assert.equal((await visible('audit',{},false)).items[0].detailAction,undefined);
+ await change('retire','1',{badge:'developer'});
+ await assert.rejects(change('delete','2',{badge:'developer'}),/INVALID_BADGE_ACTION/);
+ await change('restore','2',{badge:'developer'});
+ await change('edit','3',{...fields,badge:'developer',name:'Developer',image:null});
+
+ // Cursor order is stable, and the second page is scoped to the same badge.
+ const players=(await actAs(owner,()=>run("INSERT INTO erafield_private.accounts(username) SELECT 'Member_'||n FROM generate_series(101,126) n RETURNING account_id"))).rows
+  .map(({account_id:accountId})=>({accountId}));
+ const award=group=>query({...batch('award',group),badge:'verified_designer'});
+ await award(players.slice(0,25));
+ await award(players.slice(25));
+ const first=await holders('verified_designer','member_');
+ assert.equal(first.items.length,25);
+ assert.equal(first.next,'member_125');
+ const last=await holders('verified_designer','member_',first.next);
+ assert.deepEqual(last,{items:[{...players.at(-1),username:'Member_126',status:'active'}],next:null});
+ const h=await history('verified_designer'),rest=await history('verified_designer',h.next);
+ assert.equal(h.items.length,25);
+ assert.equal(h.next,h.items.at(-1).eventId);
+ assert.equal(rest.items.length,1);
+ assert.equal(rest.next,null);
+ assert.equal(new Set([...h.items,...rest.items].map(x=>x.eventId)).size,26);
+ await assert.rejects(history('developer',h.next),/COMMUNITY_INVALID/);
+ await actAs(owner,()=>run("UPDATE erafield_private.accounts SET status='banned' WHERE account_id=$1",[players.at(-1).accountId]));
+ assert.equal((await holders('verified_designer','member_126')).items[0].status,'banned');
+ await assert.rejects(query({...batch('revoke',players.slice(-1)),badge:'verified_designer'}),/INVALID_BADGE_TARGET/);
+
+ // Audit details come from public title snapshots and decision ledgers.
+ const {scenario,version}=await ordinaryFixture();
+ const target={kind:'scenario',scenarioId:scenario,versionId:version};
+ await query({operation:'verify',target,expectedId:null,reason,requestId:uuid()},mod);
+ const report=await query({operation:'report',target,category:'metadata',explanation:privateText,requestId:uuid()},reader);
+ await query({operation:'decide',reportId:report.reportId,outcome:'dismiss',rule:'Rule 1',reason,requestId:uuid()},mod);
+ const decisions=(await visible('audit',{})).items.slice(0,2);
+ assert.deepEqual(decisions.map(x=>[x.operation,x.detailAction,x.subjectName,x.actorUsername]),
+  [['decide','dismiss','Fixture','StaffQA'],['verify','verify','Fixture','StaffQA']]);
+ for(const token of [reader.accountId,'NoConnection',privateText])assert.ok(!JSON.stringify(decisions).includes(token));
+
+ for(let i=0;i<29;i++)await query({...create,name:'Playtester '+i,requestId:uuid()});
+ // Replacing an image invalidates its immutable cache key and stale edits.
+ const candidate=(await catalog()).items.find(b=>b.name==='Playtester 0');
+ await change('edit','1',{...fields,name:'Renamed Playtester',badge:candidate.key});
+ const replaced=(await catalog()).items.find(b=>b.key===candidate.key);
+ assert.notEqual(replaced.artId,candidate.artId);
+ await assert.rejects(query({operation:'badgeArt',artId:candidate.artId},alice),/INVALID_BADGE_TARGET/);
+ await assert.rejects(change('edit','1',{...fields,badge:candidate.key}),/STALE_BADGE_TARGET/);
+ assert.equal((await catalog(false)).items.length,32);
+ await assert.rejects(query({...create,name:'Extra badge',requestId:uuid()}),/INVALID_BADGE_ACTION/);
 });
 
 test('each cosmetic badge is logged by name and only Closed Beta Tester affects role sync',async t=>{

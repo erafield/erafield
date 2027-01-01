@@ -9,8 +9,8 @@ import {defaultCustomStatSheetDefinition} from "../../runtime/statIndexDefinitio
 import {seedScenarioStatBaselines} from "../../runtime/scenarioStatBaselines.js";
 import {peopleFor} from "../../runtime/militaryPower.js";
 import {scenarioMilitaryRoster,withMilitaryRatings} from "./scenarioMilitary.js";
-import {militaryEntryId} from "./designerMilitaryDraft.js";
-import {militaryGenerationInput,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,militaryGenerationTargets,nextStagedMilitaryRequest,recordMilitaryBatch,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply,runMilitaryAssessment,saveMilitaryCheckpoint,readMilitaryCheckpoint,clearMilitaryCheckpoint} from "./militaryGeneration.js";
+import {militaryEntryId,militaryProfileBaseline,militaryProfileDraft,militaryProfilePatch} from "./designerMilitaryDraft.js";
+import {militaryGenerationInput,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,militaryGenerationTargets,nextStagedMilitaryRequest,recordMilitaryBatch,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply,planMilitaryRatingsReset,runMilitaryAssessment,saveMilitaryCheckpoint,readMilitaryCheckpoint,clearMilitaryCheckpoint} from "./militaryGeneration.js";
 const definition=defaultCustomStatSheetDefinition();
 const full={quality:70,technology:65,land:75,sea:0,air:55,spending:60,manpowerShare:10,cavalryShare:.2,siegeShare:.1};
 const base=()=>({scenario:{id:"scenario-qa"},data:{game:{gameDate:"2026-01-01"},world:{
@@ -205,4 +205,99 @@ test("STATS8-010 native readiness binding controls missing work, completeness an
  assert.equal(patch.polityOverrides.C.military.readiness,0);
  assert.equal(d.data.world.polityOverrides.A.military.readiness,undefined);
  assert.ok(!validMilitaryCheckpoint(cp,militaryGenerationInput(d,null)));
+});
+
+test("full reassessment retries missing national readiness without spending more calls automatically",async()=>{
+ const d=base();
+ d.data.world.polityOverrides.A.military.readiness=0;
+ const input=militaryGenerationInput(d,null);
+ const persist=()=>{};
+ let cp=await runMilitaryAssessment(newMilitaryCheckpoint(input,"all"),{budget:5,persist,rate:opts=>{
+  assert.equal(opts.reassess,true);
+  return rateMilitaryBatch(opts,{call:async(sys)=>{
+   assert.match(sys,/Reassess military readiness/);
+   return JSON.stringify({polities:opts.polities.map(({name})=>({polity:name,population:300,military:full}))});
+  }});
+ }});
+ assert.equal(cp.calls,1);
+ assert.deepEqual(militaryReview(cp).filter(r=>!r.complete).map(r=>r.row.name),["A"]);
+ assert.equal(nextStagedMilitaryRequest(cp),null);
+ assert.equal(planMilitaryAssessmentApply(d,null,cp).worldPatch.polityOverrides.A.military.readiness,0);
+ cp=selectMilitaryProposal(cp,idOf(input,"A"),"quality",false);
+ cp=await runMilitaryAssessment(retryMilitaryIncomplete(cp),{budget:1,persist,rate:async opts=>{
+  assert.deepEqual(opts.polities.map(r=>r.name),["A"]);
+  return [{name:"A",military:{readiness:76}}];
+ }});
+ assert.equal(militaryReviewSummary(militaryReview(cp)).incomplete,0);
+ const updated=planMilitaryAssessmentApply(d,null,cp).worldPatch.polityOverrides.A.military;
+ assert.equal(updated.readiness,76);assert.equal(updated.quality,80);
+});
+
+test("clearing country ratings is scoped to the roster, removes both layers and rejects stale inputs",()=>{
+ const d=base(),w=d.data.world;
+ Object.assign(w.polityOverrides.A.military,{readiness:0,menPerCounter:1250});
+ w.countryStats={A:{military:{land:1,readiness:0,weariness:8,extra:3},population:{total:6000}},g:{military:{land:12}},Ghost:{military:full}};
+ w.warSettings={militaryModifiers:[{name:"Training"}]};
+ const before=structuredClone(w),input=militaryGenerationInput(d,null);
+ const plan=planMilitaryRatingsReset(d,null,input);
+ assert.equal(plan.count,3);assert.deepEqual(w,before);
+ assert.deepEqual(Object.keys(plan.worldPatch).sort(),["countryStats","polityOverrides"]);
+ const after={...w,...plan.worldPatch},expected=structuredClone(before);
+ expected.polityOverrides.A.military={weariness:4,muster:[[.5,14],[1,75]],extension:{keep:true},menPerCounter:1250};
+ delete expected.polityOverrides.B.military;
+ delete expected.polityOverrides.C.military;
+ expected.countryStats.A.military={weariness:8,extra:3};
+ assert.deepEqual(after,expected);
+ assert.equal(militaryGenerationInput({...d,data:{...d.data,world:after}},null).roster.filter(row=>!row.group&&row.military?.land!=null).length,0);
+ w.countryStats.A.military.land=48;
+ assert.ok(planMilitaryRatingsReset(d,null,input).error);
+});
+
+test("roster editing and generation respect sheet values, existing zeroes and rejected changes",()=>{
+ const d=base(),w=d.data.world;
+ w.polityOverrides.A.aliases=["Former A"];
+ w.countryStats={"Former A":{military:{land:11,sea:0,readiness:65}},B:{military:{land:0}}};
+ const input=militaryGenerationInput(d,null),a=byName(input,"A");
+ assert.equal(a.military.land,11);
+ const baseline=militaryProfileBaseline(w,a),draft=militaryProfileDraft(baseline);
+ assert.equal(draft.land,"11");draft.land="";draft.readiness="0";
+ const edit=militaryProfilePatch(w,a,baseline,draft).worldPatch;
+ assert.equal(edit.polityOverrides.A.military.land,undefined);
+ assert.equal(edit.polityOverrides.A.military.readiness,0);
+ assert.deepEqual(edit.countryStats["Former A"].military,{sea:0});
+ const missing=applyBatch(newMilitaryCheckpoint(input,"missing"),[{name:"B",military:full}]);
+ assert.ok(!Object.hasOwn(militaryReview(missing).find(r=>r.row.name==="B").changes,"land"));
+ let cp=applyBatch(newMilitaryCheckpoint(input,"all"),[{name:"A",military:{land:88,sea:60,readiness:0}}]);
+ cp=selectMilitaryProposal(cp,idOf(input,"A"),"sea",false);
+ const patch=planMilitaryAssessmentApply(d,null,cp).worldPatch;
+ assert.deepEqual(patch.countryStats["Former A"].military,{sea:0});
+ assert.equal(patch.polityOverrides.A.military.land,88);
+ assert.equal(patch.polityOverrides.A.military.readiness,0);
+ w.countryStats["Former A"].military.land=99;
+ assert.ok(militaryProfilePatch(w,a,baseline,draft).error);
+ assert.ok(planMilitaryAssessmentApply(d,null,cp).error);
+});
+
+test("fresh campaigns use approved ratings even when the scenario contains an older military sheet",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-military-sheets-")),oldDir=process.env.OH_DATA_DIR;
+ process.env.OH_DATA_DIR=dir;
+ t.after(()=>{if(oldDir===undefined)delete process.env.OH_DATA_DIR;else process.env.OH_DATA_DIR=oldDir;fs.rmSync(dir,{recursive:true,force:true});});
+ const store=await import("../../../server/libraryStore.js");
+ const id=store.createScenario({name:"Military ratings",setActive:false,freshGeneratedWorld:true}).scenario.id;
+ store.updateScenario(id,{world:{ownerSchema:4,customRegions:true,ownerCodes:["Belize"],polityOverrides:{Belize:{name:"Belize",population:10000,military:{...full,land:35,readiness:55}}},countryStats:{Belize:{military:{land:18,sea:23,readiness:21}}}}});
+ const start=name=>store.createGame({scenarioId:id,name}).game.id;
+ const read=game=>militaryLookup(store.getGameDetails(game).data.world)("Belize");
+ const old=start("Existing"),d=store.getScenarioDetails(id),input=militaryGenerationInput(d,null);
+ assert.equal(input.roster[0].military.land,18);
+ const revised={...full,land:77,sea:0,readiness:0};
+ const cp=applyBatch(newMilitaryCheckpoint(input,"all"),[{name:"Belize",military:revised}]);
+ const {worldPatch}=planMilitaryAssessmentApply(d,null,cp);
+ store.updateScenario(id,{worldPatch});
+ const fresh=start("Reassessed"),saved=store.getScenarioDetails(id);
+ assert.deepEqual(read(fresh),revised);
+ assert.deepEqual(militaryGenerationInput(saved,null).roster[0].military,revised);
+ const reset=planMilitaryRatingsReset(saved,null,militaryGenerationInput(saved,null));
+ store.updateScenario(id,{worldPatch:reset.worldPatch});
+ assert.equal(read(start("Cleared")),null);
+ assert.deepEqual(read(fresh),revised);assert.equal(read(old).land,18);
 });

@@ -19,7 +19,7 @@
 //
 // Pure, and loads in plain Node: who to ask of next, and what an answer writes.
 
-import { collectScenarioPoliticalPolities } from "../../runtime/scenarioPolities.js";
+import { collectScenarioPoliticalPolities, createScenarioPolityResolver } from "../../runtime/scenarioPolities.js";
 import { normalizeCountryStatSheet } from "../../runtime/countryStats.js";
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { POPULATION_FIGURE_MOST, populationFigureOf } from "../../runtime/populationFigure.js";
@@ -44,10 +44,50 @@ export function scenarioMilitaryPopulation(world,key,group=false){
  return {population:legacyPopulation,populationSource:legacyPopulation?(group?"group":"legacy"):"missing",legacyPopulation,populationConflict:false};
 }
 
+// Scenarios built from a campaign may carry military figures in the stats
+// sheets. Those win field by field when a new game starts (militaryLookup).
+// Resolve only sheets belonging to roster countries. A sheet on its own
+// never creates a country, and groups have their own records.
+export function scenarioMilitarySheets(world) {
+  const resolve = createScenarioPolityResolver(world);
+  const sheets = new Map();
+  for (const [raw, sheet] of Object.entries(world?.countryStats ?? {})) {
+    if (!isRecord(sheet?.military)) continue;
+    const key = resolve(raw);
+    if (!key) continue;
+    if (!sheets.has(key)) sheets.set(key, []);
+    sheets.get(key).push(raw);
+  }
+  return sheets;
+}
+
+export function scenarioMilitaryProfile(world, entry, sheets = scenarioMilitarySheets(world)) {
+  if (entry.group) return world.groups?.[entry.key]?.military ?? null;
+  let military = world.polityOverrides?.[entry.key]?.military ?? null;
+  for (const key of sheets.get(entry.key) ?? []) {
+    const figures = normalizeMilitaryStats(world.countryStats[key].military);
+    if (figures) military = { ...military, ...figures };
+  }
+  return military;
+}
+
+// Keep edited values in the scenario profile. Remove only the fields that
+// would shadow those edits on launch. Copy each touched ledger just once.
+export function clearScenarioMilitaryFields(world, patch, scope, key, fields) {
+  const current = (patch[scope] ?? world[scope])?.[key];
+  if (!isRecord(current?.military) || !fields.some(field => Object.hasOwn(current.military, field))) return;
+  const next = { ...current, military: { ...current.military } };
+  for (const field of fields) delete next.military[field];
+  if (!Object.keys(next.military).length) delete next.military;
+  patch[scope] ??= { ...world[scope] };
+  patch[scope][key] = next;
+}
+
 // Every country and group of a scenario: [{ key, name, group, population, military, note }], the countries first,
 // each name once.
 export const scenarioMilitaryRoster = (world = {}) => {
   const overrides = isRecord(world?.polityOverrides) ? world.polityOverrides : {};
+  const sheets = scenarioMilitarySheets(world);
   const seen = new Set();
   const out = [];
   for (const entry of collectScenarioPoliticalPolities(world)) {
@@ -56,7 +96,8 @@ export const scenarioMilitaryRoster = (world = {}) => {
     const name = clean(record.name) || entry.polityKey;
     if (!name || seen.has(fold(name))) continue;
     seen.add(fold(name));
-    out.push({ key: entry.polityKey, name, group: false, ...scenarioMilitaryPopulation(world,entry.polityKey), military: normalizeMilitaryStats(record.military), note: clean(record.note) });
+    const profile = scenarioMilitaryProfile(world, { key: entry.polityKey }, sheets);
+    out.push({ key: entry.polityKey, name, group: false, ...scenarioMilitaryPopulation(world,entry.polityKey), military: normalizeMilitaryStats(profile), note: clean(record.note) });
   }
   for (const [key, record] of Object.entries(isRecord(world?.groups) ? world.groups : {})) {
     const name = clean(record?.name) || key;
@@ -97,6 +138,7 @@ export const withMilitaryRatings = (world = {}, roster = [], ratings = [], { aga
   const byName = new Map(roster.map((entry) => [fold(entry.name), entry]));
   const polities = { ...(isRecord(world?.polityOverrides) ? world.polityOverrides : {}) };
   const groups = { ...(isRecord(world?.groups) ? world.groups : {}) };
+  const sheets = scenarioMilitarySheets(world), patch = {};
   let baselines=world.startingStatBaselines;
   const written = [];
   for (const rating of Array.isArray(ratings) ? ratings : []) {
@@ -104,10 +146,15 @@ export const withMilitaryRatings = (world = {}, roster = [], ratings = [], { aga
     if (!entry || written.includes(entry.key)) continue;
     const store = entry.group ? groups : polities;
     const record = isRecord(store[entry.key]) ? { ...store[entry.key] } : { name: entry.name };
-    const had = normalizeMilitaryStats(record.military) ?? {};
+    const had = normalizeMilitaryStats(scenarioMilitaryProfile(world, entry, sheets)) ?? {};
     const rated = rating.military ?? {};
-    const military = normalizeMilitaryStats(again ? { ...had, ...rated } : { ...rated, ...had });
-    if (military) record.military = military;
+    const changes = Object.entries(normalizeMilitaryStats(rated) ?? {}).filter(([field]) => again || had[field] == null);
+    if (changes.length) {
+      record.military = { ...record.military, ...Object.fromEntries(changes) };
+      if (!entry.group) for (const key of sheets.get(entry.key) ?? []) {
+        clearScenarioMilitaryFields(world, patch, "countryStats", key, changes.map(([field]) => field));
+      }
+    }
     if (scenarioMilitaryPopulation(world,entry.key,entry.group).populationSource==="missing" && Number.isSafeInteger(rating.population) && rating.population>=1 && rating.population<=POPULATION_FIGURE_MOST) {
       if(entry.group)record.population=rating.population;
       else {
@@ -119,7 +166,7 @@ export const withMilitaryRatings = (world = {}, roster = [], ratings = [], { aga
     written.push(entry.key);
   }
   return {
-    world: { ...world, ...(baselines===undefined?{}:{startingStatBaselines:baselines}), polityOverrides: polities, ...(isRecord(world?.groups) || Object.keys(groups).length > 0 ? { groups } : {}) },
+    world: { ...world, ...patch, ...(baselines===undefined?{}:{startingStatBaselines:baselines}), polityOverrides: polities, ...(isRecord(world?.groups) || Object.keys(groups).length > 0 ? { groups } : {}) },
     written,
   };
 };

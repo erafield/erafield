@@ -82,16 +82,19 @@ test("native selection, changes, linked saves, local Workshop metadata, deletion
       save("scenarios/"+id+"/game.json",{startDate:"2026-01-01"});
     }
     save("scenarios/b/flags.json",{});
-    const versionId=randomUUID();
+    const versionId=randomUUID(),scenarioId=randomUUID();
     save("scenarios/"+workshop+"/storage/erafield-workshop-file.json",{
       schema:"erafield-native-workshop-file/1",localScenarioId:workshop,profileId:randomUUID(),
-      scenarioId:randomUUID(),versionId,sha256:"a".repeat(64)
+      scenarioId,versionId,sha256:"a".repeat(64)
     });
     const lib=await import("./libraryStore.js");
     const start=lib.getLibraryCatalog();
     assert.equal(start.scenarios.length,3);
     const w=start.scenarios.find(s=>s.id===workshop);
     assert.equal(w.workshopRevision,versionId.slice(0,8));
+    assert.equal(w.workshopScenarioId,scenarioId);
+    assert.equal(w.workshopVersionId,versionId);
+    assert.equal(w.sha256,undefined);
     assert(!w.workshopEdited && !w.profileId);
     assert.equal(lib.setSelectedScenario("b").scenarios[0].assetStatus.flags,true);
     lib.updateScenario(workshop,{name:"Custom"});

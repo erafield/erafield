@@ -235,6 +235,20 @@ test('staff curate five slots and verify only the reviewed version through the m
  assert.equal(await one("SELECT has_table_privilege('erafield_catalogue_login','erafield_private.scenario_verification_events','SELECT')"),false);
  await db.exec('RESET ROLE; SET ROLE erafield_catalogue_reader;');
  const readPublic=createCommunityReadService(createPostgresPublicCatalogueReadRepository(db,{ordinaryWorkshop:true}));
+ const endpoint='https://example.invalid/v1/workshop?revisions=';
+ for(const query of ['', 'bad', first.scenarioId+'&limit=2',first.scenarioId+'&revisions='+uuid(),
+  first.scenarioId+','+first.scenarioId,Array.from({length:49},()=>uuid()).join(',')]){
+  assert.equal((await readPublic(new Request(endpoint+query))).status,400);
+ }
+ assert.equal((await readPublic(new Request(endpoint+first.scenarioId,{method:'POST'}))).status,405);
+ const revisions=await readPublic(new Request(endpoint+[first.scenarioId,worlds[5].scenarioId,uuid()].join(',')));
+ assert.equal(revisions.status,200);
+ const heads=(await revisions.json()).items;
+ assert.deepEqual(heads.map(r=>r.versionId).sort(),[first.versionId,worlds[5].versionId].sort());
+ for(const row of heads){
+  assert.deepEqual(Object.keys(row).sort(),['mediaType','ordinal','packageBytes','scenarioId','sha256','versionId']);
+  assert.equal(row.ordinal,1);
+ }
  for(const path of ['/v1/workshop','/v1/workshop/featured','/v1/workshop/creator?scenarioId='+first.scenarioId+'&versionId='+first.versionId]){
   const url='https://example.invalid'+path;
   const legacy=await (await readPublic(new Request(url))).json();

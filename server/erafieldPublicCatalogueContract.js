@@ -7,6 +7,7 @@ export const CATALOGUE_DESKTOP_ORIGIN="http://127.0.0.1:4180";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const int=(v,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)&&v.length===36&&v!=="00000000-0000-0000-0000-000000000000";
+export {uuid as isPublicCatalogueId};
 const text=(v,max,empty=false)=>typeof v==="string"&&[...v].length<=max&&(empty||v.trim().length>0)&&!/[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffd\u202a-\u202e\u2066-\u2069]/u.test(v);
 const iso=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const username=v=>typeof v==="string"&&v.length>=3&&v.length<=24&&/^[A-Za-z0-9][A-Za-z0-9_]*[A-Za-z0-9]$/.test(v)&&!/[^A-Za-z0-9_]/.test(v);
@@ -56,6 +57,9 @@ export function parsePublicCatalogueTarget(raw){
      (p.year&&!/^[1-9]\d{0,3}$/.test(p.year))||
      (p.sort&&!["new","popular","downloads","rating"].includes(p.sort)))throw invalid();
   }else if(p.limit!=="12"||entries.some(([k,v])=>!["q","limit"].includes(k)||!text(v,100)))throw invalid();
+ }else if(u.pathname==="/v1/workshop"&&p.revisions!==undefined){
+  const ids=p.revisions.split(",");
+  if(!exact(p,["revisions"])||ids.length>48||new Set(ids).size!==ids.length||!ids.every(uuid))throw invalid();
  }else if(u.pathname==="/v1/workshop"){
   if(p.editorial!==undefined&&p.editorial!=="1")throw invalid();
   if(entries.some(([k,v])=>!["q","sort","category","tag","limit","editorial"].includes(k)||!text(v,128,true))||
@@ -130,6 +134,18 @@ export function projectPublicCatalogue(value,target){
   const keys=new Set(target.query.targets.split(",")),seen=new Set();const items=value.items.map(x=>{if(!exact(x,["scenarioId","versionId","cover"])||!validPublicCover(x.cover))throw invalid();const key=x.scenarioId+"."+x.versionId;if(!keys.has(key)||seen.has(key))throw invalid();seen.add(key);return Object.freeze({...x,cover:x.cover===null?null:Object.freeze({...x.cover})});});return Object.freeze({schemaVersion:1,items:Object.freeze(items)});
  }
  if(target.path==="/v1/workshop/cover"){if(!exact(value,["schemaVersion","scenarioId","versionId","cover"])||value.scenarioId!==target.query.scenarioId||value.versionId!==target.query.versionId||!validPublicCover(value.cover))throw invalid();return Object.freeze({...value,cover:value.cover===null?null:Object.freeze({...value.cover})});}
+ if(target.path==="/v1/workshop"&&target.query.revisions){
+  const remaining=new Set(target.query.revisions.split(","));
+  if(!exact(value,["schemaVersion","items"])||!Array.isArray(value.items)||value.items.length>remaining.size)throw invalid();
+  const items=value.items.map(row=>{
+   if(!exact(row,["scenarioId","versionId","ordinal","packageBytes","sha256","mediaType"])||
+      !remaining.delete(row.scenarioId)||!uuid(row.versionId)||!int(row.ordinal,1,2147483647)||
+      !int(row.packageBytes,1,50_000_000)||typeof row.sha256!=="string"||!/^[a-f0-9]{64}$/.test(row.sha256)||
+      !["application/zip","application/json"].includes(row.mediaType))throw invalid();
+   return Object.freeze({...row});
+  });
+  return Object.freeze({schemaVersion:1,items:Object.freeze(items)});
+ }
  if(target.path==="/v1/workshop"||target.path==="/v1/workshop/featured"){
   if(!exact(value,["schemaVersion","items"]))throw invalid();
   const featured=target.path.endsWith("/featured");

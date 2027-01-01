@@ -124,14 +124,14 @@ test("a copy downloaded the old way asks for its Update in the open, and an edit
   assert.match(source, /\{updateReason === "unchecked" && !updating && \(/);
   assert.match(source, /<span style=\{\{ flex: "1 1 10rem" \}\}>\{UPDATE_UNCHECKED_NOTE\}<\/span>/);
   assert.equal(source.match(/updateReason=\{scenarioUpdateReason\(scenario\)\}/g)?.length, 2);
-  assert.match(source, /const scenarioUpdateReason = \(scenario\) =>\s+hubUpdateReason\(scenario, scenario\.hubOrigin \? hubPostById\?\.\[scenario\.hubOrigin\.postId\] : null\);/);
+  assert.match(source, /worldCards\.has\(scenario.id\) \? \(worldCards\.get\(scenario.id\)\.update \? "workshop" : null\) :\s+hubUpdateReason\(scenario, scenario\.hubOrigin \? hubPostById\?\.\[scenario\.hubOrigin\.postId\] : null\)/);
   // The posts are looked up for every scenario from the hub, edited or not.
   assert.match(source, /activeTab !== "scenarios" \|\| !scenarios\.some\(\(entry\) => entry\.hubOrigin\)\) return undefined;/);
 
   // An unedited copy's Update takes New Game's place, as it always has. An
   // edited copy keeps New Game, and its Update is a button of its own beside
   // the reason: it replaces the player's changes.
-  assert.match(source, /const updateIsPrimary = updateAvailable && !scenario\.hubOrigin\?\.editedAt;/);
+  assert.match(source, /const updateIsPrimary = updateAvailable && !scenario\.hubOrigin\?\.editedAt && !scenario\.workshopEdited;/);
   assert.match(source, /onClick=\{\(\) => \(updateIsPrimary \? onUpdate\(scenario\) : onPlay\(scenario\)\)\}/);
   assert.match(source, /\{!updateIsPrimary && \(\s+<button\s+className="oh-tap-row"\s+onClick=\{\(\) => onUpdate\(scenario\)\}/);
 

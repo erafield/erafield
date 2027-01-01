@@ -59,8 +59,11 @@ const NEW_UPDATES = [
   {
     id: "2027-01-social-authenticator", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
-      title: "Two-factor authentication with Discord and Google",
+      title: "Workshop updates and two-factor authentication",
       items: [
+        "Open Worlds on desktop to see which Workshop worlds have a newer version.",
+        "Choose Update world to install it alongside your copy. Your edits and campaigns stay where they are.",
+        "Open a world's menu to check for updates or play the installed version.",
         "On desktop, open Account and choose Set up authenticator.",
         "Confirm your account with Discord or Google, then scan the QR code in your authenticator app.",
         "Next time you sign in, finish in your browser and enter a fresh six-digit code in the game.",

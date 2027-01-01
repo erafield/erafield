@@ -56,7 +56,25 @@ if(process.argv.length===2){
   const second=structuredClone(base);second.scenario.name="Moon republics v2";second.assets.regionsGeojson.data={type:"FeatureCollection",features:Array.from({length:500},(_,i)=>feature("moon-"+i,"Luna",{type:"Polygon",coordinates:[ring(i/100,0,0.02)]}))};
   const split=files.splitBundleFiles(second);assert.ok(Object.keys(split.files).length>0);
   const notice="Fixture creator's original attribution.\n",blob=await codec.zipBundle({"scenario.json":JSON.stringify(split.bundle),"LICENSE.txt":notice,...split.files}),archive=Buffer.from(await blob.arrayBuffer()),t2=target(archive,"application/zip");
-  const two=await owner.installWorkshopFile(t2,archive,now);assert.notEqual(two.localScenarioId,one.localScenarioId);assert.equal(readGeo(two.localScenarioId).features.length,500);assert.deepEqual(readGeo(one.localScenarioId),moon);assert.equal(fs.readFileSync(path.join(data,"scenarios",two.localScenarioId,"storage/erafield-workshop-file-license.txt"),"utf8"),notice);pass("actual-zip-lifted-assets-new-version-preserves-old");
+  const {workshopCards,installWorldUpdate}=await imp("src/runtime/workshopUpdates.js");
+  const revisions=new Map([[scenarioId,{head:{...t2,ordinal:2}}]]);
+  const beforeUpdate=store.getScenarioCatalog().scenarios;
+  const old=beforeUpdate.find(w=>w.id===one.localScenarioId);
+  assert.equal(old.workshopVersionId,t1.versionId);
+  const {phase,...two}=await installWorldUpdate({
+   world:old,head:workshopCards(beforeUpdate,revisions).get(old.id).update,current:now,
+   api:{install:async metadata=>{
+    assert.deepEqual(metadata,t2);
+    return {phase:"installed",...await owner.installWorkshopFile(metadata,archive,now)};
+   }},
+   refresh:()=>store.getScenarioCatalog()
+  });
+  assert.equal(phase,"installed");
+  const afterUpdate=workshopCards(store.getScenarioCatalog().scenarios,revisions);
+  assert.equal(afterUpdate.get(old.id).latestId,two.localScenarioId);
+  assert.equal(afterUpdate.get(old.id).update,null);
+  assert.equal(afterUpdate.get(two.localScenarioId).update,null);
+  assert.notEqual(two.localScenarioId,one.localScenarioId);assert.equal(readGeo(two.localScenarioId).features.length,500);assert.deepEqual(readGeo(one.localScenarioId),moon);assert.equal(fs.readFileSync(path.join(data,"scenarios",two.localScenarioId,"storage/erafield-workshop-file-license.txt"),"utf8"),notice);pass("actual-zip-lifted-assets-new-version-preserves-old");
   assert.deepEqual(await owner.installWorkshopFile(t2,archive,now),{...two,replayed:true});pass("zip-retry"); const exportedZip=await owner.captureWorkshopFile(two.localScenarioId,now);assert.equal(exportedZip.mediaType,"application/zip");const reread=await decode(exportedZip.bytes,exportedZip.mediaType);assert.equal(reread.notice.toString(),notice);assert.equal(reread.bundle.assets.regionsGeojson.data.features.length,500);pass("native-reexport-preserves-zip-notice");
   const changed=Buffer.from(JSON.stringify({...base,scenario:{...base.scenario,name:"Different bytes"}}));
   await assert.rejects(owner.installWorkshopFile(target(changed,"application/json",t1.versionId),changed,now),/NATIVE_WORKSHOP_VERSION_CONFLICT/);pass("immutable-version-conflict");

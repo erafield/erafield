@@ -59,6 +59,23 @@ export function createCommunityReadService(repository){
   if(!(request instanceof Request))return error(400,'INVALID_REQUEST');
   if(request.url.length>4096)return error(414,'REQUEST_TOO_LONG');
   const url=new URL(request.url);
+  if(url.pathname==='/v1/workshop'&&url.searchParams.has('revisions')&&typeof repository.getWorkshopRevisions==='function'){
+   if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
+   const ids=url.searchParams.get('revisions').split(',');
+   const remaining=new Set(ids);
+   if([...url.searchParams].length!==1||ids.length>48||remaining.size!==ids.length||!ids.every(uuid))return error(400,'INVALID_QUERY');
+   try{
+    const rows=await repository.getWorkshopRevisions(ids);
+    if(!Array.isArray(rows)||rows.length>ids.length)throw Error();
+    const items=rows.map(({scenarioId,versionId,ordinal,packageBytes,sha256,mediaType})=>{
+     if(!remaining.delete(scenarioId)||!uuid(versionId)||!Number.isInteger(ordinal)||ordinal<1||ordinal>2147483647||
+        !Number.isInteger(packageBytes)||packageBytes<1||packageBytes>50_000_000||
+        typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256)||!['application/zip','application/json'].includes(mediaType))throw Error();
+     return {scenarioId,versionId,ordinal,packageBytes,sha256,mediaType};
+    });
+    return json({schemaVersion:1,items});
+   }catch{return error(503,'COMMUNITY_UNAVAILABLE');}
+  }
   if(url.pathname==='/v1/workshop/covers'&&typeof repository.getCovers==='function'){
    if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
    let targets;try{const entries=[...url.searchParams];if(entries.length!==1||entries[0][0]!=='targets')throw Error();const raw=entries[0][1].split(',');if(raw.length>8||new Set(raw).size!==raw.length)throw Error();targets=raw.map(x=>{const [scenarioId,versionId,...rest]=x.split('.');if(rest.length||!uuid(scenarioId)||!uuid(versionId))throw Error();return {scenarioId,versionId};});}catch{return error(400,'INVALID_QUERY');}

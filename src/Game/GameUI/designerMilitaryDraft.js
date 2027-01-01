@@ -2,12 +2,12 @@
 import { MILITARY_FIELD_KINDS, militaryFieldText } from "../../Editor/militaryForm.js";
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { MUSTER_DAYS_MOST, normalizeMusterPoints } from "../../runtime/warSettings.js";
-import { scenarioMilitaryRoster } from "./scenarioMilitary.js";
+import { scenarioMilitaryRoster, scenarioMilitaryProfile, scenarioMilitarySheets, clearScenarioMilitaryFields } from "./scenarioMilitary.js";
 
 const equal=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 const record=(world,entry)=>world?.[entry.group?"groups":"polityOverrides"]?.[entry.key];
 export const militaryEntryId=entry=>JSON.stringify([entry.group,entry.key]);
-export const militaryProfileBaseline=(world,entry)=>structuredClone(record(world,entry)?.military??null);
+export const militaryProfileBaseline=(world,entry)=>structuredClone(scenarioMilitaryProfile(world,entry));
 export const militaryProfileDraft=military=>{
  const kept=normalizeMilitaryStats(military);
  return {...Object.fromEntries(Object.keys(MILITARY_FIELD_KINDS).map(key=>[key,militaryFieldText(kept,key).replaceAll(",","")])),
@@ -64,18 +64,24 @@ export function militaryProfilePatch(world,entry,baseline,draft){
  const target=scenarioMilitaryRoster(world).find(row=>militaryEntryId(row)===militaryEntryId(entry));
  if(!target)return {error:"Military profile no longer exists."};
  const current=record(world,target);
- if(!equal(current?.military,baseline))return {error:"Military profile changed elsewhere. Reopen it before saving."};
+ if(!equal(scenarioMilitaryProfile(world,target),baseline))return {error:"Military profile changed elsewhere. Reopen it before saving."};
  const parsed=readMilitaryProfileDraft(draft);
  if(parsed.error)return parsed;
  const before=normalizeMilitaryStats(baseline)??{},after=parsed.military??{};
  const next={...(current??{name:target.name})},raw={...(current?.military??{})};
+ const edited=[];
  for(const key of [...Object.keys(MILITARY_FIELD_KINDS),"muster"]){
   if(equal(before[key],after[key]))continue;
+  edited.push(key);
   if(Object.hasOwn(after,key))raw[key]=after[key];
   else delete raw[key];
  }
  if(Object.keys(raw).length)next.military=raw;
  else delete next.military;
  const scope=target.group?"groups":"polityOverrides";
- return {error:"",worldPatch:{[scope]:{...world[scope],[target.key]:next}}};
+ const worldPatch={[scope]:{...world[scope],[target.key]:next}};
+ if(!target.group)for(const key of scenarioMilitarySheets(world).get(target.key)??[]){
+  clearScenarioMilitaryFields(world,worldPatch,"countryStats",key,edited);
+ }
+ return {error:"",worldPatch};
 }

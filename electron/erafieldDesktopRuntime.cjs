@@ -120,6 +120,7 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
       if (accountRuntime) {
         accountBridge = installAccountStatusBridge({
           ipcMain, webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null,
+          setupMethods: signInDialog?.setupMethods,
         });
       }
       if (nativeWorkshop) {

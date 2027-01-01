@@ -9,7 +9,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
  const remember=$("remember-session"),authenticator=$("authenticator");
  const screens={
   sign_in:["Sign in","Sign in to your erafield account.","Sign in",["email","password"]],
-  setup_start:["Set up authenticator","For Discord or Google, sign in first and choose Account > Set up authenticator. Otherwise confirm your erafield email and password here.","Show QR code",["email","password"]],
+  setup_start:["Set up authenticator","Confirm your account with your erafield email and password. Have your authenticator app ready.","Show QR code",["email","password"]],
   setup_verify:["Scan the QR code","Add an account in your authenticator app, scan the code, then enter the six digits it shows.","Verify and finish",[]],
   sign_up:["Create an account","Register with your email address. You will need to verify it before signing in.","Create account",["email","password"]],
   verify_signup:["Verify your email","Enter the 8-digit code sent to your email address. After verification, sign in with your password.","Verify email",["email","code"]],
@@ -35,7 +35,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   profile_required:"Sign in and finish creating your profile first.",
   storage_unavailable:"Could not start a private session. Close this window and try again."
  };
- let providerSetup=false,waitingForCode=false,socialPending=false;
+ let setupMethods=[],waitingForCode=false,socialPending=false;
  let setupEnabled=false,setupTimer=null;
  const setupCode=$("setup-code"),setupCanvas=$("setup-qr"),feedback=$("setup-feedback");
  function eraseSetup(){
@@ -86,10 +86,15 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
 
  function draw(next,focus=false){
   if(!Object.hasOwn(screens,next))next="fenced";const changed=screen!==next;screen=next;
-  const [title,description,label,shown]=screens[screen];$("heading").textContent=title;$("description").textContent=screen==="setup_start"&&providerSetup
-   ?"Use the same Discord or Google account you used to sign in, or confirm your erafield email and password. Have your authenticator app ready."
+  const [title,description,label,shown]=screens[screen];
+  const pairing=screen==="setup_start",hidePassword=pairing&&!setupMethods.includes("email");
+  const choices=pairing?providers.filter(p=>setupMethods.includes(p)):providers;
+  const providerFirst=pairing&&choices.length>0;
+  $("heading").textContent=title;
+  $("description").textContent=providerFirst
+   ?"Confirm your account using a linked sign-in method. Have your authenticator app ready."
    :description;
-  for(const [key,input] of Object.entries(fields)){const visible=shown.includes(key);$(key+"-field").hidden=!visible;input.disabled=busy||!visible;input.required=visible;if(!visible&&key!=="email")input.value="";}
+  for(const [key,input] of Object.entries(fields)){const visible=!hidePassword&&shown.includes(key);$(key+"-field").hidden=!visible;input.disabled=busy||!visible;input.required=visible;if(!visible&&(key!=="email"||hidePassword))input.value="";}
   if(changed)password.value="";
   $("authenticator-field").firstChild.textContent="Authenticator code (if enabled)";
   const showAuthenticator=screen==="sign_in"&&rememberEnabled;
@@ -98,28 +103,31 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   drawPasswordRequirements();
   const scan=screen==="setup_verify",setup=screen==="setup_start"||scan;
   if(!scan)eraseSetup();
-  $("account-foot").hidden=setup;
+  $("account-foot").hidden=!ready||setup;
   $("setup-panel").hidden=!scan;
   setupCode.disabled=busy||!scan;setupCode.required=scan;
   $("open-setup").hidden=screen!=="sign_in"||!setupEnabled||!rememberKnown;
+  $("open-setup").textContent=setupMethods.length?"Set up authenticator":"How to set up 2FA";
   $("open-setup").disabled=busy||!ready;
   $("cancel-setup").hidden=!setup;$("cancel-setup").disabled=busy;
   $("cancel-setup").textContent=scan?"Cancel setup":"Back to sign in";
-  form.hidden=!shown.length&&!scan;submit.textContent=label;submit.disabled=busy||!ready||screen==="sign_in"&&!rememberKnown;
+  form.hidden=!ready||!shown.length&&!scan;submit.textContent=label;submit.hidden=hidePassword;
+  submit.disabled=hidePassword||busy||!ready||screen==="sign_in"&&!rememberKnown;
   $("remember-session-field").hidden=screen!=="sign_in"||!rememberEnabled;remember.disabled=busy||!ready||!rememberEnabled||!rememberKnown;
-  const social=$("social"),providerFirst=screen==="setup_start"&&providerSetup&&providers.length>0;
+  const social=$("social");
   social.hidden=!providerFirst&&(screen!=="sign_in"||providers.length===0);
-  if(changed&&providerSetup){
+  if(changed&&(pairing||screen==="sign_in")){
    const divider=social.querySelector(".divider");
+   divider.hidden=hidePassword;
    if(providerFirst){
     form.before(social);social.append(divider);divider.textContent="or use your erafield password";
    }else{
     $("remember-session-field").after(social);social.prepend(divider);divider.textContent="or continue with";
    }
   }
-  for(const b of document.querySelectorAll("[data-provider]")){b.hidden=!providers.includes(b.dataset.provider);b.disabled=busy||!ready||!rememberKnown;}
+  for(const b of document.querySelectorAll("[data-provider]")){b.hidden=!choices.includes(b.dataset.provider);b.disabled=b.hidden||busy||!ready||!rememberKnown;}
   const nav=["sign_in","sign_up","verify_signup","recover_request"].includes(screen);
-  $("navigation").hidden=!nav;
+  $("navigation").hidden=!ready||!nav;
   for(const b of document.querySelectorAll("[data-screen]")){b.hidden=!nav||b.dataset.screen===screen||b.dataset.screen==="recover_request"&&!recoveryEnabled;b.disabled=busy||!ready;}
   const progress=$("account-progress");if(progress)progress.hidden=!busy;
   $("cancel-operation").hidden=!busy||scan;
@@ -140,9 +148,18 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   draw(screen);status.textContent=pendingText;
   try{
    const r=await ipcRenderer.invoke(channel,action,args);
-   if(action==="init"){providerSetup=r?.providerSetup===true;setupEnabled=r?.authenticatorSetupEnabled===true;providers=Array.isArray(r?.providers)?r.providers.filter(p=>["google","discord"].includes(p)):[];recoveryEnabled=r?.recoveryEnabled===true;rememberEnabled=r?.rememberedSession===true;rememberKnown=!rememberEnabled||!Object.hasOwn(r,"rememberDefault")||typeof r.rememberDefault==="boolean";if(typeof r?.rememberDefault==="boolean")remember.checked=r.rememberDefault;ready=true;}
+   if(action==="init"){
+    setupEnabled=r?.authenticatorSetupEnabled===true;
+    providers=Array.isArray(r?.providers)?r.providers.filter(p=>["google","discord"].includes(p)):[];
+    setupMethods=setupEnabled&&Array.isArray(r.setupMethods)?r.setupMethods.filter(p=>p==="email"||providers.includes(p)):[];
+    recoveryEnabled=r?.recoveryEnabled===true;rememberEnabled=r?.rememberedSession===true;
+    rememberKnown=!rememberEnabled||!Object.hasOwn(r,"rememberDefault")||typeof r.rememberDefault==="boolean";
+    if(typeof r?.rememberDefault==="boolean")remember.checked=r.rememberDefault;
+    ready=true;
+   }
    if(!r||!Object.hasOwn(screens,r.screen)){screen="fenced";status.textContent=messages.unavailable;return;}
    const next=r.screen;
+   if(r.phase==="authenticator_added")setupMethods=[];
    const fromSetup=action==="setup_social"||action==="setup_start"||action==="setup_verify"||action==="cancel_setup";
    if(next==="setup_verify"&&r.phase==="challenge_ready"&&(action==="setup_start"||action==="setup_social")&&setupEnabled){
     showSetup(r.qr,r.expiresEpoch);
@@ -166,7 +183,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
    void ipcRenderer.invoke(channel,"social_code",{code:value}).catch(()=>{status.textContent=messages.outcome_unknown;});
    return;
   }
-  if(busy||!ready||screen==="sign_in"&&!rememberKnown)return;
+  if(busy||!ready||screen==="sign_in"&&!rememberKnown||screen==="setup_start"&&!setupMethods.includes("email"))return;
   const args={};
   if(screen==="setup_verify"){
    if(/^[0-9]{6}$/.test(setupCode.value))void call("setup_verify",{code:setupCode.value},"Verifying your code...");
@@ -202,7 +219,10 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
    call("social",{provider,...(rememberEnabled?{remember:remember.checked===true}:{})},"Continue in your system browser. Return here when finished."));
  });
  $("cancel-operation").addEventListener("click",async()=>{if(!busy)return;try{const r=await ipcRenderer.invoke(channel,"cancel_operation",{});if(busy)status.textContent=messages[r?.phase]??messages.outcome_unknown;}catch{if(busy)status.textContent=messages.outcome_unknown;}});
- $("open-setup").addEventListener("click",()=>void call("open_setup",{},""));
+ $("open-setup").addEventListener("click",()=>{
+  if(setupMethods.length)void call("open_setup",{},"");
+  else status.textContent="Sign in first, then open Account and choose Set up authenticator.";
+ });
  $("cancel-setup").addEventListener("click",()=>void call("cancel_setup",{},"Closing setup..."));
  $("cancel-recovery").addEventListener("click",()=>void call("cancel_recovery"));
  $("profile-check").addEventListener("click",()=>void call("profile_check"));

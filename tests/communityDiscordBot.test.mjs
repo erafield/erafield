@@ -104,14 +104,14 @@ test("read-only discovery and dry run pin decorated IDs and never mutate state",
   assert.equal((await discover(f.options)).config,null);
   await assert.rejects(discover({...f.options,guildId:id(99)}),/WRONG_GUILD/);
 });
-test("permissions, hierarchy, role pinning and private channel overwrites fail closed",async t=>{
+test("bot permissions, hierarchy, role pinning and destination checks fail closed",async t=>{
   for(const unsafe of [
     f=>f.roles[1].permissions=String(268519424+8),
     f=>f.roles[0].permissions="8", f=>f.roles[1].position=6, f=>f.roles[3].permissions="8",
     f=>f.roles[3].name="Trustee", f=>f.channels[0].type=5,
-    f=>f.channels[0].permission_overwrites[0].deny="0",
-    f=>f.channels[0].permission_overwrites.push({id:other,type:0,allow:"1024",deny:"0"}),
-    f=>f.channels[1].permission_overwrites.push({id:user,type:1,allow:"1024",deny:"0"}),
+    f=>f.channels[0].permission_overwrites[1].allow="0",
+    f=>f.channels[0].permission_overwrites.push({id:botId,type:1,allow:"0",deny:"2048"}),
+    f=>f.channels[1].permission_overwrites.push({id:botId,type:1,allow:"0",deny:"16384"}),
     f=>f.channels[0].name="erafield-logs",f=>f.channels[1].guild_id=id(66)]){
     const f=await fixture(t);unsafe(f);await assert.rejects(f.bot().runOnce(),/DISCORD_/);
     assert.deepEqual(f.writes(),[]);
@@ -148,6 +148,79 @@ test("refuse malformed snapshots and invalid state without edits",async t=>{
   await assert.rejects(f.bot().runOnce(),/STATE_UNREADABLE/);
   assert.equal(f.writes().length,0);
 });
+test("private report cards identify the target and category without reporter data or private text",()=>{
+  const details={title:"Horse Mod",version:1,creator:"CreatorQA",category:"content",
+    reporter:"ReporterQA",explanation:"private explanation",body:"private review"};
+  const row={...event(10),actorUsername:"ReporterQA",targetUsername:"WrongUser",decisionReason:"private",
+    scenarioTitle:"Wrong title",scenarioOrdinal:9,reportDetails:details};
+  for(const [kind,title,field,owner] of [
+    ["scenario","New world report","World","Creator"],["flag","New flag report","Flag","Creator"],
+    ["pack","New flag pack report","Flag pack","Creator"],["review","New review report","Review of","Author"]
+  ]){
+    const body=renderEvent({...row,category:kind});
+    assert.deepEqual(body.allowed_mentions,{parse:[]});
+    assert.equal(body.nonce,"ef-10");
+    const [embed]=body.embeds;
+    assert.equal(embed.title,title);
+    assert.deepEqual(embed.fields.map(f=>[f.name,f.value]),[
+      [field,"`Horse Mod`"],...(["scenario","review"].includes(kind)?[["Version","1"]]:[]),
+      [owner,"`CreatorQA`"],["Category","Inappropriate content"],["Case",row.caseId]
+    ]);
+    assert.doesNotMatch(JSON.stringify(body),/ReporterQA|private|Wrong|@/);
+  }
+  for(const [category,label] of Object.entries({rights:"Rights or attribution",metadata:"Misleading listing",
+    harassment:"Harassment",spam:"Spam",other:"Other"})){
+    const {fields}=renderEvent({...row,reportDetails:{category}}).embeds[0];
+    assert.deepEqual(fields.map(f=>f.value),[label,row.caseId]);
+  }
+  for(const reportDetails of [undefined,null,{}, {...details,category:"__proto__"},{...details,category:"private"}]){
+    const body=renderEvent({...row,reportDetails});
+    assert.deepEqual(body.embeds[0].fields.map(f=>f.value),["World",row.caseId]);
+  }
+  const appeal=renderEvent({...row,type:"appeal"});
+  assert.doesNotMatch(JSON.stringify(appeal),/Horse Mod|CreatorQA|ReporterQA|private|Wrong|Category/);
+  const malicious=renderEvent({...row,reportDetails:{...details,creator:"@everyone",version:-1,
+    title:"\n`<@1234> @everyone \u202e https://example.invalid name@example.invalid "+"\u{1F40E}".repeat(600)}});
+  const [first]=malicious.embeds[0].fields;
+  assert.ok(first.value.length<=1024&&first.value.isWellFormed());
+  assert.doesNotMatch(JSON.stringify(malicious),/everyone|1234|@|example|https|\u202e|Version|Creator/);
+});
+
+test("only private report cards display the projected comment, with no free-text fallbacks",()=>{
+  const reportDetails={creator:"CreatorQA",title:"Sample",version:1,category:"content",
+    comment:"Too many horses.\n\u202e`<@1234> @everyone name@example.invalid https://example.invalid",
+    explanation:"private explanation",reporter:"ReporterQA",body:"private review"};
+  const row={...event(10),reportDetails,comment:"private raw",explanation:"private",reporter:"ReporterQA"};
+  for(const category of ["scenario","flag","pack","review"]){
+    const body=renderEvent({...row,category});
+    const fields=body.embeds[0].fields;
+    assert.deepEqual(body.allowed_mentions,{parse:[]});
+    assert.equal(fields.at(-2).name,"Reporter's comment");
+    assert.match(fields.at(-2).value,/^`Too many horses\. \[redacted\]/);
+    assert.equal(fields.at(-1).value,row.caseId);
+    assert.doesNotMatch(JSON.stringify(body),/private|ReporterQA|@|everyone|example|https|\u202e|<|>/);
+  }
+  for(const comment of [undefined,null,{},false," \n\t "]){
+    const body=renderEvent({...row,reportDetails:{...reportDetails,comment}});
+    assert.doesNotMatch(JSON.stringify(body),/comment|private|ReporterQA/);
+  }
+  for(const type of ["appeal","remove","dismiss","verify","ban"]){
+    const body=renderEvent({...event(11,type),reportDetails});
+    assert.doesNotMatch(JSON.stringify(body),/horses|comment|ReporterQA|private/);
+  }
+});
+
+test("a full length report comment fits in one embed without losing supplementary characters",()=>{
+  const comment="a"+"\u{1f40e}".repeat(1999);
+  const row={...event(12),reportDetails:{category:"other",comment,creator:"Example",version:24,title:"b".repeat(1024)}};
+  const [embed]=renderEvent(row).embeds;
+  const parts=embed.fields.filter(f=>/comment/i.test(f.name));
+  assert.equal(parts.length,4);
+  assert.equal(parts.map(f=>f.value.slice(1,-1)).join(""),comment);
+  assert.ok(embed.fields.every(f=>f.value.length<=1024&&f.value.isWellFormed()));
+  assert.ok(embed.fields.reduce((n,f)=>n+f.name.length+f.value.length,embed.title.length+embed.footer.text.length)<6000);
+});
+
 test("event kinds route to redacted embeds, only stable case UUIDs and no mentions",()=>{
   for(const type of ["report","appeal","remove","dismiss","direct_remove","uphold","restore","reverse",
     "appoint_moderator","revoke_moderator","appoint_administrator","revoke_administrator","restrict_publishing",
@@ -186,11 +259,36 @@ test("lost reply recovers by private history, cursor survives terminal page and 
   assert.equal((await f.bot().runOnce()).events,1);
   assert.deepEqual(f.messages.map(x=>x.nonce),["ef-4","ef-3","ef-2","ef-1"]);
 });
-test("recheck isolation immediately before delivery, halt if a channel becomes public",async t=>{
+test("upgrading a pending report does not repost it, and new cards reach the reports channel",async t=>{
+  const f=await fixture(t);f.desired=[];f.events=[event(1)];f.lose=true;
+  await assert.rejects(f.bot().runOnce(),/DISCORD_NETWORK/);
+  const reportDetails={title:"Example",version:2,creator:"CreatorQA",category:"metadata"};
+  f.events[0].reportDetails=reportDetails;
+  f.events.push({...event(2),reportDetails});
+  assert.equal((await f.bot().runOnce()).recovered,1);
+  assert.equal((await f.bot().runOnce()).events,0);
+  assert.deepEqual(f.messages.map(m=>[m.channel_id,m.nonce,m.embeds[0].title]),[
+    [config.reportsChannelId,"ef-2","New world report"],[config.reportsChannelId,"ef-1","New report"]
+  ]);
+});
+test("Discord controls both audiences, including added roles, members and inherited permissions",async t=>{
+  const f=await fixture(t);f.desired=[];
+  f.events=[event(1),event(2,"dismiss")];
+  for(const channel of f.channels){
+    channel.permission_overwrites.push({id:other,type:0,allow:"1024",deny:"0"},
+      {id:user,type:1,allow:"1024",deny:"0"});
+  }
+  f.channels[0].permission_overwrites.shift();
+  f.channels[1].permission_overwrites[0]={id:guildId,type:0,allow:"1024",deny:"0"};
+  assert.equal((await f.bot().runOnce()).events,2);
+  assert.deepEqual(f.messages.map(m=>m.channel_id),[config.logChannelId,config.reportsChannelId]);
+  assert.ok(f.writes().every(x=>x.method==="POST"&&x.path.endsWith("/messages")));
+});
+test("stop before delivery if the bot loses its own ability to post",async t=>{
   const f=await fixture(t);f.desired=[];f.events=[event(1)];
   const query=f.options.query;
-  f.options.query=p=>{if(p.operation==="events")f.channels[1].permission_overwrites[0].deny="0";return query(p);};
-  await assert.rejects(f.bot().runOnce(),/EXPOSED/);assert.equal(f.messages.length,0);
+  f.options.query=p=>{if(p.operation==="events")f.channels[1].permission_overwrites[1].deny="2048";return query(p);};
+  await assert.rejects(f.bot().runOnce(),/CHANNEL_PERMISSIONS/);assert.equal(f.messages.length,0);
 });
 test("REST respects 429 cooldown and never emits transport details",async()=>{
   let calls=0;

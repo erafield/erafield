@@ -7,7 +7,7 @@ import {ERA_LABELS} from "../../runtime/warSettings.js";
 import {MILITARY_RATED_FIELDS,MILITARY_BATCH_MOST} from "../AI/militaryRating.js";
 import {usePoliticsDomain,PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
 import {militaryEntryId} from "./designerMilitaryDraft.js";
-import {MILITARY_RUN_CEILING,militaryGenerationInput,militaryGenerationTargets,militaryGenerationNeedsRating,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,nextStagedMilitaryRequest,readMilitaryCheckpoint,saveMilitaryCheckpoint,clearMilitaryCheckpoint,runMilitaryAssessment,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply} from "./militaryGeneration.js";
+import {MILITARY_RUN_CEILING,militaryGenerationInput,militaryGenerationTargets,militaryGenerationNeedsRating,newMilitaryCheckpoint,validMilitaryCheckpoint,militaryReview,militaryReviewSummary,nextStagedMilitaryRequest,readMilitaryCheckpoint,saveMilitaryCheckpoint,clearMilitaryCheckpoint,runMilitaryAssessment,retryMilitaryIncomplete,selectMilitaryProposal,planMilitaryAssessmentApply,ratedMilitaryCountries,planMilitaryRatingsReset} from "./militaryGeneration.js";
 import "./designerMilitaryGeneration.css";
 
 const emptyDefinition={custom:false};
@@ -97,6 +97,24 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
   try{clearMilitaryCheckpoint(id);setCp(null);setStorageError(false);setError("");setMessage("");}
   catch(e){setError(String(e?.message??e));setStorageError(true);}
  };
+ const ratedCountries=ratedMilitaryCountries(input).length;
+ const resetRatings=async()=>{
+  if(blocked||busy||running.current||cp||!ratedCountries)return;
+  if(!window.confirm(uiString("Clear military ratings for every country in the roster? This removes ratings you entered yourself, including readiness, manpower and unit mix. Groups, population, war weariness, mobilisation settings and existing campaigns stay as they are. This cannot be undone.")))return;
+  running.current=true;setBusy(true);setApplying(true);setError("");setMessage("");
+  try{
+   const {fresh,def}=await getFresh();
+   if(readMilitaryCheckpoint(id))throw Error("Finish or discard the saved assessment before clearing ratings.");
+   const plan=planMilitaryRatingsReset(fresh,def,input);
+   if(plan.error)throw Error(plan.error);
+   if(!plan.count)return;
+   const saved=await saveScenario(id,{worldPatch:plan.worldPatch});
+   onDetailsChange(saved);
+   setFilter("all");setPage(0);setSelected("");setMode("missing");
+   setMessage("Country ratings cleared. Choose Generate assessments to fill the gaps.");
+  }catch(e){setError(String(e?.message??e));}
+  finally{running.current=false;setBusy(false);setApplying(false);}
+ };
  const select=(key,field,checked)=>{if(valid&&!busy&&!blocked)persist(selectMilitaryProposal(cp,key,field,checked));};
  const apply=async()=>{
   if(blocked||busy||running.current||!valid||!count)return;
@@ -122,16 +140,21 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
    {blockedByUnsavedContext&&<div className="oh-military-card" role="status"><strong>Save scenario changes before generating or applying assessments.</strong><p>Military assessment depends on the saved date, rules and Statistics baselines.</p></div>}
    {invalid&&<div className="oh-military-card" role="alert">Repair invalid population baselines in Statistics before generating.</div>}
    {cp&&!valid&&<div className="oh-military-card" role="alert">The saved assessment no longer matches this scenario. Discard it to start a new assessment.</div>}
+   {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="oh-starting-error">{error}</p>}
    <div className="oh-mg-grid">
     <section className="oh-military-card oh-mg-strategy">{cardTitle("Assessment strategy","Choose how to handle existing data")}
-     <fieldset disabled={busy||blocked||Boolean(cp)} className="oh-mg-modes">{[["missing","Fill missing figures","Complete unfinished profiles without replacing existing values."],["all","Reassess the entire world","Generate a fresh comparative scale. All replacements require review."]].map(([key,title,desc])=><label key={key} data-selected={mode===key||undefined}><input type="radio" name="military-assessment-mode" checked={mode===key} onChange={()=>setMode(key)}/><div><strong>{title}</strong><small>{desc}</small></div></label>)}</fieldset>
+     <fieldset disabled={busy||blocked||Boolean(cp)} className="oh-mg-modes">{[["missing","Fill missing figures","Complete unfinished profiles without replacing existing values."],["all","Reassess the entire world","Review new ratings for all countries and groups. Any figures the AI skips keep their current values."]].map(([key,title,desc])=><label key={key} data-selected={mode===key||undefined}><input type="radio" name="military-assessment-mode" checked={mode===key} onChange={()=>setMode(key)}/><div><strong>{title}</strong><small>{desc}</small></div></label>)}</fieldset>
      <label className="oh-mg-budget"><span>Maximum AI requests this run</span><input aria-label="Maximum AI requests this run" type="number" min={1} max={MILITARY_RUN_CEILING} step={1} value={budget} disabled={busy||blocked} onChange={e=>setBudget(e.target.value)}/><small>Up to 20 entities per request.</small></label>
-     <div className="oh-mg-inset"><strong>{applying?"Applying assessments":busy?"Assessment in progress":"Run preview"}</strong><span data-no-translate>{remaining} {uiString("entities awaiting assessment")}</span><small>{remaining?uiString("Estimated minimum requests")+": "+Math.ceil(remaining/MILITARY_BATCH_MOST):uiString("No further requests necessary for this worklist.")}</small>
+     <div className="oh-mg-inset"><strong>{applying?(cp?"Applying assessments":"Clearing ratings"):busy?"Assessment in progress":"Run preview"}</strong><span data-no-translate>{remaining} {uiString("entities awaiting assessment")}</span><small>{remaining?uiString("Estimated minimum requests")+": "+Math.ceil(remaining/MILITARY_BATCH_MOST):uiString("No further requests necessary for this worklist.")}</small>
       {validBudget&&remaining>max*MILITARY_BATCH_MOST&&<p role="status">{uiString("This request limit cannot cover the remaining roster. Continue generation in another batch.")}</p>}
       {valid&&<><Meter value={reviews.length-remaining} total={reviews.length}/><div className="oh-mg-run-counts"><div><small>Requests used</small><strong data-no-translate>{cp.calls} / {MILITARY_RUN_CEILING}</strong></div><div><small>Complete assessments</small><strong data-no-translate>{summary.complete}</strong></div><div><small>Need attention</small><strong data-no-translate>{incomplete}</strong></div></div>{incomplete>0&&<button type="button" disabled={busy||blocked||cp.calls>=MILITARY_RUN_CEILING||!validBudget} onClick={()=>run(true)}>Retry incomplete assessments</button>}</>}
      </div>
+     <div className="oh-mg-reset">
+      <small>{cp?"Finish or discard the saved assessment before clearing ratings.":uiString("Countries with ratings") + " · " + ratedCountries}</small>
+      <button type="button" disabled={busy||blocked||Boolean(cp)||!ratedCountries} onClick={resetRatings}>Clear country ratings</button>
+     </div>
     </section>
-    <section className="oh-military-card oh-mg-coverage">{cardTitle("What the AI assesses","Required field coverage")}{MILITARY_RATED_FIELDS.map(key=>{const n=rows.filter(r=>r.military?.[key]!=null).length;return <div className="oh-mg-coverage-row" key={key}><div><strong>{labels[key]}</strong><small>{descriptions[key]}</small></div><Meter value={n} total={rows.length}/><span data-no-translate>{n} / {rows.length}</span></div>;})}<div className="oh-mg-coverage-row"><div><strong>Military readiness</strong><small>{input.includeReadiness?"Required field coverage":"Optional preparedness rating"}</small></div><Meter value={rows.filter(r=>r.military?.readiness!=null).length} total={rows.length}/><span data-no-translate>{rows.filter(r=>r.military?.readiness!=null).length} / {rows.length}</span></div><p>{input.includeReadiness?"Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.":"Readiness is optional and is not required for profile completeness."}</p></section>
+    <section className="oh-military-card oh-mg-coverage">{cardTitle("What the AI assesses","Required field coverage")}{MILITARY_RATED_FIELDS.map(key=>{const n=rows.filter(r=>r.military?.[key]!=null).length;return <div className="oh-mg-coverage-row" key={key}><div><strong>{labels[key]}</strong><small>{descriptions[key]}</small></div><Meter value={n} total={rows.length}/><span data-no-translate>{n} / {rows.length}</span></div>;})}<div className="oh-mg-coverage-row"><div><strong>Military readiness</strong><small>{input.includeReadiness?"Required field coverage":"Optional preparedness rating"}</small></div><Meter value={rows.filter(r=>r.military?.readiness!=null).length} total={rows.length}/><span data-no-translate>{rows.filter(r=>r.military?.readiness!=null).length} / {rows.length}</span></div><p>{input.includeReadiness?"Military readiness is required for complete national assessments because the Statistics layout uses it. Unknown readings remain unassessed.":"A full reassessment checks existing national readiness ratings. If the AI skips one, you can retry it."}</p></section>
    </div>
    <section className="oh-military-card oh-mg-population">{cardTitle("Population dependencies","Statistics owns demographics")}
     <div className="oh-mg-pop-counts">{Object.entries(sources).filter(([key])=>key!=="invalid").map(([key,label])=><div key={key}><small>{label}</small><strong data-no-translate>{rows.filter(r=>r.populationSource===key).length}</strong></div>)}<button type="button" aria-pressed={filter==="conflicts"} onClick={()=>{setFilter("conflicts");setPage(0);}}><small>Conflicting population</small><strong data-no-translate>{conflicts}</strong></button></div>
@@ -148,9 +171,8 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
     <div className="oh-mg-pagination"><small data-no-translate>{filtered.length?index*pageSize+1:0}–{Math.min(filtered.length,(index+1)*pageSize)} / {filtered.length}</small><button type="button" disabled={index===0} onClick={()=>setPage(index-1)}>Previous</button><button type="button" disabled={index>=last} onClick={()=>setPage(index+1)}>Next</button></div>
     {current&&<ReviewDetail entry={current} review={reviewMap.get(selected)} disabled={busy||blocked} onSelect={select} onClose={()=>setSelected("")}/>}
    </section>
-   {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="oh-starting-error">{error}</p>}
    {storageError&&<section className="oh-military-card"><p role="alert">Checkpoint storage is unavailable or unreadable. Generation is blocked to protect paid work.</p>{cp&&<button type="button" disabled={busy} onClick={()=>persist(cp)}>Retry saving checkpoint</button>}</section>}
   </div></div>
-  <footer className="oh-war-command oh-mg-footer"><div><strong>{valid?count+" "+uiString("changes selected"):"Existing campaigns remain unaffected."}</strong><small>{valid&&incomplete?"Incomplete assessments remain visible for review.":"Generation is staged. Only Apply to scenario writes accepted figures."}</small></div><div className="oh-mg-actions">{cp&&<button type="button" disabled={busy} onClick={exportCheckpoint}>Export checkpoint</button>}{(cp||storageError)&&<button type="button" disabled={busy} onClick={discard}>Discard checkpoint</button>}{applying?<button type="button" disabled>Applying assessments</button>:busy?<button type="button" disabled={paused} onClick={()=>{pause.current=true;setPaused(true);}}>{paused?"Pausing after batch":"Pause after batch"}</button>:<button type="button" className="oh-ad-primary" disabled={blocked||!validBudget||Boolean(cp&&!valid)||!remaining||Boolean(cp&&cp.calls>=MILITARY_RUN_CEILING)} onClick={()=>run()}>{cp?"Continue generation":"Generate assessments"}</button>}<button type="button" className="oh-ad-primary" disabled={blocked||busy||!valid||!count} onClick={apply}>Apply to scenario</button></div></footer>
+  <footer className="oh-war-command oh-mg-footer"><div><strong>{valid?count+" "+uiString("changes selected"):"Existing campaigns remain unaffected."}</strong><small>{valid&&incomplete?"Incomplete assessments remain visible for review.":"Generation is staged. Only Apply to scenario writes accepted figures."}</small></div><div className="oh-mg-actions">{cp&&<button type="button" disabled={busy} onClick={exportCheckpoint}>Export checkpoint</button>}{(cp||storageError)&&<button type="button" disabled={busy} onClick={discard}>Discard checkpoint</button>}{applying?<button type="button" disabled>{cp?"Applying assessments":"Clearing ratings"}</button>:busy?<button type="button" disabled={paused} onClick={()=>{pause.current=true;setPaused(true);}}>{paused?"Pausing after batch":"Pause after batch"}</button>:<button type="button" className="oh-ad-primary" disabled={blocked||!validBudget||Boolean(cp&&!valid)||!remaining||Boolean(cp&&cp.calls>=MILITARY_RUN_CEILING)} onClick={()=>run()}>{cp?"Continue generation":"Generate assessments"}</button>}<button type="button" className="oh-ad-primary" disabled={blocked||busy||!valid||!count} onClick={apply}>Apply to scenario</button></div></footer>
  </div>;
 }

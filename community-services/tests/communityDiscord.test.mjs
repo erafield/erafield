@@ -296,6 +296,8 @@ test('the only reader procedure works in a read-only transaction and excludes mi
 });
 
 const reasonsMigration=await read('../database/access/community_discord_reasons.sql');
+const reportsMigration=await read('../database/access/community_discord_reports.sql');
+const commentsMigration=await read('../database/access/community_discord_report_comments.sql');
 const namesMigration=await read('../database/access/community_discord_names.sql');
 test.describe('Private decision labels', {concurrency:false},()=>{
 const move=role=>actAs(owner,()=>run("UPDATE erafield_private.accounts SET role=$1 WHERE account_id=$2",[role,reader.accountId]));
@@ -545,6 +547,25 @@ for(const includeReasons of [false,true]) test('private flag, pack, review, sanc
  }
  assert.deepEqual(await summary(admin),{reports:0,appeals:0});
  assert.deepEqual(await page('events',feed.items.at(-1).id),{items:[],next:null});
+ if(includeReasons){
+  await db.exec(reportsMigration);
+  const after=(await page('events','1',25)).items;
+  assert.deepEqual(after.map(({reportDetails,...rest})=>rest),feed.items);
+  assert.deepEqual(after.filter(x=>x.reportDetails).map(x=>[x.caseId,x.reportDetails]),[
+   [report,{title:'Flag',creator:'PlayerQA',category:'content'}],
+   [review,{title:'Fixture',version:1,creator:'PlayerQA',category:'spam'}]
+  ]);
+  const packReport=await write("INSERT INTO erafield_private.public_pack_reports(reporter_id,request_id,pack_id,title,members,category,explanation) VALUES($1,$2,$3,'Reported pack title',$4,'rights',$5) RETURNING report_id",[reporter,uuid(),pack,[flag],privateText]);
+  const [newReport]=await getFeed(after.at(-1).id);
+  assert.equal(newReport.caseId,packReport);
+  assert.deepEqual(newReport.reportDetails,{title:'Reported pack title',creator:'PlayerQA',category:'rights'});
+  assert.doesNotMatch(JSON.stringify([...after,newReport]),/NoConnection|example\.invalid/);
+  assert.ok(!JSON.stringify([...after,newReport]).includes(privateText));
+  await db.exec(commentsMigration);
+  const withComments=await getFeed('1');
+  assert.deepEqual(withComments,[...after,newReport].map(row=>row.type==='report'?
+   {...row,reportDetails:{...row.reportDetails,comment:privateText}}:row));
+ }
 });
 
 
@@ -558,6 +579,102 @@ async function ordinaryFixture(){
  await write('SELECT erafield_private.finalize_publication($1,$2)',[creator,reservation]);
  return {creator,staff,hash,write,scenario,version};
 }
+
+test('Discord report details use the reported listing, preserve the cursor and never expose the reporter',async t=>{
+ await transactionTest(t,1);
+ await beforeReasons();
+ await assert.rejects(db.exec(reportsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ await db.exec(reasonsMigration);
+ const {creator,write,scenario,version,hash}=await ordinaryFixture();
+ const editTitle=(revision,title,date)=>write(`INSERT INTO erafield_private.workshop_listing_edits
+  (scenario_id,version_id,owner_id,request_id,payload_sha256,revision,title,description,categories,tags,edited_at)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,'{}','{}',$9) RETURNING revision`,
+  [scenario,version,creator,uuid(),hash,revision,title,privateText,date]);
+ await editTitle(1,'Public title','2024-01-01');
+ const report=await write(`INSERT INTO erafield_private.content_reports
+  (reporter_id,request_id,scenario_id,version_id,category,explanation,created_at)
+  VALUES($1,$2,$3,$4,'metadata',$5,'2024-01-02') RETURNING report_id`,[reader.accountId,uuid(),scenario,version,privateText]);
+ await editTitle(2,'Newer title','2024-01-03');
+ const before=await getFeed();
+ await actAs(owner,()=>db.exec('GRANT SELECT ON erafield_private.discord_feed TO erafield_discord_reader;'));
+ await assert.rejects(db.exec(reportsMigration),/Unexpected Discord reader privileges/);
+ await db.exec('ROLLBACK;');
+ await actAs(owner,()=>db.exec('REVOKE SELECT ON erafield_private.discord_feed FROM erafield_discord_reader;'));
+ await db.exec(reportsMigration);
+ await assert.rejects(db.exec(reportsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ for(const role of ['anon','authenticated','service_role','erafield_discord_reader',login]){
+  assert.equal(await value("SELECT has_table_privilege($1,'erafield_private.discord_report_details','SELECT')",[role]),false);
+ }
+ const after=await getFeed();
+ assert.deepEqual(after.map(({reportDetails,...rest})=>rest),before);
+ const last=after.at(-1);
+ assert.equal(last.caseId,report);
+ assert.deepEqual(last.reportDetails,{title:'Public title',version:1,creator:'PlayerQA',category:'metadata'});
+ assert.deepEqual(await page('events',before.at(-2).id,1),{items:[last],next:null});
+ assert.deepEqual(await page('events',last.id),{items:[],next:null});
+ for(const secret of [privateText,reader.accountId,'NoConnection','Newer title',creator,version,scenario])
+  assert.ok(!JSON.stringify(last).includes(secret));
+ const revision=await write(`INSERT INTO erafield_private.workshop_review_revisions
+  (revision_id,scenario_id,reviewed_version_id,author_id,ordinal,body) VALUES($1,$2,$3,$4,1,$5) RETURNING revision_id`,
+  [uuid(),scenario,version,mod.accountId,privateText]);
+ await write(`INSERT INTO erafield_private.workshop_review_reports
+  (reporter_id,request_id,revision_id,displayed_version_id,category,explanation)
+  VALUES($1,$2,$3,$4,'harassment',$5) RETURNING report_id`,[reader.accountId,uuid(),revision,version,privateText]);
+ const [review]=await getFeed(last.id);
+ assert.deepEqual(review.reportDetails,{title:'Newer title',version:1,creator:'StaffQA',category:'harassment'});
+ assert.ok(!JSON.stringify(review).includes(privateText));
+ const nextHash='c'.repeat(64);
+ const second=await write(`INSERT INTO erafield_private.scenario_versions
+  (scenario_id,ordinal,title,package_sha256,package_bytes,media_type,ordinary_file)
+  VALUES($1,2,'Second edition',$2,1234,'application/json',true) RETURNING version_id`,[scenario,nextHash]);
+ const reservation=await write('SELECT erafield_private.reserve_publication($1,$2,$3,$4,$5)',[creator,uuid(),scenario,second,version]);
+ await write(`INSERT INTO erafield_private.scenario_admissions(scenario_id,version_id,storage_receipt_sha256,admission_kind)
+  VALUES($1,$2,$3,'ordinary-file') RETURNING version_id`,[scenario,second,nextHash]);
+ await write('SELECT erafield_private.finalize_publication($1,$2)',[creator,reservation]);
+ assert.deepEqual(await getFeed(),[...after,review]);
+ // Even if a self-report reaches the ledger, never send the reporter's username.
+ await write(`INSERT INTO erafield_private.content_reports(reporter_id,request_id,scenario_id,version_id,category,explanation)
+  VALUES($1,$2,$3,$4,'other',$5) RETURNING report_id`,[creator,uuid(),scenario,second,privateText]);
+ const [self]=await getFeed(review.id);
+ assert.deepEqual(self.reportDetails,{title:'Second edition',version:2,category:'other'});
+ assert.ok(!JSON.stringify(self).includes('PlayerQA'));
+});
+
+test('only private reports carry filtered comments, without granting access to reporter data',async t=>{
+ await transactionTest(t,1);
+ await beforeReasons();
+ await db.exec(reasonsMigration);
+ await assert.rejects(db.exec(commentsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ await db.exec(reportsMigration);
+ const {scenario,version,write}=await ordinaryFixture();
+ const submit=explanation=>write(`INSERT INTO erafield_private.content_reports
+  (reporter_id,request_id,scenario_id,version_id,category,explanation)
+  VALUES($1,$2,$3,$4,'content',$5) RETURNING report_id`,[reader.accountId,uuid(),scenario,version,explanation]);
+ const plain='There are too many horses here.';
+ await submit(plain);
+ const before=await getFeed();
+ await db.exec(commentsMigration);
+ await assert.rejects(db.exec(commentsMigration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ const after=await getFeed();
+ assert.equal(after.at(-1).reportDetails.comment,plain);
+ delete after.at(-1).reportDetails.comment;
+ assert.deepEqual(after,before);
+ for(const role of ['anon','authenticated','service_role','erafield_discord_reader',login]){
+  assert.equal(await value("SELECT has_table_privilege($1,'erafield_private.discord_report_details','SELECT')",[role]),false);
+ }
+ await submit('Flagged by NOconnecTION and No\u200bConnection contact me@example.invalid <@123456789012345678> https://example.invalid/path +371 1234 5678 '+reader.accountId);
+ const [row]=await getFeed(before.at(-1).id);
+ assert.match(row.reportDetails.comment,/Flagged by \[redacted\]/);
+ assert.doesNotMatch(row.reportDetails.comment,/noconnection|example|@|https|1234|5678/i);
+ assert.ok(!JSON.stringify(row).includes(reader.accountId));
+ const long='\u{1f40e}'.repeat(2000);
+ await submit(long);
+ assert.equal((await getFeed(row.id))[0].reportDetails.comment,long);
+});
 
 test('editorial changes log once to private decisions without exposing reasons or account IDs',async t=>{
  await transactionTest(t,0);

@@ -8,6 +8,9 @@
 .oh-mg-modes label[data-selected]{background:var(--oh-ui-active);border-color:var(--oh-ui-accent)}
 .oh-mg-modes label>div{display:grid;gap:.3rem}.oh-mg-modes strong{font-size:.84rem}.oh-mg-modes small{color:var(--oh-grey-muted);font-size:.75rem}
 .oh-mg-studio input[type=radio],.oh-mg-studio input[type=checkbox]{accent-color:var(--oh-ui-accent)}
+.oh-mg-reset{display:flex;align-items:center;justify-content:space-between;gap:.45rem .8rem;flex-wrap:wrap;border-top:1px solid var(--oh-grey-border);padding-top:.65rem}
+.oh-mg-reset small{flex:1 1 11rem;font-size:.73rem;color:var(--oh-grey-muted)}
+.oh-mg-reset button{font-size:.76rem!important}
 .oh-mg-budget{display:grid;grid-template-columns:auto minmax(65px,100px) 1fr;align-items:center;gap:.65rem;font-size:.78rem}
 .oh-mg-budget small{color:var(--oh-grey-muted);font-size:.72rem}.oh-mg-budget input{width:100%}
 .oh-mg-inset{display:grid;gap:.4rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:7px;padding:.7rem;font-size:.78rem}

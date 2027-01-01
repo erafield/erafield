@@ -9,7 +9,7 @@ const credentials={email:"fixture@example.invalid",password:"Fixture-only!"};
 function fixture({enabled=true,runtime={},acquireChallenge,...options}={}){
  const calls=[],done=[];
  const actions=createAccountLifecycleActions({
-  ...options,authenticatorSetupEnabled:enabled,validateNewPassword:()=>false,onComplete:r=>done.push(r.phase),
+  setupMethods:["email"],...options,authenticatorSetupEnabled:enabled,validateNewPassword:()=>false,onComplete:r=>done.push(r.phase),
   acquireChallenge:acquireChallenge??(async()=>{calls.push("security");return {phase:"solved",token:"fixture"};}),
   runtime:{
    sessionClient:{verify:async()=>phase("signed_out")},
@@ -29,8 +29,7 @@ function fixture({enabled=true,runtime={},acquireChallenge,...options}={}){
  });
  const send=(op,args={})=>actions.dispatch(op,args);
  const start=async()=>{
-  assert.equal((await send("init")).authenticatorSetupEnabled,true);
-  assert.equal((await send("open_setup")).screen,"setup_start");
+  assert.equal((await send("init")).screen,"setup_start");
   return send("setup_start",credentials);
  };
  return {actions,calls,done,send,start};
@@ -39,9 +38,9 @@ function fixture({enabled=true,runtime={},acquireChallenge,...options}={}){
 test("ordinary login and direct calls cannot enroll, even with an enabled host",async()=>{
  assert.throws(()=>fixture({runtime:{beginAuthenticatorSetup:undefined}}));
  for(const enabled of [false,true]){
-  const {send,calls,done}=fixture({enabled});
+  const {send,calls,done}=fixture({enabled,setupMethods:[]});
   assert.equal((await send("init")).authenticatorSetupEnabled===true,enabled);
-  if(!enabled)assert.equal((await send("open_setup")).phase,"invalid_input");
+  assert.equal((await send("open_setup")).phase,"invalid_input");
   assert.equal((await send("navigate",{screen:"setup_start"})).phase,"invalid_input");
   assert.equal((await send("setup_start",credentials)).phase,"invalid_input");
   assert.equal((await send("setup_verify",{code:"123456"})).phase,"invalid_input");
@@ -63,6 +62,7 @@ test("setup reauthenticates, validates the matrix, verifies a six-digit code and
   assert.equal((await send(op,args)).phase,"invalid_input");
  }
  assert.deepEqual(await send("setup_verify",{code:"012345"}),{phase:"authenticator_added",screen:"sign_in"});
+  assert.equal((await send("open_setup")).phase,"invalid_input");
  assert.deepEqual(done,[]);
  assert.equal((await send("setup_verify",{code:"012345"})).phase,"invalid_input");
  await send("sign_in",{...credentials,remember:false,authenticator:"654321"});
@@ -136,7 +136,7 @@ for(const provider of ["discord","google"])test(provider+" confirmation and code
  let prompt;
  const required=new Promise(r=>{prompt=r;});
  const {send,calls,done}=fixture({
-  socialProviders:[provider],initialSetup:true,onCodeRequired:prompt,
+  socialProviders:["discord","google"],setupMethods:[provider],onCodeRequired:prompt,
   runtime:{
    signInSocial:assert.fail,cancelSocial:async()=>phase("cancelled"),
    async beginSocialAuthenticatorSetup(selected){assert.equal(selected,provider);return challenge();},
@@ -148,7 +148,10 @@ for(const provider of ["discord","google"])test(provider+" confirmation and code
   }
  });
  const init=await send("init");
- assert.equal(init.providerSetup,true);assert.equal(init.screen,"setup_start");
+ assert.deepEqual(init.setupMethods,[provider]);assert.equal(init.screen,"setup_start");
+ assert.deepEqual(init.providers,["discord","google"]);
+ assert.equal((await send("setup_social",{provider:provider==="google"?"discord":"google"})).phase,"invalid_input");
+ assert.equal((await send("setup_start",credentials)).phase,"invalid_input");
  assert.equal((await send("setup_social",{provider:"unsupported"})).phase,"invalid_input");
  assert.equal((await send("setup_social",{provider,password:"no"})).phase,"invalid_input");
  assert.deepEqual((await send("setup_social",{provider})).qr,qr);
@@ -169,7 +172,7 @@ for(const provider of ["discord","google"])test(provider+" confirmation and code
 test("closing the account window drains an unanswered browser login code",async()=>{
  let prompt;
  const required=new Promise(r=>{prompt=r;});
- const f=fixture({socialProviders:["discord"],onCodeRequired:prompt,runtime:{
+ const f=fixture({socialProviders:["discord"],setupMethods:[],onCodeRequired:prompt,runtime:{
   signInSocial:assert.fail,cancelSocial:async()=>phase("cancelled"),
   async signInSocialChosen(p,r,request){assert.equal(await request(),null);return phase("cancelled");}
  }});

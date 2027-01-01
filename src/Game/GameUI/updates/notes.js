@@ -57,6 +57,27 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-linked-authenticator-methods", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Setting up two-factor authentication",
+      items: [
+        "Sign in on desktop, open Account and choose Set up authenticator.",
+        "You'll only see sign-in methods linked to your account. If the game can't check them, you'll stay signed in so you can try again.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-military-ratings", kind: "minor", channel: "beta", date: "2027-01-01",
+    banners: [{
+      title: "Military ratings in the World Designer",
+      items: [
+        "New campaigns now use the military ratings you accept, even in scenarios made from a saved game.",
+        "If a fresh assessment skips an existing readiness rating, you can retry it before applying your changes.",
+        "Open Military and choose Generation to clear every country's ratings. Groups, population and existing campaigns stay as they are.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-social-authenticator", kind: "minor", channel: "beta", date: "2027-01-01",
     banners: [{
       title: "Workshop updates and two-factor authentication",

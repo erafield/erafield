@@ -20,24 +20,63 @@ export const badgeTitles=Object.freeze({
   developer:"Developer",verified_designer:"Verified Designer",closed_beta_tester:"Closed Beta Tester"
 });
 const categories={scenario:"World",flag:"Flag",pack:"Flag pack",review:"Review",account:"Account"};
+const reportCategories={
+  rights:"Rights or attribution",metadata:"Misleading listing",content:"Inappropriate content",
+  harassment:"Harassment",spam:"Spam",other:"Other"
+};
+const safeName=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_]{1,22}[A-Za-z0-9]$/.test(v);
 const decimal=v=>typeof v==="string"&&/^[1-9]\d{0,18}$/.test(v);
 const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const flagShape=row=>row&&fields.every(key=>typeof row[key]==="boolean");
 const binding=(c,botId)=>[guildId,botId,...fields.map(k=>c[k+"RoleId"]),c.trusteeRoleId,c.logChannelId,c.reportsChannelId].join(":");
 
-// Use only the dedicated staff decision projection. Never fall back to
-// report text, appeal explanations, raw payload fields or evidence.
-function renderDecisionReason(value){
-  if(typeof value!=="string")return "No reason recorded";
-  const plain=value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ")
+// Only use dedicated display fields from the bridge. Never fall back to raw
+// explanations, review bodies, evidence or actor information.
+function plainText(value){
+  if(typeof value!=="string")return "";
+  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ")
     .replace(/[`<>]/g," ").trim().split(/\s+/u)
     .map(word=>/@|https?:\/\/|www\.|discord\.gg\/|[0-9]{17,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{64}/i.test(word)?"[redacted]":word)
     .join(" ");
-  if(!plain)return "No reason recorded";
+}
+
+function inertText(value){
+  const plain=plainText(value);
+  if(!plain)return "";
   // A single code span keeps user markup inert. Bound the complete field
   // to 1024 UTF-16 units without cutting a supplementary character in half.
   const text=plain.length<=1022?plain:plain.slice(0,1021).replace(/[\uD800-\uDBFF]$/,"")+"\u2026";
   return "`"+text+"`";
+}
+
+// Up to 2,000 Unicode characters can take 4,000 UTF-16 units. Leave room
+// for the other fields and never split a surrogate pair or a code span.
+function commentFields(value){
+  const plain=plainText(value);
+  const parts=[];
+  for(let offset=0;offset<plain.length&&parts.length<4;){
+    const last=parts.length===3&&plain.length-offset>1022;
+    const part=plain.slice(offset,offset+(last?1021:1022)).replace(/[\uD800-\uDBFF]$/,"");
+    if(!part)break;
+    parts.push({name:parts.length?"Comment (continued)":"Reporter's comment",
+      value:"`"+part+(last?"\u2026":"")+"`"});
+    offset+=part.length;
+  }
+  return parts;
+}
+
+function reportFields(kind,details){
+  if(!details||typeof details.category!=="string"||!Object.hasOwn(reportCategories,details.category))return [];
+  const fields=[];
+  const label=inertText(details.title);
+  if(label)fields.push({name:kind==="review"?"Review of":categories[kind],value:label});
+  if((kind==="scenario"||kind==="review")&&Number.isSafeInteger(details.version)&&details.version>0)
+    fields.push({name:"Version",value:String(details.version),inline:true});
+  if(safeName(details.creator))
+    fields.push({name:kind==="review"?"Author":"Creator",value:"`"+details.creator+"`",inline:true});
+  fields.push({name:"Category",value:reportCategories[details.category],inline:true});
+  fields.push(...commentFields(details.comment));
+  return fields;
 }
 
 export function renderEvent(event){
@@ -55,14 +94,14 @@ export function renderEvent(event){
     title=badgeTitles[event.badge]+(type==="badge_award"?" awarded":" revoked");
   }
   const manual=type==="appoint_administrator"||type==="revoke_administrator";
-  const safeName=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_]{1,22}[A-Za-z0-9]$/.test(v);
-  const fields=[];
+  const fields=type==="report"&&category!=="account"&&caseId?reportFields(category,event.reportDetails):[];
   const target=!report&&safeName(event.targetUsername);
   // Public, user-supplied names are inert text, never markdown or mentions.
   const scenario=editorial&&typeof event.scenarioTitle==="string"&&
     Number.isSafeInteger(event.scenarioOrdinal)&&event.scenarioOrdinal>0
     ?Array.from(event.scenarioTitle.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu," ").replace(/[`@<>]/g," ").replace(/\s+/g," ").trim()).slice(0,160).join(""):"";
-  if(scenario)fields.push({name:"Scenario",value:"`"+scenario+"`",inline:true});
+  if(fields.length)title="New "+categories[category].toLowerCase()+" report";
+  else if(scenario)fields.push({name:"Scenario",value:"`"+scenario+"`",inline:true});
   else if(!target||category!=="account")fields.push({name:"Subject",value:categories[category],inline:true});
   if(target)fields.push({name:category==="account"?"Account":category==="review"?"Author":"Creator",
     value:"`"+event.targetUsername+"`",inline:true});
@@ -70,7 +109,7 @@ export function renderEvent(event){
   else if(!report&&safeName(event.actorUsername))fields.push({name:"Staff",value:"`"+event.actorUsername+"`",inline:true});
   if(scenario)fields.push({name:"Version",value:String(event.scenarioOrdinal),inline:true});
   else if(caseId)fields.push({name:editorial?"Version":"Case",value:caseId});
-  if(!report)fields.push({name:"Reason",value:renderDecisionReason(event.decisionReason)});
+  if(!report)fields.push({name:"Reason",value:inertText(event.decisionReason)||"No reason recorded"});
   return {nonce:"ef-"+id,enforce_nonce:true,allowed_mentions:{parse:[]},embeds:[{
     title,color:report?0xd4b46a:0x477f80,timestamp:new Date(createdAt).toISOString(),
     fields,footer:{text:"erafield · event "+id}

@@ -90,22 +90,19 @@ export function checkGuild(g,c){
 export function checkChannel(g,c,key,channel){
   requireThat(channel?.id===c[key+"ChannelId"]&&channel.guild_id===guildId&&channel.type===0&&
     channelName(channel.name,suffixes[key])&&Array.isArray(channel.permission_overwrites),"DISCORD_CHANNEL_MISMATCH");
-  let everyone=null,allow=0n,deny=0n,personal=null;
+  // Discord manages the audience. Only evaluate overrides that affect our bot.
+  let everyone={yes:0n,no:0n},allow=0n,deny=0n,personal=null;
   const seen=new Set();
   for(const o of channel.permission_overwrites){
+    if(o.type===1&&o.id!==g.botId)continue;
+    if(o.type===0&&o.id!==guildId&&!g.member.roles.includes(o.id))continue;
     requireThat(validId(o.id)&&!seen.has(o.id)&&[0,1].includes(o.type),"DISCORD_OVERWRITE");
     seen.add(o.id);
     const yes=bits(o.allow),no=bits(o.deny);
     if(o.type===0&&o.id===guildId){everyone={yes,no};continue;}
-    const role=o.type===0?g.roles.get(o.id):null;
-    const permitted=o.type===1?[g.botId,g.owner].includes(o.id):
-      [c.trusteeRoleId,c.moderatorRoleId].includes(o.id)||role?.tags?.bot_id===g.botId||
-      (role&&(bits(role.permissions)&admin));
-    requireThat(!(yes&view)||permitted,"DISCORD_CHANNEL_EXPOSED");
-    if(o.type===1&&o.id===g.botId)personal={yes,no};
-    if(o.type===0&&g.member.roles.includes(o.id)){allow|=yes;deny|=no;}
+    if(o.type===1)personal={yes,no};
+    else {allow|=yes;deny|=no;}
   }
-  requireThat(everyone&&(everyone.no&view)&&!(everyone.yes&view),"DISCORD_CHANNEL_EXPOSED");
   let permissions=(((g.permissions&~everyone.no)|everyone.yes)&~deny)|allow;
   if(personal)permissions=(permissions&~personal.no)|personal.yes;
   requireThat((permissions&(view|send|embed))===(view|send|embed),"DISCORD_CHANNEL_PERMISSIONS");

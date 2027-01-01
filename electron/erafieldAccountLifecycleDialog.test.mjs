@@ -6,10 +6,10 @@ const phase=phase=>({phase});
 const qr=Array.from({length:21},(_,i)=>String(i%2).repeat(21));
 const challenge=()=>({phase:"challenge_ready",expiresEpoch:Math.floor(Date.now()/1000)+120,qr});
 const credentials={email:"fixture@example.invalid",password:"Fixture-only!"};
-function fixture({enabled=true,runtime={},acquireChallenge}={}){
+function fixture({enabled=true,runtime={},acquireChallenge,...options}={}){
  const calls=[],done=[];
  const actions=createAccountLifecycleActions({
-  authenticatorSetupEnabled:enabled,validateNewPassword:()=>false,onComplete:r=>done.push(r.phase),
+  ...options,authenticatorSetupEnabled:enabled,validateNewPassword:()=>false,onComplete:r=>done.push(r.phase),
   acquireChallenge:acquireChallenge??(async()=>{calls.push("security");return {phase:"solved",token:"fixture"};}),
   runtime:{
    sessionClient:{verify:async()=>phase("signed_out")},
@@ -130,4 +130,51 @@ test("host cancels an abandoned setup on timeout, explicit cancellation or windo
   assert.deepEqual(f.calls,["security","start","cancel"]);
   assert.deepEqual(f.done,[]);
  }
+});
+
+for(const provider of ["discord","google"])test(provider+" confirmation and code stay in the private Account dialog",async()=>{
+ let prompt;
+ const required=new Promise(r=>{prompt=r;});
+ const {send,calls,done}=fixture({
+  socialProviders:[provider],initialSetup:true,onCodeRequired:prompt,
+  runtime:{
+   signInSocial:assert.fail,cancelSocial:async()=>phase("cancelled"),
+   async beginSocialAuthenticatorSetup(selected){assert.equal(selected,provider);return challenge();},
+   async signInSocialChosen(selected,remember,request){
+    assert.equal(selected,provider);assert.equal(remember,false);
+    assert.equal(await request(),"012345");
+    return phase("signed_in_unverified");
+   }
+  }
+ });
+ const init=await send("init");
+ assert.equal(init.providerSetup,true);assert.equal(init.screen,"setup_start");
+ assert.equal((await send("setup_social",{provider:"unsupported"})).phase,"invalid_input");
+ assert.equal((await send("setup_social",{provider,password:"no"})).phase,"invalid_input");
+ assert.deepEqual((await send("setup_social",{provider})).qr,qr);
+ assert.deepEqual(calls,[]);
+ assert.equal((await send("setup_verify",{code:"012345"})).phase,"authenticator_added");
+ assert.equal((await send("social_code",{code:"012345"})).phase,"invalid_input");
+ const login=send("social",{provider,remember:false});
+ await required;
+ assert.equal((await send("social_code",{code:"12345"})).phase,"invalid_input");
+ assert.equal((await send("social_code",{code:"012345",extra:1})).phase,"invalid_input");
+ assert.deepEqual(done,[]);
+ assert.equal((await send("social_code",{code:"012345"})).phase,"ready");
+ assert.equal((await login).phase,"signed_in_unverified");
+ assert.equal((await send("social_code",{code:"012345"})).phase,"invalid_input");
+ assert.deepEqual(calls,["verify"]);
+});
+
+test("closing the account window drains an unanswered browser login code",async()=>{
+ let prompt;
+ const required=new Promise(r=>{prompt=r;});
+ const f=fixture({socialProviders:["discord"],onCodeRequired:prompt,runtime:{
+  signInSocial:assert.fail,cancelSocial:async()=>phase("cancelled"),
+  async signInSocialChosen(p,r,request){assert.equal(await request(),null);return phase("cancelled");}
+ }});
+ await f.send("init");
+ const pending=f.send("social",{provider:"discord",remember:false});await required;
+ await f.actions.close();await pending;
+ assert.deepEqual(f.done,[]);
 });

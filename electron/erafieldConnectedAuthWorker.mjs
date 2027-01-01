@@ -59,7 +59,18 @@ async function openBrowser(url){
   opening={id:current.id,resolve,reject,timer};post({type:"browser",id:current.id,url});
  });
 }
-function denyBrowser(){if(opening){const p=opening;opening=null;clearTimeout(p.timer);p.reject(Error("AUTH_BROWSER_UNAVAILABLE"));}}
+// Request the code only after the browser has returned and a factor exists.
+let codePrompt=null;
+function requestSocialCode(marker){
+ if(ordinaryWorkshopPort===null||codePrompt||activeSocial!==marker||socialCancelled(marker)||!owns())return null;
+ return new Promise(resolve=>{
+  const finish=code=>{clearTimeout(timer);codePrompt=null;resolve(code);};
+  const timer=setTimeout(()=>finish(null),120000);
+  codePrompt={id:marker.id,finish};
+  post({type:"socialCodeRequired",id:marker.id});
+ });
+}
+function denyBrowser(){codePrompt?.finish(null);if(opening){const p=opening;opening=null;clearTimeout(p.timer);p.reject(Error("AUTH_BROWSER_UNAVAILABLE"));}}
 async function shutdown(){
  if(closed)return false;
  let confirmed=true;denyBrowser();
@@ -93,7 +104,7 @@ async function chosen(a,method,args,remember,marker=null,authenticator=undefined
  if(!owns()||!started||starting||typeof remember!=="boolean")return laneUnavailable();
  const before=pref.read();if(before.phase==="unavailable")return laneUnavailable();
  if(marker&&socialCancelled(marker))return {phase:"cancelled"};
- const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker)):a[method](...args,remember,...(authenticator===undefined?[]:[authenticator])));
+ const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker),...(ordinaryWorkshopPort!==null?[()=>requestSocialCode(marker)]:[])):a[method](...args,remember,...(authenticator===undefined?[]:[authenticator])));
  if(!chosenAccepted.has(result?.phase)&&!(remember===false&&result?.phase==="storage_unavailable"))return result;
  if(closing||!owns()||!pref.write(remember))return {phase:"outcome_unknown"};
  return result;
@@ -102,7 +113,7 @@ async function chosen(a,method,args,remember,marker=null,authenticator=undefined
 // Cancellation, shutdown and read-only custody remain independently routable.
 let exclusiveOperation=null;
 const exclusiveMethods=new Set(["signInChosen","signIn","signInSocialChosen","signInSocial","signUp","verifySignupEmail","completeProfile","signOut","rememberSession","forgetRememberedSession","restoreRememberedSession","renameAccount","finishChosenSignIn","profileStatus","requestRecovery","verifyRecoveryCode","setRecoveredPassword"]);
-if(ordinaryWorkshopPort!==null){exclusiveMethods.add("beginAuthenticatorSetup");exclusiveMethods.add("verifyAuthenticatorSetup");exclusiveMethods.add("workshopAction");exclusiveMethods.add("workshopReviews");}
+if(ordinaryWorkshopPort!==null){exclusiveMethods.add("beginAuthenticatorSetup");exclusiveMethods.add("beginSocialAuthenticatorSetup");exclusiveMethods.add("verifyAuthenticatorSetup");exclusiveMethods.add("workshopAction");exclusiveMethods.add("workshopReviews");}
 async function run(id,method,args){
  if(!exclusiveMethods.has(method)){
   if((exclusiveOperation!==null||ordinaryControl?.isMutationBusy())&&method==="reconcilePresentation")return null;
@@ -123,7 +134,7 @@ async function run(id,method,args){
   ["ownPublications","ownVersions","ownListing","ownReview","state","savedScenarios"].includes(action?.operation)||
   (action?.operation==="community"&&action.payload?.operation==="self");
  // Retain only the presence of the code on the exclusive ticket.
- const ticket={id,method,drainable,drained,passwordAuthenticator:method==="signInChosen"&&args[4]!==undefined};exclusiveOperation=ticket;
+ const ticket={id,method,drainable,drained,passwordAuthenticator:method==="signInChosen"&&args[4]!==undefined||method==="signInSocialChosen"&&ordinaryWorkshopPort!==null};exclusiveOperation=ticket;
  try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;release();}
 }
 // The ordinary lane owns one foreground intent (including its bounded wait).
@@ -149,11 +160,20 @@ async function runOperation(id,method,args){
  if(method==="assertCustody")return true;
  if(method==="startPersistence")return await initialize();
  if(method==="getRememberPreference")return pref.read();
+ if(method==="beginSocialAuthenticatorSetup"){
+  if(activeSocial)return {phase:"busy"};
+  const marker={id,cancelled:false};activeSocial=marker;
+  try{return await beginPrivateSetup(a,args,()=>!closing&&owns()&&exclusiveOperation?.id===id,true);}
+  finally{activeSocial=null;denyBrowser();}
+ }
  if(method==="beginAuthenticatorSetup"){
   return beginPrivateSetup(a,args,()=>!closing&&owns()&&exclusiveOperation?.id===id);
  }
  // Cancellation is deliberately allowed to interrupt an outstanding setup.
- if(method==="cancelAuthenticatorSetup")return a.cancelAuthenticatorSetup();
+ if(method==="cancelAuthenticatorSetup"){
+  if(exclusiveOperation?.method==="beginSocialAuthenticatorSetup"&&activeSocial){activeSocial.cancelled=true;denyBrowser();}
+  return a.cancelAuthenticatorSetup();
+ }
  if(method==="verifyAuthenticatorSetup")return a.verifyAuthenticatorSetup(args[0]);
  if(method==="verify")return await a.sessionClient.verify();
  if(method==="readPresentationDetails"){const r=await a.readPresentationDetails(args[0]),s=a.getLifecycleSnapshot();return r.lifecycleGeneration===s.lifecycleGeneration&&r.credentialGeneration===s.credentialGeneration?r:{lifecycleGeneration:s.lifecycleGeneration,credentialGeneration:s.credentialGeneration,detail:laneUnavailable()};}
@@ -244,6 +264,11 @@ async function boot(){
 parentPort.on("message",m=>{
  if(closed)return;
  if(m?.ownerEpoch!==ownerEpoch){void stop();return;}
+ if(m.type==="socialCodeResult"&&exact(m,["ownerEpoch","type","id","code"])&&Number.isSafeInteger(m.id)&&
+  (m.code===null||typeof m.code==="string"&&m.code.length===6&&/^[0-9]{6}$/.test(m.code))){
+  if(codePrompt?.id===m.id&&activeSocial?.id===m.id)codePrompt.finish(!closing&&owns()&&!socialCancelled(activeSocial)?m.code:null);
+  return;
+ }
  if(m.type==="browserResult"&&exact(m,["ownerEpoch","type","id","ok"])&&opening?.id===m.id&&typeof m.ok==="boolean"){
   const p=opening;opening=null;clearTimeout(p.timer);if(m.ok&&activeSocial&&!socialCancelled(activeSocial)&&owns()&&!socialCancelled(activeSocial))p.resolve();else p.reject(Error("AUTH_BROWSER_UNAVAILABLE"));return;
  }

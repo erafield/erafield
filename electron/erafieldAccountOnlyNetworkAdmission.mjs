@@ -50,7 +50,7 @@ export function classifyAccountOnlyRequest(url,options,{publishableKey,https,pro
   }
   // The trusted SDK transport separately consumes a single-use permit for the
   // exact bearer, factor and body. Enrollment requires its own setup ticket.
-  const begin=authenticatorSetup==="beginAuthenticatorSetup",confirm=authenticatorSetup==="verifyAuthenticatorSetup";
+  const begin=authenticatorSetup==="beginAuthenticatorSetup"||socialEnabled===true&&authenticatorSetup==="beginSocialAuthenticatorSetup",confirm=authenticatorSetup==="verifyAuthenticatorSetup";
   if((passwordAuthenticator===true||begin||confirm)&&productionAccounts===true&&accountManagement===true){
    const read=route==="/auth/v1/user"&&options.method==="GET";
    const factor=options.method==="POST"&&/^\/auth\/v1\/factors\/(?!00000000-0000-0000-0000-000000000000\/)[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/(challenge|verify)$/.test(route);

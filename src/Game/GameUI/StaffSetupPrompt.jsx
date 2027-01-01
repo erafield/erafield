@@ -74,7 +74,7 @@ function SetupDialog({controller, active, session, opening, onManualClose}) {
         <p>Staff tools require two-factor authentication. Pair an authenticator app on your phone to unlock them.</p>
         {!lifecycle && <p>In the desktop game, open Account and choose Set up authenticator.</p>}
       </>}
-      {confirm && <p>Save your game first. You'll need your erafield email, password and phone. After pairing, sign in with a fresh six-digit code.</p>}
+      {confirm && <p>Save your game first. Confirm this account with Discord, Google or your erafield password. Scan the QR code with your phone, then sign in again with a fresh six-digit code.</p>}
       {stage === "failed" && <p role="alert">Couldn't open setup. Check your account and try again.</p>}
       <div className="ef-staff-setup-buttons">
         <button type="button" className="ef-button" disabled={busy} onClick={dismiss}>{confirm ? "Cancel" : "Later"}</button>

@@ -13,19 +13,21 @@ function makeMatrix(label,key){
  return qr.modules.map(row=>row.map(dark=>dark?"1":"0").join(""));
 }
 
-export async function beginPrivateSetup(runtime,args,current){
+export async function beginPrivateSetup(runtime,args,current,social=false){
  let matrix=null;
- const [email,password,captcha]=args;
+ const [identity,password,captcha]=args;
  try{
-  const result=await runtime.beginAuthenticatorSetup(email,password,captcha,key=>{
+  const present=key=>{
    if(!current()||matrix)return false;
-   matrix=makeMatrix(email,key);
+   matrix=makeMatrix(social?(identity==="google"?"Google":"Discord"):identity,key);
    return true;
-  });
+  };
+  const result=social?await runtime.beginSocialAuthenticatorSetup(identity,present)
+   :await runtime.beginAuthenticatorSetup(identity,password,captcha,present);
   const reply=result?.phase==="challenge_ready"
    ?{phase:result.phase,expiresEpoch:result.expiresEpoch,qr:matrix}
    :result;
-  if(current()&&validLaneReply("beginAuthenticatorSetup",reply))return reply;
+  if(current()&&validLaneReply(social?"beginSocialAuthenticatorSetup":"beginAuthenticatorSetup",reply))return reply;
  }catch{/* Never return provider errors or partial credentials. */}
  finally{matrix=null;}
  try{await runtime.cancelAuthenticatorSetup();}catch{}

@@ -9,7 +9,7 @@ const hash=b=>createHash("sha256").update(b).digest("hex");
 const encode=v=>Buffer.from(JSON.stringify(v,null,2)+"\n");
 const prefix="resources/erafield-connected-admission/";
 const launchPath="electron/erafield-connected-launch.json";
-const changes=["api/workshopLifecycleContract.mjs","client/connectedContentRuntime.mjs","client/workshopLifecycleClient.mjs","api/contentReadRoutes.mjs","api/contentWriteRoutes.mjs","client/alphaPlayerSessionRuntime.mjs","client/connectedContentTransport.mjs","validation/cloudSaveManifest.mjs","validation/zipEnvelope.mjs","client/connectedAuthTransport.mjs"];
+const changes=["api/workshopLifecycleContract.mjs","client/connectedContentRuntime.mjs","client/workshopLifecycleClient.mjs","api/contentReadRoutes.mjs","api/contentWriteRoutes.mjs","client/alphaPlayerSessionRuntime.mjs","client/connectedContentTransport.mjs","validation/cloudSaveManifest.mjs","validation/zipEnvelope.mjs","client/connectedAuthTransport.mjs","client/desktopOAuthRuntime.mjs"];
 const setupFlow="client/mfaSetupFlow.mjs";
 
 // Rebuild only the reviewed Workshop delta. Keep the original foundation

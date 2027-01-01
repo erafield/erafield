@@ -115,7 +115,13 @@ async function run(id,method,args){
  }
  if(!started||starting)return laneUnavailable();
  let release;const drained=new Promise(resolve=>{release=resolve;});
- const drainable=method==="workshopReviews"||method==="workshopAction"&&["ownPublications","ownVersions","ownListing","ownReview","state","savedScenarios"].includes(args[0]?.operation);
+ // Closing a native confirmation can refocus Community before the confirmed
+ // upload reaches this worker. Only the read-only self check may drain here.
+ // Community also carries moderation and badge writes, so never allow it wholesale.
+ const action=method==="workshopAction"?args[0]:null;
+ const drainable=method==="workshopReviews"||
+  ["ownPublications","ownVersions","ownListing","ownReview","state","savedScenarios"].includes(action?.operation)||
+  (action?.operation==="community"&&action.payload?.operation==="self");
  // Retain only the presence of the code on the exclusive ticket.
  const ticket={id,method,drainable,drained,passwordAuthenticator:method==="signInChosen"&&args[4]!==undefined};exclusiveOperation=ticket;
  try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;release();}
